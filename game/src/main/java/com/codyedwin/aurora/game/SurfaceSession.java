@@ -17,6 +17,7 @@ import com.codyedwin.aurora.gameplay.sim.SimEvent;
 import com.codyedwin.aurora.gameplay.sim.SurfaceSimulation;
 import com.codyedwin.aurora.render.Camera;
 import com.codyedwin.aurora.render.GpuModel;
+import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.ui.FontAtlas;
@@ -89,6 +90,8 @@ public final class SurfaceSession implements Disposable {
 
     /** When false the HUD/viewmodel are skipped (used by pure vista shots). */
     public boolean drawViewmodel = true;
+    /** Multiplier for event-driven FX particle counts, driven by the graphics preset. */
+    private float fxScale = 1f;
 
     public SurfaceSession(Renderer renderer, Content content, AudioSystem audio) {
         this.renderer = renderer;
@@ -103,6 +106,24 @@ public final class SurfaceSession implements Disposable {
         this.sentinelModel = content.model("sentinel_frame");
         this.wispModel = content.model("wisp_drone");
         // The viewmodel should never be culled for being close to the camera; the renderer has no culling.
+        applyQuality(renderer.quality());
+    }
+
+    /**
+     * Applies a graphics preset to session-owned budgets: world density (grass radius, ambient
+     * particles) and event-driven FX particle counts. Safe to call at runtime on preset changes.
+     */
+    public void applyQuality(QualitySettings quality) {
+        world.applyQuality(quality);
+        fxScale = Math.max(0.1f, quality.fxScale);
+    }
+
+    /** Scales a particle count by the active FX budget (never drops a visible effect to zero). */
+    private int scaledCount(int base) {
+        if (fxScale >= 0.999f) {
+            return base;
+        }
+        return Math.max(base > 0 ? 1 : 0, Math.round(base * fxScale));
     }
 
     // Accessors used by menus (kept explicit to avoid exposing the batch internals).
@@ -275,7 +296,8 @@ public final class SurfaceSession implements Disposable {
 
     private void spawnMuzzleSparks(float power) {
         lastMuzzle();
-        for (int i = 0; i < (int) (4 * power) + 2; i++) {
+        int sparkCount = scaledCount((int) (4 * power) + 2);
+        for (int i = 0; i < sparkCount; i++) {
             Fx p = newFx();
             p.x = lastMuzzleX;
             p.y = lastMuzzleY;
@@ -298,7 +320,7 @@ public final class SurfaceSession implements Disposable {
     /** Spawns a plasma tracer made of glowing additive particles from the muzzle to the impact. */
     private float[] emitTracerToLastMuzzle(float hx, float hy, float hz) {
         float r = 0.5f, g = 0.88f, b = 1.0f;
-        int segments = 6;
+        int segments = Math.max(2, scaledCount(6));
         for (int i = 1; i <= segments; i++) {
             float t = i / (float) segments;
             Fx p = newFx();
@@ -331,7 +353,8 @@ public final class SurfaceSession implements Disposable {
     }
 
     private void spawnImpact(float x, float y, float z, float nx, float ny, float nz, float r, float g, float b, int count, boolean dust) {
-        for (int i = 0; i < count; i++) {
+        int sparks = scaledCount(count);
+        for (int i = 0; i < sparks; i++) {
             Fx p = newFx();
             float sx = fxRnd.nextFloat() * 2f - 1f, sy = fxRnd.nextFloat() * 2f - 1f, sz = fxRnd.nextFloat() * 2f - 1f;
             float sp = 1.6f + fxRnd.nextFloat() * 3.4f;
@@ -352,7 +375,8 @@ public final class SurfaceSession implements Disposable {
             p.shape = 1f;
         }
         if (dust) {
-            for (int i = 0; i < 3; i++) {
+            int puffs = scaledCount(3);
+            for (int i = 0; i < puffs; i++) {
                 Fx p = newFx();
                 p.x = x;
                 p.y = y + 0.05f;
@@ -374,7 +398,8 @@ public final class SurfaceSession implements Disposable {
     }
 
     private void spawnExplosion(float x, float y, float z, float[] col, int count) {
-        for (int i = 0; i < count; i++) {
+        int bursts = scaledCount(count);
+        for (int i = 0; i < bursts; i++) {
             Fx p = newFx();
             float a = fxRnd.nextFloat() * 6.2831853f;
             float upBias = fxRnd.nextFloat();
@@ -411,7 +436,8 @@ public final class SurfaceSession implements Disposable {
     }
 
     private void spawnDashTrail() {
-        for (int i = 0; i < 8; i++) {
+        int streaks = scaledCount(8);
+        for (int i = 0; i < streaks; i++) {
             Fx p = newFx();
             p.x = sim.player.position.x + (fxRnd.nextFloat() - 0.5f) * 0.5f;
             p.y = sim.player.position.y + 0.3f + fxRnd.nextFloat() * 1.2f;
@@ -431,7 +457,7 @@ public final class SurfaceSession implements Disposable {
     }
 
     private void spawnBolt(float x0, float y0, float z0, float x1, float y1, float z1, float r, float g, float b) {
-        int seg = 6;
+        int seg = Math.max(2, scaledCount(6));
         for (int i = 0; i <= seg; i++) {
             float t = i / (float) seg;
             Fx p = newFx();

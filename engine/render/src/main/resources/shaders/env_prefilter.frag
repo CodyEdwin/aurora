@@ -6,6 +6,8 @@ uniform vec3 uEnvUp;
 uniform vec3 uEnvForward;
 uniform float uRoughness;
 uniform float uEnvMaxMip;
+// Quality-scaled GGX sample count (4..64); lower tiers use fewer samples for faster IBL bakes.
+uniform int uPrefilterSamples;
 in vec2 vUv;
 layout(location = 0) out vec4 fragColor;
 
@@ -33,11 +35,15 @@ void main() {
     vec3 N = normalize(uEnvForward + uEnvRight * (vUv.x * 2.0 - 1.0) + uEnvUp * (vUv.y * 2.0 - 1.0));
     vec3 R = N;
     vec3 V = R;
-    const int SAMPLES = 64;
+    const int MAX_SAMPLES = 64;
+    int samples = clamp(uPrefilterSamples, 1, MAX_SAMPLES);
     float totalWeight = 0.0;
     vec3 prefiltered = vec3(0.0);
-    for (int i = 0; i < SAMPLES; i++) {
-        vec2 xi = hammersley(i, SAMPLES);
+    for (int i = 0; i < MAX_SAMPLES; i++) {
+        if (i >= samples) {
+            break;
+        }
+        vec2 xi = hammersley(i, samples);
         vec3 H = importanceSampleGGX(xi, N, uRoughness);
         vec3 L = normalize(2.0 * dot(V, H) * H - V);
         float NdotL = max(dot(N, L), 0.0);

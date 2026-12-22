@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.1 — 2026-12-22
+### Added
+- **MOBILE quality preset + retuned LOW** (`engine:render/QualitySettings`): Android now defaults to `MOBILE`
+  (0.62 render scale, 2 shadow cascades @1024 / 65 m, SSAO/sun shafts/CA/grain off, 8 point + 2 spot lights, 22 m
+  grass, 10 ambient particles, 0.5× FX, low-cost sky, 64² IBL cubemap with 4 prefilter mips / 32 GGX samples and a
+  64² BRDF LUT) while keeping shadowed sun, bloom, auto-exposure, ACES, IBL, water, particles and FXAA. New quality
+  knobs: `grassRadius`, `ambientParticles`, `fxScale`, `lowCostSky`, `envSkySize`, `envPrefilterLevels`,
+  `envPrefilterSamples`, `brdfSize`. Presets ordered `MOBILE < LOW < MEDIUM < HIGH < ULTRA` with cycle/parse helpers.
+- **PerformanceGovernor** (`engine:render`, pure logic + 5 tests): 1 s sampling windows, drop step 0.08 when average
+  frame time exceeds the target (42 fps Android / 55 fps desktop), raise step 0.05 with a hysteresis band, clamps to
+  `[minScale, baseScale]`, ignores single hitches and invalid frames, resettable. 9 new JUnit tests total
+  (`PerformanceGovernorTest`, `QualitySettingsTest`).
+- **Dynamic resolution**: `Renderer.setRenderScale(float)` and `Renderer.renderScale()` reallocate only screen-sized
+  targets when the rounded size changes; `setQuality()` now also rebuilds IBL targets when bake sizes change.
+- **Cheaper sky / IBL paths**: `common/sky.glsl` `uLowCostSky` path (single star layer, hash galaxy band, one-fbm
+  clouds with directional lighting, cheaper gas giant bands); `env_prefilter.frag` honours `uPrefilterSamples`
+  (`4..64`). Still 25/25 GLES 3.0 programs in `glslcheck`.
+- **Runtime graphics switching**: pause menu now has `GRAPHICS: <preset>` (Enter/click cycles, Left/Right steps
+  presets) that applies a preset live via `renderer.setQuality` + `SurfaceSession.applyQuality` (grass radius,
+  ambient particles, FX particle budgets) and resets the governor base. `--quality` accepts `MOBILE`; Android caps
+  foreground FPS at 60 and defaults to `MOBILE` unless `-Dstarfall.quality` is set (desktop harness default stays
+  `HIGH`).
+### Changed
+- Grass scatter radius and ambient particle counts moved onto the quality preset; FX particle counts scale with
+  `fxScale` while keeping every effect visible. Title screen shows v0.2.1 and mentions pause-menu graphics switching.
+### Verification
+- 63 JUnit tests pass, `glslcheck` 25/25, `verify-headless.sh` PASS (HIGH smoke renders + 21/21 image QC), 6/6
+  MOBILE smoke renders (vistas + gameplay) pass image QC at 694×391 internal resolution (about 35% fewer triangles,
+  half the shadow draws and ~25–35% lower software-render frame time on llvmpipe), Android APK rebuilt at
+  versionName 0.2.1 and `verify-apk.sh` PASS.
+
 ## 0.2.0 — 2026-12-22
 ### Added
 - **engine:gameplay** (new implementation, 15 tests): KBM-first input layer (`InputState`, `GameAction`, `InputBindings`, `InputSource`, `CompositeInputSource`, `VirtualInputSource`, `GdxInputSource`, `TouchInputSource`, `MouseDeltaProviders`); `PlayerController` (walk/sprint/crouch/jump/energy dash, capsule-vs-world collision + step-up, head bob, landing dip, recoil, FOV kick); `Weapon` VK-7 Pulse Rifle (bloom, recoil, ADS, reload, charged alt-fire); `EnemySystem` (Sentinel Frame state machine + Wisp drone orbit/bolts, capsule/sphere ray hits, crits, LOS); `InteractionSystem`, mining cutter, `PlayerStats`, `Inventory`, `ItemType`, `QuestLog` (5-quest chain), `SurfaceSimulation` (deterministic events, loot pickups, save/load), `SaveData`/`SaveCodec` JSON.

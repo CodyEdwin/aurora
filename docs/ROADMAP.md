@@ -1,10 +1,16 @@
 # Roadmap & Gap Analysis — Aurora Engine / Starfall: Helios Reach
 
+## What v0.2.1 is
+A mobile performance & adaptive-resolution pass on top of the playable v0.2.0 on-foot loop: `MOBILE` preset auto-selected
+on Android, `PerformanceGovernor` dynamic render scaling, live pause-menu graphics switching, cheaper sky/IBL shader
+paths on low tiers and quality-scaled grass/ambient particles/FX. 63 tests, 25/25 GLES shader checks, HIGH and MOBILE
+renders QC-checked.
+
 ## What v0.2.0 is
 The first **playable on-foot loop** on top of the v0.1.0 foundation: KBM-first FPS controller, VK-7 Pulse Rifle,
 Sentinel Frame + Wisp drone AI, scanner overlay, mining cutter, interactions, RPG stats/inventory/loot, five-quest
 chain, save/load, HUD, title/pause/inventory/death/victory screens, 27 procedural SFX, FX particles/tracers, Android
-audio + pointer capture/relative mouse forwarding + touch overlay. 56 tests, 16 QC-checked screenshots.
+audio + pointer capture/relative mouse forwarding + touch overlay.
 
 ## What v0.1.0 is
 A working Android-first LibGDX engine + procedural open-world vertical slice built by one autonomous agent in one
@@ -20,15 +26,18 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 | World scale | 1,000+ procgen planets with hand-built POIs, fully streaming, ground-to-orbit | One 896 m region with 5 named areas, 64 m streamed chunks, meshes rebuilt on demand | Chunk disk cache/async build, planet-scale procgen + POI system, LOD impostors, region streaming, land-to-orbit transition |
 | Gameplay | Full FPS/RPG/space sim, modular ships, outposts, crafting, companions, questlines | Playable on-foot loop: controller, VK-7 rifle, 2 enemy archetypes, scanner, mining, 5 quests, inventory/loot, save/load, HUD/menus, procedural audio | Next: orbit flight, more weapons/enemies/regions, ship modules, crafting, companions, deeper questlines |
 | Multiplayer | Co-op/instancing at platform scale | Netty + relay + lobby design documented, not implemented | Milestone 2: `engine:net` + `tools:relay` + lobby UI, loopback tests |
-| Android | Multi-year device tuning, ETC2/ASTC textures, thermal management | APK builds with GLES 3.0, arm64-v8a + armeabi-v7a natives, KBM-ready manifest | Device profiling, ASTC/ETC2 texture pipeline, render-scale/adaptive quality, thermal throttling heuristics, touch UI |
+| Android | Multi-year device tuning, ETC2/ASTC textures, thermal management | APK builds with GLES 3.0, arm64-v8a + armeabi-v7a natives, KBM-ready manifest; MOBILE preset default, dynamic render scaling, live preset switching, low-cost sky/IBL (v0.2.1) | On-device profiling, ASTC/ETC2 texture pipeline, thermal throttling heuristics, further touch UI polish |
 | Audio | Licensed music, FMOD/Wwise-quality mix | none yet | Procedural SFX synthesis first, then licensed/CC0 sound + music |
 | Tooling | Full editor, hot reload, profiling suite | Headless harness, QC, GLES validator, assetgen CLI, deterministic world | RenderDoc/debug overlays, in-game console, asset hot-reload watcher |
 
 ## Milestones
 - **v0.1.0** — engine core, assets, renderer, world "Vesper Frontier", physics, harness, gallery, Android APK, docs.
-- **v0.2.0 (this release) — First playable surface loop**: player controller + capsule collision, VK-7 rifle, scanner,
+- **v0.2.0 — First playable surface loop**: player controller + capsule collision, VK-7 rifle, scanner,
   mining cutter, Sentinel/Wisp AI, HUD, title/pause/inventory/death/victory, quests, save/load, audio, FX; Android
   audio + mouse capture/relative motion + touch overlay.
+- **v0.2.1 (this release) — Mobile performance & adaptive resolution**: MOBILE preset + retuned LOW cost levers,
+  PerformanceGovernor dynamic resolution, pause-menu graphics cycling, low-cost sky/prefilter paths, quality-scaled
+  grass/ambient/FX, Android 60 fps cap.
 - **v0.3.0 — Vesper Orbit**: Aurora-7 flight/combat, planet horizon, relay station, raider AI, land/launch transitions.
 - **v0.4.0 — Multiplayer**: `engine:net` (Netty), `tools:relay`, LAN discovery, passphrase lobby, host/join/direct
   connect, co-op surface + orbit, loopback integration tests.
@@ -43,4 +52,5 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - Android mouse capture uses `requestPointerCapture` + `AXIS_RELATIVE_X/Y` (API 26+); mouse-button mapping depends on LibGDX's Android mouse events and has not been verified on physical hardware in this environment (no authorized ADB device).
 - The renderer is split across a few large files (`Renderer.java` orchestrates all passes); extracting `ShadowSystem`,
   `EnvironmentBaker` and `PostStack` is planned refactoring.
-- `android` launcher disables audio (audio module scaffold only) and has no touch overlay yet.
+- Mobile tuning has not been profiled on a physical phone from this environment (no authorized ADB device); the
+  governor policy and preset defaults are validated by unit tests and llvmpipe relative timings.

@@ -17,6 +17,7 @@ import com.codyedwin.aurora.gameplay.input.MouseDeltaProviders;
 import com.codyedwin.aurora.gameplay.rpg.ItemType;
 import com.codyedwin.aurora.gameplay.rpg.SaveCodec;
 import com.codyedwin.aurora.gameplay.sim.SurfaceSimulation;
+import com.codyedwin.aurora.render.PerformanceGovernor;
 import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
@@ -79,15 +80,19 @@ public class StarfallGame extends ApplicationAdapter {
     private float statusMessageAge = 99f;
     private boolean touchChosen;
     private boolean desktopCursorCaptured;
+    // Dynamic resolution: feeds raw frame time to the governor during interactive play only.
+    private PerformanceGovernor governor;
 
+    /**
+     * Reads the initial quality preset: explicit {@code -Dstarfall.quality=<preset>} (or
+     * {@code --quality <preset>} on desktop) wins; otherwise Android defaults to {@link
+     * QualitySettings.Preset#MOBILE} and desktop to {@link QualitySettings.Preset#HIGH} so the
+     * deterministic render harness stays comparable across releases.
+     */
     public static QualitySettings qualityFromProperty() {
-        String q = System.getProperty("starfall.quality", "HIGH");
-        QualitySettings settings;
-        try {
-            settings = QualitySettings.preset(QualitySettings.Preset.valueOf(q.toUpperCase()));
-        } catch (IllegalArgumentException e) {
-            settings = QualitySettings.preset(QualitySettings.Preset.HIGH);
-        }
+        String q = System.getProperty("starfall.quality");
+        QualitySettings.Preset fallback = isAndroid() ? QualitySettings.Preset.MOBILE : QualitySettings.Preset.HIGH;
+        QualitySettings settings = QualitySettings.preset(QualitySettings.Preset.parse(q, fallback));
         if ("1".equals(System.getProperty("starfall.noshadows"))) {
             settings.shadows = false;
         }
@@ -116,10 +121,20 @@ public class StarfallGame extends ApplicationAdapter {
         shotFrames = Integer.getInteger("starfall.frames", 6);
         vistaName = System.getProperty("starfall.view", "");
         scriptName = System.getProperty("starfall.script", "");
+        if (isAndroid()) {
+            // Mobile GPUs: cap presentation at 60 Hz so uncapped frames do not burn battery/heat.
+            Gdx.graphics.setForegroundFPS(60);
+        }
         int w = Gdx.graphics.getBackBufferWidth();
         int h = Gdx.graphics.getBackBufferHeight();
-        renderer = new Renderer(w, h, qualityFromProperty());
+        QualitySettings initialQuality = qualityFromProperty();
+        renderer = new Renderer(w, h, initialQuality);
+        governor = new PerformanceGovernor(isAndroid() ? 0.45f : 0.50f, isAndroid() ? 42f : 55f);
+        governor.reset(renderer.quality().renderScale);
         Gdx.app.log("Aurora", renderer.caps().summary());
+        Gdx.app.log("Aurora", "quality=" + initialQuality.preset + " renderScale=" + initialQuality.renderScale
+                + " shadows=" + initialQuality.shadows + " cascades=" + initialQuality.shadowCascades
+                + " envSky=" + initialQuality.envSkySize + " lowCostSky=" + initialQuality.lowCostSky);
         content = new Content(renderer.materialLibrary());
         audio = new AudioSystem();
         if (!"1".equals(System.getProperty("starfall.mute"))) {
@@ -264,6 +279,9 @@ public class StarfallGame extends ApplicationAdapter {
 
     private void startNewGame() {
         session.restart();
+        // Fresh run: restore the full preset render scale and clear governor history.
+        governor.reset(renderer.quality().renderScale);
+        renderer.setRenderScale(governor.currentScale());
         state = State.PLAYING;
         stateTime = 0f;
         touchChosen = false;
@@ -316,9 +334,41 @@ public class StarfallGame extends ApplicationAdapter {
         }
     }
 
+    /** Live graphics preset switch from the pause menu (or harness); rebuilds targets safely. */
+    private void applyQualityPreset(QualitySettings.Preset preset) {
+        QualitySettings q = QualitySettings.preset(preset);
+        renderer.setQuality(q);
+        if (session != null) {
+            session.applyQuality(q);
+        }
+        if (vistaWorld != null) {
+            vistaWorld.applyQuality(q);
+        }
+        if (governor != null) {
+            governor.reset(q.renderScale);
+            renderer.setRenderScale(governor.currentScale());
+        }
+        Gdx.app.log("Aurora", "quality switched to " + q.preset + " renderScale=" + q.renderScale
+                + " internalRes=" + renderer.width() + "x" + renderer.height());
+    }
+
+    /** Steps the graphics preset forward ({@code dir > 0}) or backward, wrapping around. */
+    private void cycleGraphics(int dir) {
+        QualitySettings.Preset[] all = QualitySettings.Preset.values();
+        int current = renderer.quality().preset.ordinal();
+        int next = ((current + (dir >= 0 ? 1 : -1)) % all.length + all.length) % all.length;
+        applyQualityPreset(all[next]);
+        audio.play(com.codyedwin.aurora.audio.SoundId.UI_CLICK, 0.7f, 1f);
+    }
+
+    private String graphicsLabel() {
+        return renderer.quality().preset.label();
+    }
+
     private void activatePauseItem(int index) {
         switch (index) {
             case Screens.PAUSE_RESUME -> setState(State.PLAYING);
+            case Screens.PAUSE_GRAPHICS -> cycleGraphics(1);
             case Screens.PAUSE_SAVE -> {
                 try {
                     String json = SaveCodec.toJson(session.sim.captureSave());
@@ -401,6 +451,12 @@ public class StarfallGame extends ApplicationAdapter {
                 if (keycode == Input.Keys.S || keycode == Input.Keys.DOWN) {
                     pauseSelection = (pauseSelection + 1) % Screens.PAUSE_ITEMS.length;
                     audio.play(com.codyedwin.aurora.audio.SoundId.UI_HOVER, 0.6f, 1f);
+                    return true;
+                }
+                if (pauseSelection == Screens.PAUSE_GRAPHICS
+                        && (keycode == Input.Keys.LEFT || keycode == Input.Keys.A || keycode == Input.Keys.RIGHT || keycode == Input.Keys.D)) {
+                    boolean back = keycode == Input.Keys.LEFT || keycode == Input.Keys.A;
+                    cycleGraphics(back ? -1 : 1);
                     return true;
                 }
                 if (keycode == Input.Keys.ENTER || keycode == Input.Keys.SPACE) {
@@ -517,7 +573,9 @@ public class StarfallGame extends ApplicationAdapter {
     public void render() {
         int w = Gdx.graphics.getBackBufferWidth();
         int h = Gdx.graphics.getBackBufferHeight();
-        float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
+        // Raw frame time feeds the dynamic-resolution governor; simulation uses the clamped dt.
+        float rawDt = Gdx.graphics.getDeltaTime();
+        float dt = Math.min(rawDt, 0.05f);
         if (dt <= 0f) {
             dt = 1f / 60f;
         }
@@ -533,7 +591,7 @@ public class StarfallGame extends ApplicationAdapter {
         } else if (scriptMode) {
             renderScriptFrame(dt, w, h);
         } else {
-            renderInteractiveFrame(dt, w, h);
+            renderInteractiveFrame(dt, rawDt, w, h);
         }
         frames++;
         if (!shotPath.isEmpty() && frames >= shotFrames) {
@@ -582,7 +640,7 @@ public class StarfallGame extends ApplicationAdapter {
             session.drawHud(false);
         } else if (state == State.PAUSED) {
             session.drawHud(false);
-            Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection);
+            Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection, graphicsLabel());
         } else if (state == State.INVENTORY) {
             Screens.drawInventory(session.ui(), session.boldFont(), session.font(), w, h, s, session.sim);
         } else if (state == State.DEAD) {
@@ -599,7 +657,7 @@ public class StarfallGame extends ApplicationAdapter {
         idleInput.endFrame();
     }
 
-    private void renderInteractiveFrame(float dt, int w, int h) {
+    private void renderInteractiveFrame(float dt, float rawDt, int w, int h) {
         float s = h / 720f;
         switch (state) {
             case TITLE -> {
@@ -613,6 +671,7 @@ public class StarfallGame extends ApplicationAdapter {
             case PLAYING -> {
                 // Poll devices, run simulation + feedback, draw world + HUD.
                 pollInputAndStep(dt);
+                updatePerformanceGovernor(rawDt);
                 if (session.sim.mode == SurfaceSimulation.Mode.DEAD) {
                     setState(State.DEAD);
                     renderGameplay(dt, w, h, true);
@@ -639,6 +698,21 @@ public class StarfallGame extends ApplicationAdapter {
             }
             default -> {
             }
+        }
+    }
+
+    /**
+     * Feeds raw frame time to the governor and applies the effective render scale. Only runs during
+     * interactive gameplay (never in script/vista harnesses), so headless renders stay deterministic.
+     */
+    private void updatePerformanceGovernor(float rawDt) {
+        if (governor == null || rawDt <= 0f) {
+            return;
+        }
+        float base = renderer.quality().renderScale;
+        float effective = governor.update(rawDt, base);
+        if (Math.abs(renderer.renderScale() - effective) > 0.002f) {
+            renderer.setRenderScale(effective);
         }
     }
 
@@ -675,7 +749,7 @@ public class StarfallGame extends ApplicationAdapter {
             case PLAYING -> session.drawHud(touchVisible);
             case PAUSED -> {
                 session.drawHud(false);
-                Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection);
+                Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection, graphicsLabel());
             }
             case INVENTORY -> Screens.drawInventory(session.ui(), session.boldFont(), session.font(), w, h, s, session.sim);
             case DEAD -> Screens.drawDeath(session.ui(), session.boldFont(), session.font(), w, h, s, session.sim);

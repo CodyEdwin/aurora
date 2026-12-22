@@ -4,6 +4,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.codyedwin.aurora.core.math.Noise;
 import com.codyedwin.aurora.core.math.Rng;
 import com.codyedwin.aurora.physics.CollisionWorld;
+import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.world.GrassField;
 import com.codyedwin.aurora.world.TerrainField;
@@ -30,6 +31,19 @@ public final class SurfaceScene {
     public boolean drawGrass = true;
     public boolean drawAmbientParticles = true;
     public float grassRadius = 38f;
+    /** Ambient particle budget: dust mote count and ember density around nearby lights. */
+    public int ambientParticles = 48;
+
+    /**
+     * Applies the graphics quality budget to world density: grass scatter radius and ambient
+     * particle counts. Called at startup and whenever the player switches preset from the menu.
+     */
+    public void applyQuality(QualitySettings quality) {
+        grassRadius = Math.max(0f, quality.grassRadius);
+        ambientParticles = Math.max(0, quality.ambientParticles);
+        drawGrass = grassRadius > 0.5f;
+        drawAmbientParticles = ambientParticles > 0;
+    }
 
     public SurfaceScene(int seed, CollisionWorld externalCollision) {
         this.terrain = new TerrainField(seed);
@@ -102,13 +116,14 @@ public final class SurfaceScene {
 
     private void addEmbers(RenderScene scene, float camX, float camY, float camZ) {
         RenderScene.ParticleBatch add = scene.particles(true);
+        int perLight = Math.max(1, ambientParticles / 5);
         for (int li = 0; li < Math.min(sorted.size(), 8); li++) {
             WorldLayout.LightSpec l = sorted.get(li);
             float dx = l.x - camX, dz = l.z - camZ;
             if (dx * dx + dz * dz > 70f * 70f) {
                 continue;
             }
-            for (int i = 0; i < 10; i++) {
+            for (int i = 0; i < perLight; i++) {
                 float seed = li * 31f + i * 7.7f;
                 float cycle = 2.6f + (i % 4) * 0.6f;
                 float age = ((time + seed * 0.37f) % cycle) / cycle;
@@ -125,7 +140,7 @@ public final class SurfaceScene {
 
     private void addDust(RenderScene scene, float camX, float camY, float camZ) {
         RenderScene.ParticleBatch alpha = scene.particles(false);
-        for (int i = 0; i < 26; i++) {
+        for (int i = 0; i < ambientParticles; i++) {
             Rng rnd = new Rng(5000 + i);
             float bx = rnd.range(-11f, 11f);
             float by = rnd.range(-4f, 6f);

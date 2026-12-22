@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v0.2.0 implemented)
+# Starfall: Helios Reach — Gameplay (v0.2.1)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -9,6 +9,9 @@ unit tests, the scripted screenshot harness and the live game.
 - Dash `X` (18 energy, 16.5 m/s for 0.16 s, 1.15 s cooldown, cancelled by walls) · ADS `RMB`
 - Fire `LMB` · charged shot `F` (4 rounds, 88 dmg, 1.25 s cooldown) · reload `R` · interact `E` · scanner hold `Q`
 - Inventory `Tab` · pause `Esc`/Back · menus: `W/S`/hover + `Enter`/click
+- Pause menu → `GRAPHICS: <preset>`: `Enter`/click cycles MOBILE → LOW → MEDIUM → HIGH → ULTRA live; `Left`/`Right`
+  step presets. Android boots on `MOBILE`; desktop on `HIGH`. Adaptive resolution (PerformanceGovernor) then trims
+  render scale within the preset to hold 42 fps (Android) / 55 fps (desktop) without touching the preset.
 - Touch overlay: virtual stick, drag-look, FIRE/ADS/JUMP/RELOAD/DASH/USE/SCAN/pause; auto-shows for finger input.
 
 ## Player (`PlayerController`)
@@ -43,6 +46,14 @@ dip, FOV kick (sprint +3.5°, dash +8°, ADS FOV 46°), additive recoil that sli
 updates, footsteps, jump/land/dash, victory). `SurfaceSession` consumes them for particles, tracers, muzzle light,
 procedural audio, HUD feed and hit markers. `engine:ui` renders HUD/screens from simulation state with the generated
 font atlases; `engine:audio` synthesizes all SFX at runtime.
+
+## Graphics presets & mobile tuning (v0.2.1)
+- `MOBILE` (Android default): 0.62 render scale, 2 shadow cascades @1024/65 m, no SSAO/sun shafts/CA/grain, 8 point
+  + 2 spot lights, 22 m grass, 10 ambient particles, 0.5× event FX, low-cost sky and a 64² / 4-mip / 32-sample IBL
+  bake. Shadowed sun, bloom, auto-exposure, ACES, IBL, water, particles and FXAA stay on.
+- `LOW`/`MEDIUM`/`HIGH`/`ULTRA` scale those levers up; `HIGH` remains the desktop default and the reference for the
+  docs gallery. Settings apply instantly from the pause menu; the governor resets to the new preset's base scale.
+- See [docs/RENDERING.md](RENDERING.md) for the full preset comparison table and governor policy.
 
 ## Next milestones (see docs/ROADMAP.md)
 v0.3: Vesper Orbit (Aurora-7 flight/combat, land/launch, orbit HUD). v0.4: Netty multiplayer (authoritative server,

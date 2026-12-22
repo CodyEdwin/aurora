@@ -47,5 +47,25 @@ class UiLogicTest {
         float y1 = Screens.menuItemY(1, count, h, s);
         assertTrue(y1 - y0 >= Screens.menuItemH(s));
         assertFalse(Screens.menuItemW(s) <= 0f);
+        assertEquals(4, count);
+    }
+
+    @Test
+    void pauseGraphicsItemShowsLivePresetAndKeepsStableIndices() {
+        assertEquals("RESUME", Screens.pauseItemLabel(Screens.PAUSE_RESUME, "MOBILE"));
+        assertEquals("GRAPHICS: MOBILE", Screens.pauseItemLabel(Screens.PAUSE_GRAPHICS, "MOBILE"));
+        assertEquals("SAVE GAME", Screens.pauseItemLabel(Screens.PAUSE_SAVE, "MOBILE"));
+        assertEquals("QUIT TO TITLE", Screens.pauseItemLabel(Screens.PAUSE_QUIT, "MOBILE"));
+        String[] labels = Screens.pauseItemLabels("ULTRA");
+        assertEquals(4, labels.length);
+        assertEquals("GRAPHICS: ULTRA", labels[Screens.PAUSE_GRAPHICS]);
+        // The static constant is not mutated by label building.
+        assertEquals("GRAPHICS", Screens.PAUSE_ITEMS[Screens.PAUSE_GRAPHICS]);
+        // Every pause item remains clickable with the 4-item layout.
+        for (int i = 0; i < labels.length; i++) {
+            float cx = Screens.menuItemX(1280f, 1f) + Screens.menuItemW(1f) * 0.5f;
+            float cy = Screens.menuItemY(i, labels.length, 720f, 1f) + Screens.menuItemH(1f) * 0.5f;
+            assertEquals(i, Screens.menuItemAt(cx, cy, 1280f, 720f, 1f, labels.length));
+        }
     }
 }

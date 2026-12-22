@@ -15,6 +15,8 @@ uniform float uCloudCoverage;
 uniform float uCloudOpacity;
 uniform float uCloudTime;
 uniform float uStarIntensity;
+// Low-tier flag: 1.0 selects cheaper cloud/star/gas-giant noise paths (fewer fbm evaluations).
+uniform float uLowCostSky;
 uniform vec3 uGalaxyNormal;
 uniform vec3 uGasGiantDir;
 uniform vec3 uGasGiantRight;
@@ -32,7 +34,8 @@ uniform vec3 uMoonColor;
 
 vec3 skyStars(vec3 dir) {
     vec3 col = vec3(0.0);
-    for (int layer = 0; layer < 2; layer++) {
+    int layers = uLowCostSky > 0.5 ? 1 : 2;
+    for (int layer = 0; layer < layers; layer++) {
         float scale = layer == 0 ? 130.0 : 240.0;
         vec3 sd = dir * scale;
         vec3 cell = floor(sd);
@@ -46,7 +49,12 @@ vec3 skyStars(vec3 dir) {
         }
     }
     float band = exp(-pow(dot(dir, uGalaxyNormal) * 2.6, 2.0));
-    col += vec3(0.32, 0.4, 0.68) * band * fbm3(dir * 4.2) * 0.2;
+    if (uLowCostSky > 0.5) {
+        // Cheap galaxy band: hash modulation instead of a 3-octave fbm3.
+        col += vec3(0.32, 0.4, 0.68) * band * (0.45 + 0.55 * hash13(floor(dir * 14.0))) * 0.2;
+    } else {
+        col += vec3(0.32, 0.4, 0.68) * band * fbm3(dir * 4.2) * 0.2;
+    }
     return col;
 }
 
@@ -101,9 +109,14 @@ vec3 skyBodies(vec3 dir, vec3 col) {
                 vec3 n = normalize(vec3(gp.x, gp.y, z));
                 float turbulence = fbm2(vec2(gp.x * 2.2 + gp.y * 3.0, gp.y * 7.0));
                 float bands = sin(gp.y * 9.5 + turbulence * 2.4 - gp.x * 1.3);
-                float fine = sin(gp.y * 27.0 + turbulence * 5.0 + gp.x * 2.0);
                 vec3 surf = mix(uGasGiantColorB, uGasGiantColorA, bands * 0.5 + 0.5);
-                surf *= 0.88 + 0.1 * fine + 0.16 * fbm2(vec2(gp.x * 6.0, gp.y * 13.0 + turbulence));
+                if (uLowCostSky > 0.5) {
+                    // Single fbm + band shading only; skips the fine band and second fbm.
+                    surf *= 0.9 + 0.16 * turbulence;
+                } else {
+                    float fine = sin(gp.y * 27.0 + turbulence * 5.0 + gp.x * 2.0);
+                    surf *= 0.88 + 0.1 * fine + 0.16 * fbm2(vec2(gp.x * 6.0, gp.y * 13.0 + turbulence));
+                }
                 vec2 spot = gp - vec2(-0.3, -0.3);
                 float storm = exp(-dot(spot * vec2(1.0, 1.9), spot * vec2(1.0, 1.9)) * 16.0);
                 surf = mix(surf, uGasGiantColorA * 1.3 + vec3(0.06, 0.025, 0.0), storm * 0.8);
@@ -129,17 +142,32 @@ vec3 skyClouds(vec3 dir, vec3 col, float sunCos) {
     }
     vec2 p = dir.xz / (dir.y + 0.14);
     vec2 uv = p * 1.25 + uCloudTime * vec2(0.011, 0.0045);
-    float d0 = fbm2(uv * 1.05);
-    float d1 = fbm2(uv * 2.6 + 5.3);
-    float shape = d0 * 0.72 + d1 * 0.28;
     float threshold = 1.0 - uCloudCoverage;
-    float cloud = smoothstep(threshold, threshold + 0.2, shape);
-    float high = smoothstep(threshold - 0.1, threshold + 0.16, fbm2(uv * 0.55 + 3.1)) * 0.32;
-    float cover = clamp(cloud + high * (1.0 - cloud), 0.0, 1.0);
+    float shape;
+    float cloud;
+    float cover;
+    float shading;
+    if (uLowCostSky > 0.5) {
+        // Cheap clouds: one fbm lookup for cover and a directional second lookup for lighting
+        // (3 fbm evaluations saved per sky pixel vs. the full shape/high/toward detail path).
+        shape = fbm2(uv * 1.05);
+        cloud = smoothstep(threshold, threshold + 0.2, shape);
+        cover = cloud;
+        vec2 sunOff = normalize(uSunDir.xz + vec2(1e-4)) * 0.1;
+        float toward = fbm2((uv + sunOff) * 1.05);
+        shading = clamp(0.52 + (shape - toward) * 3.4, 0.0, 1.0);
+    } else {
+        float d0 = fbm2(uv * 1.05);
+        float d1 = fbm2(uv * 2.6 + 5.3);
+        shape = d0 * 0.72 + d1 * 0.28;
+        cloud = smoothstep(threshold, threshold + 0.2, shape);
+        float high = smoothstep(threshold - 0.1, threshold + 0.16, fbm2(uv * 0.55 + 3.1)) * 0.32;
+        cover = clamp(cloud + high * (1.0 - cloud), 0.0, 1.0);
+        vec2 sunOff = normalize(uSunDir.xz + vec2(1e-4)) * 0.1;
+        float toward = fbm2((uv + sunOff) * 1.05) * 0.72 + fbm2((uv + sunOff) * 2.6 + 5.3) * 0.28;
+        shading = clamp(0.52 + (shape - toward) * 3.4, 0.0, 1.0);
+    }
     float horizonFade = smoothstep(0.012, 0.2, dir.y);
-    vec2 sunOff = normalize(uSunDir.xz + vec2(1e-4)) * 0.1;
-    float toward = fbm2((uv + sunOff) * 1.05) * 0.72 + fbm2((uv + sunOff) * 2.6 + 5.3) * 0.28;
-    float shading = clamp(0.52 + (shape - toward) * 3.4, 0.0, 1.0);
     float rim = pow(sunCos, 9.0) * (1.0 - cloud * 0.6) + pow(sunCos, 42.0) * 0.55;
     vec3 cloudCol = mix(uCloudShadowColor, uCloudLitColor, shading);
     cloudCol += uSunDiscColor * rim * 0.32;

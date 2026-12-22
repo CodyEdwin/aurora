@@ -1,18 +1,52 @@
 package com.codyedwin.aurora.render;
 
-/** Quality presets and per-feature toggles for the renderer. */
+/**
+ * Quality presets and per-feature toggles for the renderer.
+ *
+ * <p>Presets are ordered from cheapest to most expensive: {@code MOBILE < LOW < MEDIUM < HIGH < ULTRA}.
+ * {@link #MOBILE} is the Android default and trades resolution, shadow cascades, light count, SSAO,
+ * sun shafts, post effects and environment bake size for frame rate while keeping the PBR look
+ * (shadowed sun, bloom, ACES, IBL, grass, particles, water). The adaptive resolution governor can
+ * lower the effective render scale below {@link #renderScale} but never above it.
+ */
 public final class QualitySettings {
     public enum Preset {
-        LOW, MEDIUM, HIGH, ULTRA
+        MOBILE, LOW, MEDIUM, HIGH, ULTRA;
+
+        /** Display label used by the pause menu and CLI flags. */
+        public String label() {
+            return name();
+        }
+
+        /** Next preset in the cycle (wraps from ULTRA back to MOBILE). */
+        public Preset next() {
+            Preset[] all = values();
+            return all[(ordinal() + 1) % all.length];
+        }
+
+        /** Parses a preset name case-insensitively; returns {@code fallback} for unknown/null input. */
+        public static Preset parse(String text, Preset fallback) {
+            if (text == null) {
+                return fallback;
+            }
+            for (Preset p : values()) {
+                if (p.name().equalsIgnoreCase(text.trim())) {
+                    return p;
+                }
+            }
+            return fallback;
+        }
     }
 
     public Preset preset = Preset.HIGH;
-    /** Internal render resolution relative to the back buffer. */
+    // ---- Core resolution / shadows ----
+    /** Internal render resolution relative to the back buffer. Dynamic scaling only reduces from here. */
     public float renderScale = 1.0f;
     public boolean shadows = true;
     public int shadowResolution = 1536;
     public int shadowCascades = 4;
     public float shadowDistance = 160f;
+    // ---- Screen-space features ----
     public boolean ssao = true;
     public boolean bloom = true;
     public boolean autoExposure = true;
@@ -27,6 +61,26 @@ public final class QualitySettings {
     public boolean dynamicShadows = true;
     public int maxPointLights = 24;
     public int maxSpotLights = 12;
+
+    // ---- World density and gameplay FX budgets ----
+    /** Grass scatter radius around the camera in meters. */
+    public float grassRadius = 38f;
+    /** Number of drifting dust motes spawned around the camera. */
+    public int ambientParticles = 48;
+    /** Multiplier for event-driven FX particle counts (muzzle sparks, explosions, tracers). */
+    public float fxScale = 1.0f;
+
+    // ---- Sky / IBL bake cost ----
+    /** When true the analytic sky uses cheaper cloud/star/gas-giant paths (single fbm octave chain). */
+    public boolean lowCostSky = false;
+    /** Cubemap face size for the baked sky (sky + prefiltered specular chain). */
+    public int envSkySize = 128;
+    /** Number of roughness mips generated in the prefiltered specular cubemap (2..6). */
+    public int envPrefilterLevels = 6;
+    /** GGX importance samples per prefilter texel (fewer = faster IBL bakes on mobile). */
+    public int envPrefilterSamples = 64;
+    /** BRDF integration LUT edge size. */
+    public int brdfSize = 128;
 
     // Post look tuning.
     public float bloomIntensity = 0.055f;
@@ -46,6 +100,36 @@ public final class QualitySettings {
         QualitySettings q = new QualitySettings();
         q.preset = preset;
         switch (preset) {
+            case MOBILE -> {
+                // Android default: resolution scaling, 2 short shadow cascades, no SSAO/shafts,
+                // reduced light/grass/FX budgets and a compact low-cost IBL bake.
+                q.renderScale = 0.62f;
+                q.shadows = true;
+                q.shadowResolution = 1024;
+                q.shadowCascades = 2;
+                q.shadowDistance = 65f;
+                q.ssao = false;
+                q.sunShafts = false;
+                q.bloom = true;
+                q.autoExposure = true;
+                q.fxaa = true;
+                q.water = true;
+                q.particles = true;
+                q.chromaticAberration = false;
+                q.filmGrain = false;
+                q.vignette = true;
+                q.sharpening = true;
+                q.maxPointLights = 8;
+                q.maxSpotLights = 2;
+                q.grassRadius = 22f;
+                q.ambientParticles = 10;
+                q.fxScale = 0.5f;
+                q.lowCostSky = true;
+                q.envSkySize = 64;
+                q.envPrefilterLevels = 4;
+                q.envPrefilterSamples = 32;
+                q.brdfSize = 64;
+            }
             case LOW -> {
                 q.renderScale = 0.7f;
                 q.shadows = true;
@@ -57,9 +141,19 @@ public final class QualitySettings {
                 q.fxaa = true;
                 q.bloom = true;
                 q.autoExposure = true;
+                q.chromaticAberration = false;
+                q.filmGrain = false;
+                q.sharpening = true;
                 q.maxPointLights = 12;
                 q.maxSpotLights = 4;
-                q.sharpening = true;
+                q.grassRadius = 26f;
+                q.ambientParticles = 16;
+                q.fxScale = 0.65f;
+                q.lowCostSky = true;
+                q.envSkySize = 64;
+                q.envPrefilterLevels = 4;
+                q.envPrefilterSamples = 32;
+                q.brdfSize = 64;
             }
             case MEDIUM -> {
                 q.renderScale = 0.85f;
@@ -71,6 +165,13 @@ public final class QualitySettings {
                 q.maxPointLights = 16;
                 q.maxSpotLights = 8;
                 q.sharpening = true;
+                q.grassRadius = 32f;
+                q.ambientParticles = 32;
+                q.fxScale = 0.85f;
+                q.envSkySize = 96;
+                q.envPrefilterLevels = 5;
+                q.envPrefilterSamples = 48;
+                q.brdfSize = 128;
             }
             case HIGH -> {
                 q.renderScale = 1.0f;
@@ -84,6 +185,10 @@ public final class QualitySettings {
                 q.shadowCascades = 4;
                 q.shadowDistance = 190f;
                 q.sharpening = true;
+                q.grassRadius = 46f;
+                q.ambientParticles = 64;
+                q.fxScale = 1.25f;
+                q.envPrefilterSamples = 96;
             }
             default -> {
             }
@@ -113,6 +218,14 @@ public final class QualitySettings {
         q.dynamicShadows = dynamicShadows;
         q.maxPointLights = maxPointLights;
         q.maxSpotLights = maxSpotLights;
+        q.grassRadius = grassRadius;
+        q.ambientParticles = ambientParticles;
+        q.fxScale = fxScale;
+        q.lowCostSky = lowCostSky;
+        q.envSkySize = envSkySize;
+        q.envPrefilterLevels = envPrefilterLevels;
+        q.envPrefilterSamples = envPrefilterSamples;
+        q.brdfSize = brdfSize;
         q.bloomIntensity = bloomIntensity;
         q.bloomThreshold = bloomThreshold;
         q.bloomKnee = bloomKnee;

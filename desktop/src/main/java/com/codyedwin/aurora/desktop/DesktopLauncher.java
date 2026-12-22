@@ -11,7 +11,7 @@ import com.codyedwin.aurora.game.StarfallGame;
  *   <li>{@code --view <name> --shot <png>} — world vista harness (no HUD)</li>
  *   <li>{@code --script <name> --shot <png>} — deterministic gameplay harness (title, hud, combat,
  *       scanner, inventory, pause, victory, death)</li>
- *   <li>{@code --width/--height <px> --frames <n> --quality LOW|MEDIUM|HIGH|ULTRA}</li>
+ *   <li>{@code --width/--height <px> --frames <n> --quality MOBILE|LOW|MEDIUM|HIGH|ULTRA (default HIGH on desktop)}</li>
  *   <li>{@code --mute} — disable audio (also implied for harness runs so headless hosts stay quiet)</li>
  * </ul>
  */

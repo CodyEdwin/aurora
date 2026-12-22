@@ -88,10 +88,13 @@ public final class Renderer implements Disposable {
     private float envLastAzimuth = Float.NaN;
     private boolean envLastSpace;
     private boolean envDirty = true;
-    private int envEnvSkySize = 128;
-    private int envPrefilterLevels = 6;
+    private int envBuiltSkySize = -1;
+    private int envBuiltPrefilterLevels = -1;
+    private int envBuiltBrdfSize = -1;
     private static final int ENV_IRRADIANCE_SIZE = 16;
-    private static final int BRDF_SIZE = 128;
+
+    // Dynamic resolution: when &gt; 0 overrides quality.renderScale (governor-driven); -1 = preset base.
+    private float renderScaleOverride = -1f;
 
     // Shared meshes.
     private GpuMesh waterQuad;
@@ -140,7 +143,7 @@ public final class Renderer implements Disposable {
         createSharedGeometry();
         createEnvironmentTargets();
         createTargetsForQuality();
-        resize(backWidth, backHeight);
+        applyRenderSize();
     }
 
     public GlCapabilities caps() {
@@ -188,20 +191,56 @@ public final class Renderer implements Disposable {
         particleQuad.setInstances(VertexLayout.builder().add(4, 4).add(5, 4).add(6, 4).build(), new float[particleCapacity * 12], particleCapacity);
     }
 
+    /**
+     * Allocates the IBL cubemaps and BRDF LUT from the current quality settings and bakes the LUT
+     * once. Called at startup and whenever quality changes the bake sizes.
+     */
     private void createEnvironmentTargets() {
         GL30 gl = Gl.gl();
-        envSkyCube = createCubeTexture(envEnvSkySize, 1, true);
-        envPrefilterCube = createCubeTexture(envEnvSkySize, envPrefilterLevels, false);
+        int skySize = Math.max(16, quality.envSkySize);
+        int levels = Math.max(2, Math.min(6, quality.envPrefilterLevels));
+        int brdf = Math.max(16, quality.brdfSize);
+        envSkyCube = createCubeTexture(skySize, 1, true);
+        envPrefilterCube = createCubeTexture(skySize, levels, false);
         envIrradCube = createCubeTexture(ENV_IRRADIANCE_SIZE, 1, false);
-        cubeFbo = gl.glGenFramebuffer();
-        brdfFbo = new GpuFramebuffer(BRDF_SIZE, BRDF_SIZE, new GpuTexture.Format[] {GpuTexture.Format.RGBA16F}, false, false, GL20.GL_LINEAR);
+        if (cubeFbo == 0) {
+            cubeFbo = gl.glGenFramebuffer();
+        }
+        brdfFbo = new GpuFramebuffer(brdf, brdf, new GpuTexture.Format[] {GpuTexture.Format.RGBA16F}, false, false, GL20.GL_LINEAR);
+        envBuiltSkySize = skySize;
+        envBuiltPrefilterLevels = levels;
+        envBuiltBrdfSize = brdf;
         // One-time BRDF LUT generation.
         brdfFbo.bind();
         RenderState.depthTest(false);
-        ShaderProgram brdf = shaders.program("fullscreen.vert", "env_brdf.frag");
-        brdf.bind();
+        ShaderProgram brdfProg = shaders.program("fullscreen.vert", "env_brdf.frag");
+        brdfProg.bind();
         fsTriangle.draw();
         gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+    }
+
+    /** Releases the quality-sized IBL targets (the shared cube FBO handle is kept). */
+    private void disposeEnvironmentTargets() {
+        GL30 gl = Gl.gl();
+        if (envSkyCube != 0) {
+            gl.glDeleteTexture(envSkyCube);
+            envSkyCube = 0;
+        }
+        if (envPrefilterCube != 0) {
+            gl.glDeleteTexture(envPrefilterCube);
+            envPrefilterCube = 0;
+        }
+        if (envIrradCube != 0) {
+            gl.glDeleteTexture(envIrradCube);
+            envIrradCube = 0;
+        }
+        if (brdfFbo != null) {
+            brdfFbo.dispose();
+            brdfFbo = null;
+        }
+        envBuiltSkySize = -1;
+        envBuiltPrefilterLevels = -1;
+        envBuiltBrdfSize = -1;
     }
 
     private int createCubeTexture(int size, int levels, boolean mipChain) {
@@ -278,17 +317,53 @@ public final class Renderer implements Disposable {
     /** Changes the active quality settings; reallocates targets when sizes change. */
     public void setQuality(QualitySettings newQuality) {
         this.quality = newQuality.copy();
+        this.renderScaleOverride = -1f;
         createTargetsForQuality();
-        rebuildScreenTargets();
+        int skySize = Math.max(16, quality.envSkySize);
+        int levels = Math.max(2, Math.min(6, quality.envPrefilterLevels));
+        int brdf = Math.max(16, quality.brdfSize);
+        if (skySize != envBuiltSkySize || levels != envBuiltPrefilterLevels || brdf != envBuiltBrdfSize) {
+            disposeEnvironmentTargets();
+            createEnvironmentTargets();
+        }
         envDirty = true;
+        applyRenderSize();
     }
 
     /** Called on window/backbuffer resize. */
     public void resize(int backWidth, int backHeight) {
         this.backWidth = Math.max(1, backWidth);
         this.backHeight = Math.max(1, backHeight);
-        int w = Math.max(160, Math.round(this.backWidth * quality.renderScale));
-        int h = Math.max(90, Math.round(this.backHeight * quality.renderScale));
+        applyRenderSize();
+    }
+
+    /**
+     * Sets the adaptive render scale (0.25..1.0). This is a cheap dynamic-resolution control: only
+     * the screen-sized targets are reallocated and only when the rounded pixel size changes. The
+     * scale never exceeds the active quality preset's base {@link QualitySettings#renderScale}.
+     */
+    public void setRenderScale(float scale) {
+        float s = Math.max(0.25f, Math.min(1f, scale));
+        float before = effectiveRenderScale();
+        renderScaleOverride = s;
+        if (Math.abs(effectiveRenderScale() - before) > 0.002f) {
+            applyRenderSize();
+        }
+    }
+
+    /** Current effective render scale (governor override if active, else the preset base). */
+    public float renderScale() {
+        return effectiveRenderScale();
+    }
+
+    private float effectiveRenderScale() {
+        float base = Math.max(0.25f, Math.min(1f, quality.renderScale));
+        return renderScaleOverride > 0f ? Math.min(renderScaleOverride, base) : base;
+    }
+
+    private void applyRenderSize() {
+        int w = Math.max(160, Math.round(backWidth * effectiveRenderScale()));
+        int h = Math.max(90, Math.round(backHeight * effectiveRenderScale()));
         if (w != width || h != height || gbuffer == null) {
             width = w;
             height = h;
@@ -396,9 +471,11 @@ public final class Renderer implements Disposable {
         sky.bind();
         bindSkyUniforms(sky, env);
         gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, cubeFbo);
+        int skySize = envBuiltSkySize;
+        int levels = envBuiltPrefilterLevels;
         for (int face = 0; face < 6; face++) {
             gl.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL30.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, envSkyCube, 0);
-            gl.glViewport(0, 0, envEnvSkySize, envEnvSkySize);
+            gl.glViewport(0, 0, skySize, skySize);
             bindCubeFaceBasis(sky, face);
             fsTriangle.draw();
         }
@@ -423,10 +500,11 @@ public final class Renderer implements Disposable {
         gl.glActiveTexture(GL20.GL_TEXTURE0);
         gl.glBindTexture(GL30.GL_TEXTURE_CUBE_MAP, envSkyCube);
         pre.setUniformi("uEnv", 0);
-        pre.setUniformf("uEnvMaxMip", 5f);
-        for (int mip = 0; mip < envPrefilterLevels; mip++) {
-            float roughness = mip / (float) (envPrefilterLevels - 1);
-            int size = Math.max(1, envEnvSkySize >> mip);
+        pre.setUniformf("uEnvMaxMip", levels - 1f);
+        pre.setUniformi("uPrefilterSamples", Math.max(4, Math.min(64, quality.envPrefilterSamples)));
+        for (int mip = 0; mip < levels; mip++) {
+            float roughness = mip / (float) (levels - 1);
+            int size = Math.max(1, skySize >> mip);
             pre.setUniformf("uRoughness", roughness);
             gl.glViewport(0, 0, size, size);
             for (int face = 0; face < 6; face++) {
@@ -469,6 +547,7 @@ public final class Renderer implements Disposable {
         p.setUniformf("uCloudOpacity", env.clouds && !env.space ? env.cloudOpacity : 0f);
         p.setUniformf("uCloudTime", env.cloudTime);
         p.setUniformf("uStarIntensity", env.starIntensity);
+        p.setUniformf("uLowCostSky", quality.lowCostSky ? 1f : 0f);
         // Galaxy band orientation (tilted great circle).
         p.setUniformf("uGalaxyNormal", 0.32f, 0.86f, 0.39f);
         boolean bodies = env.skyBodies && !env.space;
@@ -906,7 +985,7 @@ public final class Renderer implements Disposable {
         light.setUniformf("uCameraPos", cam.position);
         light.setUniformf("uSunLightColor", env.sunLightColor);
         light.setUniformf("uEnvIntensity", env.envIntensity);
-        light.setUniformf("uEnvMaxMip", envPrefilterLevels - 1f);
+        light.setUniformf("uEnvMaxMip", envBuiltPrefilterLevels - 1f);
         light.setUniformf("uSsaoStrength", quality.ssao ? 1f : 0f);
         light.setUniformf("uDebugShadow", "1".equals(System.getProperty("starfall.debugshadow")) ? 1f : 0f);
         bindSkyUniforms(light, env);
@@ -1094,7 +1173,7 @@ public final class Renderer implements Disposable {
             fwd.setUniformf("uSunLightColor", env.sunLightColor);
             fwd.setUniformf("uCameraPos", cam.position);
             fwd.setUniformf("uEnvIntensity", env.envIntensity);
-            fwd.setUniformf("uEnvMaxMip", envPrefilterLevels - 1f);
+            fwd.setUniformf("uEnvMaxMip", envBuiltPrefilterLevels - 1f);
             for (RenderScene.ForwardDraw f : scene.forwardDraws) {
                 fwd.setUniformf("uLocalLightPos", f.localLightPos);
                 fwd.setUniformf("uLocalLightColor", f.localLightR, f.localLightG, f.localLightB);
@@ -1301,9 +1380,7 @@ public final class Renderer implements Disposable {
             Gl.gl().glDeleteFramebuffer(cubeFbo);
         }
         GL30 gl = Gl.gl();
-        if (envSkyCube != 0) gl.glDeleteTexture(envSkyCube);
-        if (envPrefilterCube != 0) gl.glDeleteTexture(envPrefilterCube);
-        if (envIrradCube != 0) gl.glDeleteTexture(envIrradCube);
+        disposeEnvironmentTargets();
         whiteTex.dispose();
         fsTriangle.dispose();
         waterQuad.dispose();

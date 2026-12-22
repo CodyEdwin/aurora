@@ -19,16 +19,23 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.2.0)
+## Current status (v0.2.1)
 - Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
   player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
   (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
   state machine + `--script` harness), android (GLES3 + audio + pointer capture/relative mouse + touch overlay),
   tools/assetgen, tools/glslcheck, tools/qc.
+- v0.2.1 performance pass: `MOBILE` preset defaults on Android, `PerformanceGovernor` (engine:render, pure logic)
+  drives `Renderer.setRenderScale` during interactive play, pause-menu `GRAPHICS: <preset>` switches presets live via
+  `Renderer.setQuality` + `SurfaceSession/SurfaceScene.applyQuality`, `common/sky.glsl` `uLowCostSky` cheap path,
+  quality-scaled IBL bake sizes and `env_prefilter` sample count. Quality tuning lives in `QualitySettings` presets.
 - Keep simulation pure (no GL/Gdx.app) inside engine:gameplay so tests and the headless harness run identical code.
   New gameplay content goes through `WorldLayout`/data so physics, rendering, AI and (future) netcode agree.
 - Not yet implemented: Vesper Orbit (v0.3), Netty multiplayer + relay + passphrase lobby (v0.4). See docs/ROADMAP.md.
 - Harness scripts: `--script title|hud|combat|scanner|inventory|pause|victory|death --shot out.png`; vistas via `--view`.
+  `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
+- Unit tests: 63 (render: 11 incl. PerformanceGovernor/QualitySettings, ui: 3, gameplay: 15, core: 17, assets: 5,
+  physics: 5, world: 5, audio: 2).
 
 ## Verification
 - `./gradlew test` — unit + simulation tests.
