@@ -1,0 +1,31 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'aurora'
+
+include ':engine:core'
+include ':engine:assets'
+include ':engine:render'
+include ':engine:physics'
+include ':engine:audio'
+include ':engine:world'
+include ':engine:gameplay'
+include ':engine:ui'
+include ':game'
+include ':desktop'
+include ':android'
+include ':tools:assetgen'
+include ':tools:glslcheck'

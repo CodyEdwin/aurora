@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.codyedwin.aurora.android'
+    compileSdk 34
+    buildToolsVersion "35.0.1"
+
+    defaultConfig {
+        applicationId 'com.codyedwin.aurora'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName project.version
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'src/main/AndroidManifest.xml'
+            assets.srcDirs = [rootProject.file('assets'), rootProject.file('engine/render/src/main/resources')]
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+configurations.all {
+    resolutionStrategy {
+        // gdx-backend-android 1.14.2 asks for androidx.core 1.17 (needs compileSdk 36);
+        // 1.13.1 provides the same APIs while targeting compileSdk 34 installed on this SDK.
+        force 'androidx.core:core:1.13.1'
+    }
+}
+
+dependencies {
+    implementation project(':game')
+    implementation "com.badlogicgames.gdx:gdx-backend-android:${gdxVersion}"
+}
+
+tasks.configureEach { task ->
+    if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
+        task.dependsOn ':tools:assetgen:run'
+    }
+}

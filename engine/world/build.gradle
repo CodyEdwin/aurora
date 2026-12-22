@@ -1,0 +1,11 @@
+plugins { id 'java-library' }
+dependencies {
+    api project(':engine:core')
+    api project(':engine:assets')
+    api project(':engine:render')
+    api project(':engine:physics')
+    api "com.badlogicgames.gdx:gdx:${gdxVersion}"
+}
+tasks.withType(Test).configureEach {
+    systemProperty 'aurora.assets', rootProject.file('assets').absolutePath
+}

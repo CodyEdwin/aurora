@@ -1,0 +1,23 @@
+# Gradle / build output
+.gradle/
+build/
+/*/build/
+/*/*/build/
+/*/*/build/
+local.properties
+
+# Generated procedural assets (recreate with ./gradlew generateAssets)
+assets/generated/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Runtime output
+runs/
+*.log
+*.hprof
+hs_err_pid*.log
+desktop/screenshots/

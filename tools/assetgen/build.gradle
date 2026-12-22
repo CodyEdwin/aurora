@@ -1,0 +1,19 @@
+plugins { id 'application' }
+
+dependencies { }
+
+application {
+    mainClass = 'com.codyedwin.aurora.assetgen.Main'
+}
+
+def assetsDir = rootProject.file('assets')
+
+tasks.named('run', JavaExec) {
+    workingDir = rootProject.projectDir
+    jvmArgs '-Xmx1024m'
+    args assetsDir.absolutePath
+    inputs.dir('src/main/java')
+    inputs.file('build.gradle')
+    outputs.dir(assetsDir)
+    outputs.cacheIf { false }
+}

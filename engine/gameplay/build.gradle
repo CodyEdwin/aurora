@@ -1,0 +1,9 @@
+plugins { id 'java-library' }
+dependencies {
+    api project(':engine:core')
+    api project(':engine:assets')
+    api project(':engine:render')
+    api project(':engine:physics')
+    api project(':engine:audio')
+    api "com.badlogicgames.gdx:gdx:${gdxVersion}"
+}

@@ -1,0 +1,35 @@
+plugins { id 'application' }
+
+dependencies {
+    implementation project(':game')
+    implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:${gdxVersion}"
+    runtimeOnly "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-desktop"
+}
+
+application {
+    mainClass = 'com.codyedwin.aurora.desktop.DesktopLauncher'
+    applicationName = 'starfall'
+}
+
+sourceSets.main.resources.srcDirs += [rootProject.file('assets')]
+
+tasks.named('processResources') {
+    dependsOn ':tools:assetgen:run'
+}
+
+tasks.named('run', JavaExec) {
+    workingDir = rootProject.projectDir
+    // Pass-through: ./gradlew :desktop:run --args="--shot out.png --width 960 --height 540"
+    jvmArgs '-Xmx768m'
+    systemProperty 'aurora.assets.dir', rootProject.file('assets').absolutePath
+}
+
+tasks.register('headlessRun', JavaExec) {
+    group = 'aurora'
+    description = 'Run the desktop game with the provided args (use scripts/headless.sh for a virtual display).'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.codyedwin.aurora.desktop.DesktopLauncher'
+    workingDir = rootProject.projectDir
+    jvmArgs '-Xmx768m'
+    systemProperty 'aurora.assets.dir', rootProject.file('assets').absolutePath
+}

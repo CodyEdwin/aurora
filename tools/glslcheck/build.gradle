@@ -1,0 +1,5 @@
+// GLES 3.0 shader compile/link validator (C, EGL surfaceless). Implemented in task t4.
+tasks.register('placeholder') {
+    group = 'aurora'
+    doLast { println 'glslcheck placeholder' }
+}

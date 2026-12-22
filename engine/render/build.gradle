@@ -1,0 +1,11 @@
+plugins { id 'java-library' }
+dependencies {
+    api project(':engine:core')
+    api project(':engine:assets')
+    api "com.badlogicgames.gdx:gdx:${gdxVersion}"
+}
+// Shaders live in src/main/resources/shaders (checked in); generated art lives in /assets (gitignored).
+tasks.withType(Test).configureEach {
+    systemProperty 'aurora.root', rootProject.projectDir.absolutePath
+    systemProperty 'aurora.assets', rootProject.file('assets').absolutePath
+}
