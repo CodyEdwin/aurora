@@ -1,0 +1,9 @@
+plugins { id 'java-library' }
+dependencies {
+    api project(':engine:core')
+    api "io.netty:netty-transport:4.1.93.Final"
+    api "io.netty:netty-codec:4.1.93.Final"
+    api "io.netty:netty-handler:4.1.93.Final"
+    api "io.netty:netty-buffer:4.1.93.Final"
+    api "io.netty:netty-common:4.1.93.Final"
+}

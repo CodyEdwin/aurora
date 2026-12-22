@@ -1,0 +1,3 @@
+plugins { id 'java'; id 'application' }
+dependencies { implementation project(':engine:net') }
+application { mainClass = 'com.codyedwin.aurora.relay.RelayMain' }
