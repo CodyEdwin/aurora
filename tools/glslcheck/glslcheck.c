@@ -173,10 +173,10 @@ static int compile_stage(GLenum stage, const char *source, const char *label, GL
     return 1;
 }
 
-static int check_pair(const char *dir, const char *base, int verbose) {
+static int check_pair(const char *dir, const char *base, const char *vertBase, int verbose) {
     char err[1024];
     char relV[512], relF[512];
-    snprintf(relV, sizeof(relV), "%s.vert", base);
+    snprintf(relV, sizeof(relV), "%s.vert", vertBase);
     snprintf(relF, sizeof(relF), "%s.frag", base);
     Buf vb, fb;
     buf_init(&vb);
@@ -184,13 +184,13 @@ static int check_pair(const char *dir, const char *base, int verbose) {
     char *stack[32];
     memset(stack, 0, sizeof(stack));
     if (!expand_file(dir, relV, stack, 0, &vb, err, sizeof(err))) {
-        fprintf(stderr, "FAIL %s: %s\n", base, err);
+        fprintf(stderr, "FAIL %s (%s): %s\n", base, relV, err);
         free(vb.data);
         free(fb.data);
         return 0;
     }
     if (!expand_file(dir, relF, stack, 0, &fb, err, sizeof(err))) {
-        fprintf(stderr, "FAIL %s: %s\n", base, err);
+        fprintf(stderr, "FAIL %s (%s): %s\n", base, relF, err);
         free(vb.data);
         free(fb.data);
         return 0;
@@ -288,38 +288,40 @@ int main(int argc, char **argv) {
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
         const char *name = ent->d_name;
-        if (!ends_with(name, ".vert")) continue;
+        if (!ends_with(name, ".frag")) continue;
         char base[512];
         size_t n = strlen(name) - 5;
         if (n >= sizeof(base)) continue;
         memcpy(base, name, n);
         base[n] = '\0';
-        char fragPath[4096];
-        snprintf(fragPath, sizeof(fragPath), "%s/%s.frag", dir, base);
+        char vertPath[4096];
+        snprintf(vertPath, sizeof(vertPath), "%s/%s.vert", dir, base);
         struct stat st;
         total++;
-        if (stat(fragPath, &st) != 0) {
-            fprintf(stderr, "FAIL %s: missing fragment shader %s.frag\n", base, base);
-            failed++;
+        /* Paired <name>.vert if present, otherwise the shared fullscreen.vert (post-processing passes). */
+        if (stat(vertPath, &st) != 0) {
+            if (check_pair(dir, base, "fullscreen", verbose)) passed++;
+            else failed++;
             continue;
         }
-        if (check_pair(dir, base, verbose)) passed++;
+        if (check_pair(dir, base, base, verbose)) passed++;
         else failed++;
     }
     rewinddir(d);
     while ((ent = readdir(d)) != NULL) {
         const char *name = ent->d_name;
-        if (!ends_with(name, ".frag")) continue;
-        char vertPath[4096];
+        if (!ends_with(name, ".vert")) continue;
+        if (strcmp(name, "fullscreen.vert") == 0) continue;
+        char fragPath[4096];
         char base[512];
         size_t n = strlen(name) - 5;
         if (n >= sizeof(base)) continue;
         memcpy(base, name, n);
         base[n] = '\0';
-        snprintf(vertPath, sizeof(vertPath), "%s/%s.vert", dir, base);
+        snprintf(fragPath, sizeof(fragPath), "%s/%s.frag", dir, base);
         struct stat st;
-        if (stat(vertPath, &st) != 0) {
-            fprintf(stderr, "FAIL %s: missing vertex shader %s.vert\n", base, base);
+        if (stat(fragPath, &st) != 0) {
+            fprintf(stderr, "FAIL %s: missing fragment shader %s.frag\n", base, base);
             total++;
             failed++;
         }

@@ -1,16 +1,36 @@
 package com.codyedwin.aurora.assetgen;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Procedural asset generator entry point (scaffold stub; full implementation in t6/t7). */
+/**
+ * Entry point of the procedural asset pipeline.
+ *
+ * <p>Usage: {@code Main <assetsRoot> [--force] [--only textures|models]} — writes PBR textures to
+ * {@code generated/textures}, material manifests to {@code generated/materials} and GLB models to
+ * {@code generated/models}.
+ */
 public final class Main {
     private Main() {
     }
 
     public static void main(String[] args) throws Exception {
         Path out = Path.of(args.length > 0 ? args[0] : "assets");
-        Files.createDirectories(out.resolve("generated"));
-        System.out.println("[assetgen] scaffold stub; output root = " + out.toAbsolutePath());
+        boolean force = false;
+        String only = "";
+        for (int i = 0; i < args.length; i++) {
+            if ("--force".equals(args[i])) {
+                force = true;
+            } else if ("--only".equals(args[i]) && i + 1 < args.length) {
+                only = args[++i];
+            }
+        }
+        long start = System.currentTimeMillis();
+        if (only.isEmpty() || only.equals("textures")) {
+            new TextureGen(out).generateAll(force);
+        }
+        if (only.isEmpty() || only.equals("models")) {
+            new ModelGen(out).generateAll(force);
+        }
+        System.out.println("[assetgen] done in " + (System.currentTimeMillis() - start) + " ms -> " + out.toAbsolutePath());
     }
 }

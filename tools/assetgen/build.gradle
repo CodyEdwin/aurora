@@ -1,6 +1,8 @@
 plugins { id 'application' }
 
-dependencies { }
+dependencies {
+    implementation project(':engine:core')
+}
 
 application {
     mainClass = 'com.codyedwin.aurora.assetgen.Main'
