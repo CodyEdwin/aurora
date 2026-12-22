@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — 2026-12-22
+### Added
+- **engine:gameplay** (new implementation, 15 tests): KBM-first input layer (`InputState`, `GameAction`, `InputBindings`, `InputSource`, `CompositeInputSource`, `VirtualInputSource`, `GdxInputSource`, `TouchInputSource`, `MouseDeltaProviders`); `PlayerController` (walk/sprint/crouch/jump/energy dash, capsule-vs-world collision + step-up, head bob, landing dip, recoil, FOV kick); `Weapon` VK-7 Pulse Rifle (bloom, recoil, ADS, reload, charged alt-fire); `EnemySystem` (Sentinel Frame state machine + Wisp drone orbit/bolts, capsule/sphere ray hits, crits, LOS); `InteractionSystem`, mining cutter, `PlayerStats`, `Inventory`, `ItemType`, `QuestLog` (5-quest chain), `SurfaceSimulation` (deterministic events, loot pickups, save/load), `SaveData`/`SaveCodec` JSON.
+- **engine:ui**: `UiBatch` (GLES-safe pixel-space 2D batch on ui shaders), `FontAtlas` (JetBrains Mono regular/bold atlases), `Hud` (crosshair, hit markers, vitals, ammo, compass with pings, quest tracker, prompts, feed, scanner overlay, touch overlay), `Screens` (title, pause, inventory, death, victory), `Palette`, `TextUtil`; logic tests.
+- **engine:audio**: runtime WAV synthesizer (`Synth`), `SoundBank` (27 deterministic clips), `AudioSystem` (LibGDX Sound playback, positional pan/attenuation, loops, ambience, graceful headless no-op); tests.
+- **game**: `SurfaceSession` (camera/viewmodel feel, skinned Sentinel animation via AnimationEvaluator, Wisp drawing, FX particles/tracers/explosions, event→audio/HUD routing, HUD projection); `StarfallGame` state machine (TITLE/PLAYING/PAUSED/INVENTORY/DEAD/VICTORY) + deterministic `--script` harness (title, hud, combat, scanner, inventory, pause, victory, death).
+- **android**: audio enabled + wakelock; pointer capture controller, generic-motion listener forwarding relative mouse axes (`AndroidMouseDelta`), Back key mapped to Escape; APK rebuilt & verified.
+- **assets**: UI fonts (`ui_font`, `ui_font_bold`) in assetgen; sparser regolith pebbles, brighter solar cells, painted-metal flake wear.
+- **verification**: 8 new 1280x720 gameplay screenshots (`docs/screenshots/game_*.png`), QC thresholds tuned for dark menu overlays (16/16 pass), `scripts/render-gallery.sh` covers scripts, `scripts/verify-headless.sh` renders vistas + gameplay scripts.
+### Changed
+- `WorldLayout` spawn moved back from the landing pad for a clearer first view; title vista camera fixed; version 0.2.0.
+
 ## 0.1.0 — 2026-12-22
 ### Added
 - **engine-core**: archetype ECS (deferred destroy, cached typed queries, hierarchy transforms), typed EventBus, Services, FrameTime, deterministic xoshiro256** RNG, tileable Perlin/Worley/fBm/ridged noise, Aabb/Frustum/Easing, SnapshotIO JSON, 17 tests.

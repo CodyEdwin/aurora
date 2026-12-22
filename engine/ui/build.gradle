@@ -5,3 +5,6 @@ dependencies {
     api project(':engine:gameplay')
     api "com.badlogicgames.gdx:gdx:${gdxVersion}"
 }
+tasks.withType(Test).configureEach {
+    systemProperty 'aurora.assets', rootProject.file('assets').absolutePath
+}

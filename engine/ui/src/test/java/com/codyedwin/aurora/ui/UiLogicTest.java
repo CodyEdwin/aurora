@@ -1,0 +1,51 @@
+package com.codyedwin.aurora.ui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class UiLogicTest {
+    @Test
+    void wordWrapRespectsWidthAndNewlines() {
+        TextUtil.Width mono = (text, scale) -> text.length() * 10f * scale;
+        List<String> lines = TextUtil.wrap(mono, "the quick brown fox jumps over the lazy dog", 1f, 160f);
+        assertTrue(lines.size() >= 3);
+        for (String line : lines) {
+            assertTrue(line.length() <= 16, "line too long: " + line);
+        }
+        assertEquals("the quick brown", lines.get(0));
+        assertEquals("fox jumps over", lines.get(1));
+        List<String> explicit = TextUtil.wrap(mono, "one\n\ntwo", 1f, 500f);
+        assertEquals(List.of("one", "", "two"), explicit);
+        assertTrue(TextUtil.wrap(mono, "", 1f, 100f).isEmpty());
+        // Very long word still gets placed on its own line rather than looped forever.
+        List<String> longWord = TextUtil.wrap(mono, "short supercalifragilisticexpialidocious", 1f, 100f);
+        assertEquals(2, longWord.size());
+    }
+
+    @Test
+    void pauseMenuHitTestingMatchesLayoutGeometry() {
+        float w = 1280f, h = 720f, s = 1f;
+        int count = Screens.PAUSE_ITEMS.length;
+        for (int i = 0; i < count; i++) {
+            float cx = Screens.menuItemX(w, s) + Screens.menuItemW(s) * 0.5f;
+            float cy = Screens.menuItemY(i, count, h, s) + Screens.menuItemH(s) * 0.5f;
+            assertEquals(i, Screens.menuItemAt(cx, cy, w, h, s, count));
+        }
+        // Outside any item.
+        assertEquals(-1, Screens.menuItemAt(5f, 5f, w, h, s, count));
+        // Scaled layout (phone landscape at 2400x1080 -> s = 1.5).
+        float s2 = 1080f / 720f;
+        float cx = Screens.menuItemX(2400f, s2) + Screens.menuItemW(s2) * 0.5f;
+        float cy = Screens.menuItemY(2, count, 1080f, s2) + Screens.menuItemH(s2) * 0.5f;
+        assertEquals(2, Screens.menuItemAt(cx, cy, 2400f, 1080f, s2, count));
+        // Items stack downward without overlap.
+        float y0 = Screens.menuItemY(0, count, h, s);
+        float y1 = Screens.menuItemY(1, count, h, s);
+        assertTrue(y1 - y0 >= Screens.menuItemH(s));
+        assertFalse(Screens.menuItemW(s) <= 0f);
+    }
+}

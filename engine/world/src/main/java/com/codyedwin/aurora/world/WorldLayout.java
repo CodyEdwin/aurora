@@ -90,9 +90,9 @@ public final class WorldLayout {
     public final float shipX = 0f;
     public final float shipY = TerrainField.OUTPOST_HEIGHT + 0.02f;
     public final float shipZ = 4f;
-    public final float spawnX = 0f;
-    public final float spawnZ = 19f;
-    public final float spawnYawDeg = 0f; // looking toward -Z (the Aurora-7 and the outpost gate)
+    public final float spawnX = 2.6f;
+    public final float spawnZ = 24.5f;
+    public final float spawnYawDeg = -7f; // aimed at the Aurora-7 on its landing pad
     public final float relayX = 8.4f;
     public final float relayY = TerrainField.OUTPOST_HEIGHT;
     public final float relayZ = 20.2f;

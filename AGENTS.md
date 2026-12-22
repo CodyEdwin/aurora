@@ -19,12 +19,16 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.1.0)
-- Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, game harness + vista renderer,
-  android APK packaging, tools/assetgen, tools/glslcheck, tools/qc. See docs/ROADMAP.md for the gap analysis.
-- Playable gameplay, UI, audio, orbit scene and networking are designed in docs/GAMEPLAY.md but NOT yet implemented;
-  `engine:gameplay`, `engine:ui`, `engine:audio` are scaffolds. Put new engine code in the owning `engine:*` module,
-  never in `game`, and new gameplay content only through `WorldLayout`/data so physics, rendering and netcode agree.
+## Current status (v0.2.0)
+- Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
+  player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
+  (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
+  state machine + `--script` harness), android (GLES3 + audio + pointer capture/relative mouse + touch overlay),
+  tools/assetgen, tools/glslcheck, tools/qc.
+- Keep simulation pure (no GL/Gdx.app) inside engine:gameplay so tests and the headless harness run identical code.
+  New gameplay content goes through `WorldLayout`/data so physics, rendering, AI and (future) netcode agree.
+- Not yet implemented: Vesper Orbit (v0.3), Netty multiplayer + relay + passphrase lobby (v0.4). See docs/ROADMAP.md.
+- Harness scripts: `--script title|hud|combat|scanner|inventory|pause|victory|death --shot out.png`; vistas via `--view`.
 
 ## Verification
 - `./gradlew test` — unit + simulation tests.

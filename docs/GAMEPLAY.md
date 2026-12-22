@@ -1,51 +1,49 @@
-# Starfall: Helios Reach — Gameplay Design & Status
+# Starfall: Helios Reach — Gameplay (v0.2.0 implemented)
 
-> **v0.1.0 status:** gameplay code is **not implemented yet** — v0.1.0 ships the engine and the explorable world.
-> This document is the binding design for the next milestone so gameplay builds on the existing world/physics layers.
+v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
+layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
+unit tests, the scripted screenshot harness and the live game.
 
-## Pillars
-1. **NASA-punk frontier wonder** — grounded tech, warm utility colours, huge alien sky with Helios and its rings.
-2. **Tight first-person mechanics** — keyboard+mouse first on desktop *and* Android (pointer capture, relative mouse
-   deltas); touch controls are a complete secondary scheme.
-3. **Starship ↔ on-foot loop** — explore Vesper on foot, launch the Aurora-7 into Vesper Orbit, fight raiders, land.
-4. **Co-op from the first menu** — Host / Join LAN list / enter passphrase / Direct Connect, authoritative server,
-   prediction + reconciliation, relay service for zero-config online play.
+## Controls (KBM primary, touch secondary)
+- Move `WASD` · look mouse (relative deltas; pointer capture on Android) · sprint `Shift` · jump `Space` · crouch `Ctrl`
+- Dash `X` (18 energy, 16.5 m/s for 0.16 s, 1.15 s cooldown, cancelled by walls) · ADS `RMB`
+- Fire `LMB` · charged shot `F` (4 rounds, 88 dmg, 1.25 s cooldown) · reload `R` · interact `E` · scanner hold `Q`
+- Inventory `Tab` · pause `Esc`/Back · menus: `W/S`/hover + `Enter`/click
+- Touch overlay: virtual stick, drag-look, FIRE/ADS/JUMP/RELOAD/DASH/USE/SCAN/pause; auto-shows for finger input.
 
-## On-foot loop (next milestone)
-- **Player controller** (`engine:gameplay`): capsule on `CollisionWorld`, walk 5.2 m/s, sprint 8 m/s, crouch, jump
-  (2.2 m/s vertical), thruster dash, step-up 0.55 m, head-bob, FOV kick, camera sway.
-- **Scanner** (hold Q/Tab): highlights resources, enemies and interactables through geometry with world markers and an
-  info card; slows time slightly.
-- **Mining cutter**: hold fire on an ore node (`WorldLayout.oreNodes`) — beam, sparks, node HP → shards → cobalt
-  resource; node depletes and respawns after a cooldown.
-- **VK-7 Pulse Rifle**: hitscan with spread bloom, recoil kick, ADS (FOV 48), 24-round cell, reload 1.6 s, alt-fire
-  charged orb, muzzle flash point light + viewmodel kick, tracer, impact sparks/decal, hit markers.
-- **Enemies**: skinned **Sentinel Frame** (idle/patrol/alert/chase/attack/hit/death animations already authored in
-  `sentinel_frame.glb`) with LOS checks via `CollisionWorld.lineOfSight`, melee slam + short-range bolt; hovering
-  **Wisp** drones with strafing bolts. 19 spawn markers exist in `WorldLayout.enemySpawns`.
-- **RPG layer**: health 100, shield 50 (regenerates), energy 100; XP + levels; inventory (cobalt, crystal cores,
-  cells); quests: *Signal Lost* (restore outpost relay terminal), *Survey the Frontier* (4 beacons), *Ore Run*
-  (cobalt), *Attune* (shrine), *Clear the Basin* (sentinels at the monolith); JSON save/load via `SnapshotIO` pattern.
+## Player (`PlayerController`)
+Walk 5.4 m/s, sprint 8.2 m/s, crouch 2.9 m/s (eye 1.68 → 1.02 m, capsule 1.8 → 1.15 m), ADS speed ×0.62, gravity 22,
+jump 7.4 m/s, step-up 0.55 m, capsule radius 0.42 m. Ground acceleration 58 m/s², air steering 42 %. Head bob, landing
+dip, FOV kick (sprint +3.5°, dash +8°, ADS FOV 46°), additive recoil that slightly climbs real aim and recovers.
 
-## Vesper Orbit (next milestone)
-- Third-person Aurora-7 flight: thrust, pitch/yaw/roll, boost (energy), inertial drift toggle, chase camera with lag.
-- Pulse cannons with convergence + heat, hull/shield, raider fighters (AI approach/strafe/evade).
-- Set dressing: `relay_station.glb`, `asteroid.glb`, `raider_fighter.glb` already generated; environment `space=true`
-  with deep-space palette + stars/galaxy band.
+## Combat (`Weapon`, `EnemySystem`)
+- **VK-7 Pulse Rifle**: 24-round cell, 96 reserve, 620 RPM hitscan (110 m), base 26 dmg, head weak point ×1.6, spread
+  bloom (hip 0.38° + 0.26°/shot up to 3.4°, ADS 0.07°, crouch −0.14°, decay 1.7°/s), reload 1.55 s, charged alt-fire.
+- **Sentinel Frame** (110 HP, 3.5 m/s, slam 18 dmg in 4.3 m arc): IDLE → ALERT (0.55 s) → CHASE → ATTACK (0.42 s windup,
+  0.9 s total) with HIT stagger (0.28 s, not during wind-up) and DEAD collapse (1.5 s clip); reacts when damaged; loses
+  aggro beyond 1.9× range. Drops cobalt (1–2), pulse cells (55 %), hull plating (40 %); 35 XP.
+- **Wisp Drone** (48 HP): hovers ~2.15 m above terrain, orbits at 8.5–11.5 m, backs off when the player closes in,
+  fires cover-blocked hitscan bolts (10 dmg) every 2 s; drops crystal core + 50 % cells; 20 XP.
+- Player: 100 HP, 60 shield (regenerates 26/s after 4 s), 100 energy (30/s after 0.8 s). Death → respawn at outpost.
 
-## Multiplayer (next milestone — Netty)
-- `engine:net` built on Netty 4.1 (NIO transports, Android-compatible): length-prefixed TCP frames for control and
-  replication, UDP datagrams for LAN discovery beacons.
-- Authoritative 30 Hz simulation (host-integrated or headless `--server`); 20 Hz snapshots with per-client interest
-  radius and baseline-acked delta compression; local-player prediction + reconciliation; remote entity interpolation
-  (100–150 ms buffer).
-- **Lobby UX**: Main menu → Multiplayer → **Host Game** (LAN + online passphrase), **Join Lobby** (auto LAN list +
-  passphrase entry), **Direct Connect**. Hosting "on any network" registers a room with `tools:relay` (Netty rendezvous
-  + opaque relay, no port forwarding): the host receives a short passphrase like `SF-7K2M-9QXA`; a joiner typing it is
-  paired through the relay. Lobby screen: large passphrase, LAN address, player list with ready/ping, chat, host
-  settings, Start. Loopback integration tests planned with real sockets.
+## Interaction, mining, progression
+- **Mining cutter**: look at a crystal cluster (prompt) ≤ 6.5 m, hold `LMB` 2.8 s → +2–3 cobalt, 12 XP; rich ore
+  clusters guaranteed that amount; ammo is not consumed.
+- **Interactables**: relay terminal (Signal Lost), four survey beacons (Dawn Expanse, Cobalt Flats, Meridian Wreck,
+  Monolith Basin), Monolith shrine, Aurora-7 (flavour; orbit flight in v0.3), ore nodes.
+- **Quest chain** (sequential, XP on completion): Signal Lost (60) → Survey the Frontier (90) → Ore Run, 3 deposits (70)
+  → Echoes of the Builders (80) → Silence the Wardens, 6 Sentinels (150) → victory screen.
+- **RPG**: XP curve 100 + 90·(level−1); each level +12 HP/+6 shield/+8 energy, full restore, +1 skill point. Inventory
+  items: Cobalt Crystal, Crystal Core, Pulse Cell (+6 reserve), Medgel (+45 HP), Hull Plating.
+- **Save/load**: `SaveCodec` JSON captures position/look, stats, weapon ammo, inventory, quest progress, used
+  interactables, ore integrity and enemy state; pause → SAVE GAME writes `saves/slot1.json`.
 
-## Android KBM
-- Hardware keyboard + mouse are the primary control scheme on Android: pointer capture (`requestPointerCapture` API 26+)
-  with `AXIS_RELATIVE_X/Y` forwarding into the engine mouse-delta input, regular key/mouse-button events via
-  `InputProcessor`; touch overlay appears only after touch input is detected.
+## Events → presentation
+`SurfaceSimulation` emits `SimEvent`s (shots, hits, kills, attacks, pickups, mining ticks, interactions, quest/level
+updates, footsteps, jump/land/dash, victory). `SurfaceSession` consumes them for particles, tracers, muzzle light,
+procedural audio, HUD feed and hit markers. `engine:ui` renders HUD/screens from simulation state with the generated
+font atlases; `engine:audio` synthesizes all SFX at runtime.
+
+## Next milestones (see docs/ROADMAP.md)
+v0.3: Vesper Orbit (Aurora-7 flight/combat, land/launch, orbit HUD). v0.4: Netty multiplayer (authoritative server,
+prediction, delta snapshots), `tools:relay`, LAN discovery and passphrase lobby (Host / Join / Direct Connect).

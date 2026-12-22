@@ -56,8 +56,37 @@ public final class Camera {
         rotation.setFromMatrix(m);
     }
 
-    /** Sets the rotation from yaw (around Y, degrees) and pitch (around X, degrees). */
-    public void setYawPitch(float yawDeg, float pitchDeg) {
-        rotation.setEulerAngles(yawDeg, pitchDeg, 0f);
+    /**
+     * Orients the camera from gameplay yaw/pitch/roll (degrees). Convention matches the gameplay
+     * controller: yaw 0 looks toward -Z (north), positive yaw turns right (toward +X), positive
+     * pitch looks up, positive roll tilts clockwise when viewed from behind.
+     */
+    public void setLookOrientation(float yawDeg, float pitchDeg, float rollDeg) {
+        float yaw = (float) Math.toRadians(yawDeg);
+        float pitch = (float) Math.toRadians(pitchDeg);
+        float roll = (float) Math.toRadians(rollDeg);
+        float sy = (float) Math.sin(yaw), cy = (float) Math.cos(yaw);
+        float sp = (float) Math.sin(pitch), cp = (float) Math.cos(pitch);
+        // forward = (sin(yaw)cos(pitch), sin(pitch), -cos(yaw)cos(pitch)).
+        float fx = sy * cp, fy = sp, fz = -cy * cp;
+        // right = flat right vector (cos(yaw), 0, sin(yaw)); up = right x forward.
+        float rx = cy, ry = 0f, rz = sy;
+        float ux = ry * fz - rz * fy;
+        float uy = rz * fx - rx * fz;
+        float uz = rx * fy - ry * fx;
+        // Apply roll: rotate right/up around forward.
+        float cr = (float) Math.cos(roll), sr = (float) Math.sin(roll);
+        float r2x = rx * cr + ux * sr, r2y = ry * cr + uy * sr, r2z = rz * cr + uz * sr;
+        float u2x = ux * cr - rx * sr, u2y = uy * cr - ry * sr, u2z = uz * cr - rz * sr;
+        // View-space axes in world space: x = right, y = up, z = -forward (camera looks down -Z).
+        float[] basis = {
+                r2x, r2y, r2z, 0f,
+                u2x, u2y, u2z, 0f,
+                -fx, -fy, -fz, 0f,
+                0f, 0f, 0f, 1f};
+        tmpRotationMatrix.set(basis);
+        rotation.setFromMatrix(tmpRotationMatrix);
     }
+
+    private final Matrix4 tmpRotationMatrix = new Matrix4();
 }

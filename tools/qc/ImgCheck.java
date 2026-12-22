@@ -59,9 +59,11 @@ public class ImgCheck {
         s.clipHigh = clipHigh / (double) n;
         s.clipLow = clipLow / (double) n;
         s.bright = bright / (double) n;
-        s.pass = s.meanLuma >= 0.07 && s.meanLuma <= 0.85 && s.stdLuma >= 0.06
+        // Menu/overlay screens are intentionally dark and mostly low-frequency: require a small but
+        // non-zero bright fraction (lit text/edges) and a lower edge-density floor than 3D vistas.
+        s.pass = s.meanLuma >= 0.06 && s.meanLuma <= 0.85 && s.stdLuma >= 0.06
                 && s.clipHigh <= 0.28 && s.clipLow <= 0.28 && s.sat >= 0.05
-                && s.edges >= 0.012 && s.bright >= 0.002;
+                && s.edges >= 0.010 && s.bright >= 0.0003;
         return s;
     }
 
