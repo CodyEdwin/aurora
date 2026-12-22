@@ -9,6 +9,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.Vector4;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
+import com.codyedwin.aurora.core.math.Frustum;
 import com.codyedwin.aurora.render.gl.FullScreenTriangle;
 import com.codyedwin.aurora.render.gl.Gl;
 import com.codyedwin.aurora.render.gl.GlCapabilities;
@@ -113,6 +114,7 @@ public final class Renderer implements Disposable {
     private int lastHeight = -1;
 
     // Scratch.
+    private final Frustum frustum = new Frustum();
     private final Vector3 tmpA = new Vector3();
     private final Vector3 tmpB = new Vector3();
     private final Vector3 tmpC = new Vector3();
@@ -442,13 +444,29 @@ public final class Renderer implements Disposable {
         Camera cam = scene.camera;
         cam.aspect = width / (float) height;
         cam.update();
+        frustum.set(cam.viewProj);
+        // Per-pass CPU timings (nanoTime around issue of each pass) feed RenderStats for Android profiling.
+        long t = System.nanoTime();
         updateEnvironmentIfNeeded(env);
+        stats.pass("env", (System.nanoTime() - t) * 1e-6f);
+        t = System.nanoTime();
         shadowPass(scene, env);
+        stats.pass("shadow", (System.nanoTime() - t) * 1e-6f);
+        t = System.nanoTime();
         gbufferPass(scene);
+        stats.pass("gbuffer", (System.nanoTime() - t) * 1e-6f);
+        t = System.nanoTime();
         ssaoPass(scene);
+        stats.pass("ssao", (System.nanoTime() - t) * 1e-6f);
+        t = System.nanoTime();
         lightingPass(scene, env);
+        stats.pass("lighting", (System.nanoTime() - t) * 1e-6f);
+        t = System.nanoTime();
         transparentPass(scene, env, dt);
+        stats.pass("transparent", (System.nanoTime() - t) * 1e-6f);
+        t = System.nanoTime();
         postPass(scene, env, dt);
+        stats.pass("post", (System.nanoTime() - t) * 1e-6f);
         stats.setLightCount(Math.min(scene.pointLights.size(), quality.maxPointLights) + Math.min(scene.spotLights.size(), quality.maxSpotLights) + 1);
         scene.endFrameCleanup();
     }
@@ -669,7 +687,14 @@ public final class Renderer implements Disposable {
         gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, shadowFbo);
         gl.glDisable(GL20.GL_BLEND);
         RenderState.cull(GL20.GL_BACK);
+        float camX = scene.camera.position.x;
+        float camZ = scene.camera.position.z;
         for (int c = 0; c < cascades; c++) {
+            // Only casters that can influence this cascade's depth range are submitted; this cuts
+            // shadow draw calls sharply (especially for the single-cascade MOBILE preset).
+            float cascadeEnd = cascadeSplits[c];
+            float batchLimit = cascadeEnd + 8f;
+            float batchLimitSq = batchLimit * batchLimit;
             gl.glFramebufferTextureLayer(GL30.GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowArrayHandle, 0, c);
             gl.glViewport(0, 0, shadowResolution, shadowResolution);
             gl.glDepthMask(true);
@@ -684,6 +709,9 @@ public final class Renderer implements Disposable {
                 if (!batch.castShadows || batch.count == 0 || batch.model.skinned) {
                     continue;
                 }
+                if (!batchNearCamera(batch, camX, camZ, batchLimitSq)) {
+                    continue;
+                }
                 for (GpuModel.GpuPrimitive prim : batch.model.primitives) {
                     batch.model.ensureInstanceCapacity(prim, batch.count);
                     prim.mesh.updateInstances(batch.data, batch.count);
@@ -692,6 +720,11 @@ public final class Renderer implements Disposable {
                 }
             }
             for (RenderScene.TerrainDraw t : scene.terrain) {
+                float tdx = t.centerX - camX, tdz = t.centerZ - camZ;
+                float limit = cascadeEnd + t.radius;
+                if (tdx * tdx + tdz * tdz > limit * limit) {
+                    continue;
+                }
                 t.mesh.drawInstanced(GL20.GL_TRIANGLES, 1);
                 stats.addShadowDraw(t.mesh.triangleCount());
             }
@@ -700,6 +733,11 @@ public final class Renderer implements Disposable {
                 skinProg.setUniformMatrix("uViewProj", cascadeMatrices[c]);
                 for (RenderScene.SkinnedInstance s : scene.skinned) {
                     if (s.boneMatrices == null) {
+                        continue;
+                    }
+                    float sdx = s.transform.val[12] - camX, sdz = s.transform.val[14] - camZ;
+                    float slim = cascadeEnd + 3f;
+                    if (sdx * sdx + sdz * sdz > slim * slim) {
                         continue;
                     }
                     skinProg.setUniformMatrix4fv("uBones", s.boneMatrices, 0, Math.min(s.boneCount, GpuModel.MAX_BONES) * 16);
@@ -715,6 +753,20 @@ public final class Renderer implements Disposable {
             }
         }
         gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+    }
+
+    /** True when at least one instance of the batch lies within {@code maxDistSq} of the camera on XZ. */
+    private static boolean batchNearCamera(RenderScene.StaticBatch batch, float camX, float camZ, float maxDistSq) {
+        float[] d = batch.data;
+        int stride = RenderScene.INSTANCE_FLOATS;
+        for (int i = 0, o = 12; i < batch.count; i++, o += stride) {
+            float dx = d[o] - camX;
+            float dz = d[o + 2] - camZ;
+            if (dx * dx + dz * dz <= maxDistSq) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private float[] transformWithTint(Matrix4 m, float r, float g, float b, float a) {
@@ -778,6 +830,10 @@ public final class Renderer implements Disposable {
             terrain.setUniformMatrix("uViewProj", cam.viewProj);
             bindTerrainMaterials(terrain);
             for (RenderScene.TerrainDraw t : scene.terrain) {
+                // Chunks outside the view frustum (e.g. behind the camera) are skipped entirely.
+                if (!frustum.intersectsSphere(t.centerX, t.centerY, t.centerZ, t.radius)) {
+                    continue;
+                }
                 t.mesh.draw(GL20.GL_TRIANGLES);
                 stats.addDraw(t.mesh.triangleCount(), t.mesh.indexCount(), 1);
             }
@@ -999,11 +1055,13 @@ public final class Renderer implements Disposable {
             light.setUniformf("uCascadeSplits", cascadeSplits[0], cascadeSplits[1], cascadeSplits[2], cascadeSplits[3]);
             light.setUniformf("uShadowParams", 1f, 1.0f, 0.0009f, 0.035f);
             light.setUniformf("uShadowTexelSize", 1f / shadowResolution);
+            light.setUniformf("uShadowCascadeCount", (float) Math.max(1, shadowLayers));
             light.setUniformf("uShadowStrength", 0.92f);
             light.setUniformf("uShadowFade", Math.max(6f, quality.shadowDistance * 0.12f));
         } else {
             light.setUniformf("uShadowParams", 0f, 1f, 0f, 0f);
             light.setUniformf("uShadowTexelSize", 1f / 1024f);
+            light.setUniformf("uShadowCascadeCount", 1f);
             light.setUniformf("uShadowStrength", 0f);
             light.setUniformf("uShadowFade", 1f);
         }

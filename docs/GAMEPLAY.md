@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v0.2.1)
+# Starfall: Helios Reach — Gameplay (v0.2.2)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -12,6 +12,9 @@ unit tests, the scripted screenshot harness and the live game.
 - Pause menu → `GRAPHICS: <preset>`: `Enter`/click cycles MOBILE → LOW → MEDIUM → HIGH → ULTRA live; `Left`/`Right`
   step presets. Android boots on `MOBILE`; desktop on `HIGH`. Adaptive resolution (PerformanceGovernor) then trims
   render scale within the preset to hold 42 fps (Android) / 55 fps (desktop) without touching the preset.
+- Android hardware mouse (v0.2.2): pointer capture turns mouse motion into relative look (Y inverted so mouse-up
+  looks up), LMB/RMB fire/ADS while captured, WASD release clears movement immediately; if pointer capture is
+  unavailable the uncaptured cursor still drives look via hover-position deltas.
 - Touch overlay: virtual stick, drag-look, FIRE/ADS/JUMP/RELOAD/DASH/USE/SCAN/pause; auto-shows for finger input.
 
 ## Player (`PlayerController`)
@@ -54,6 +57,18 @@ font atlases; `engine:audio` synthesizes all SFX at runtime.
 - `LOW`/`MEDIUM`/`HIGH`/`ULTRA` scale those levers up; `HIGH` remains the desktop default and the reference for the
   docs gallery. Settings apply instantly from the pause menu; the governor resets to the new preset's base scale.
 - See [docs/RENDERING.md](RENDERING.md) for the full preset comparison table and governor policy.
+
+## On-device telemetry & dev hooks (v0.2.2)
+- **`AuroraPerf` logcat tag:** in interactive play a line is emitted every 2 s with `fps`, `avgMs`, `p95Ms`,
+  `maxMs`, `scale`, internal `res`, `preset`, `state`, `updMs`/`popMs`/`renMs`, `streamMs`/`grassMs`, triangle/draw
+  counts, per-pass renderer timings (`env/shadow/gbuffer/lighting/transparent/post`), `pos` and `yaw`; a companion
+  line breaks down simulation timing (`sim/simPlayer/simPrompt/simEnemy/simOther`). Script/vista harnesses never log
+  telemetry, keeping deterministic renders quiet.
+- **`quality_override.txt`:** create this file in the app's local files directory (e.g.
+  `/data/user/0/com.codyedwin.aurora/files/quality_override.txt` on Android via root/ADB) containing one preset name
+  (comments starting with `#` allowed) to force the startup preset for automated ADB profiling. `-Dstarfall.quality`
+  / `--quality` still take precedence.
+- Example: `adb logcat -s AuroraPerf Aurora AuroraAndroid` while playing.
 
 ## Next milestones (see docs/ROADMAP.md)
 v0.3: Vesper Orbit (Aurora-7 flight/combat, land/launch, orbit HUD). v0.4: Netty multiplayer (authoritative server,

@@ -16,52 +16,82 @@ public final class TerrainChunk {
     private TerrainChunk() {
     }
 
-    /** Builds one LOD mesh for chunk (cx, cz) covering [cx*size, (cx+1)*size) on X/Z. */
+    /**
+     * Builds one LOD mesh for chunk (cx, cz) covering [cx*size, (cx+1)*size) on X/Z.
+     *
+     * <p>Performance: heights are sampled once per grid vertex and normals are derived from the
+     * height grid (central differences), and splat weights reuse that normal. The previous version
+     * called {@code height()} nine times per vertex (height + 4-tap normal + splat's own normal),
+     * which made a single LOD0 chunk take ~170 ms on a phone. Skirt vertices copy the edge grid
+     * vertices instead of re-evaluating noise.
+     */
     public static GpuMesh build(TerrainField field, int cx, int cz, int chunkSize, int segments, float skirtDepth) {
         int n = segments;
+        int row = n + 1;
         float step = chunkSize / (float) n;
         float ox = cx * chunkSize;
         float oz = cz * chunkSize;
-        int gridVerts = (n + 1) * (n + 1);
-        int skirtVerts = 4 * (n + 1);
+        int gridVerts = row * row;
+        int skirtVerts = 4 * row;
+        float[] heights = new float[gridVerts];
+        for (int j = 0; j <= n; j++) {
+            float z = oz + j * step;
+            for (int i = 0; i <= n; i++) {
+                heights[j * row + i] = field.height(ox + i * step, z);
+            }
+        }
         float[] vertices = new float[(gridVerts + skirtVerts) * 12];
         float[] normal = new float[3];
         float[] splat = new float[4];
         int v = 0;
         for (int j = 0; j <= n; j++) {
             float z = oz + j * step;
+            int jD = Math.max(0, j - 1), jU = Math.min(n, j + 1);
+            float dz = step * ((j > 0 && j < n) ? 2f : 1f);
             for (int i = 0; i <= n; i++) {
                 float x = ox + i * step;
-                float h = field.height(x, z);
-                field.normal(x, z, normal);
-                field.splat(x, z, h, splat);
+                int iL = Math.max(0, i - 1), iR = Math.min(n, i + 1);
+                float dx = step * ((i > 0 && i < n) ? 2f : 1f);
+                float h = heights[j * row + i];
+                float hL = heights[j * row + iL];
+                float hR = heights[j * row + iR];
+                float hD = heights[jD * row + i];
+                float hU = heights[jU * row + i];
+                // Surface normal from central differences of the height grid.
+                float nx = (hL - hR) / dx;
+                float nz = (hD - hU) / dz;
+                float inv = 1f / (float) Math.sqrt(nx * nx + 1f + nz * nz);
+                nx *= inv;
+                float ny = inv;
+                nz *= inv;
+                normal[0] = nx;
+                normal[1] = ny;
+                normal[2] = nz;
+                field.splat(x, z, h, nx, ny, nz, splat);
                 v = put(vertices, v, x, h, z, normal, splat);
             }
         }
-        // Skirt vertices along the four edges (duplicated edge positions lowered by skirtDepth).
+        // Skirt vertices along the four edges: copy the edge grid vertex and lower it.
         for (int side = 0; side < 4; side++) {
             for (int k = 0; k <= n; k++) {
-                float x;
-                float z;
+                int si, sj;
                 if (side == 0) {
-                    x = ox + k * step;
-                    z = oz;
+                    si = k;
+                    sj = 0;
                 } else if (side == 1) {
-                    x = ox + k * step;
-                    z = oz + chunkSize;
+                    si = k;
+                    sj = n;
                 } else if (side == 2) {
-                    x = ox;
-                    z = oz + k * step;
+                    si = 0;
+                    sj = k;
                 } else {
-                    x = ox + chunkSize;
-                    z = oz + k * step;
+                    si = n;
+                    sj = k;
                 }
-                float h = field.height(x, z);
-                field.normal(x, z, normal);
-                field.splat(x, z, h, splat);
-                // Use the lowered position but keep the original height's normal/splat.
-                v = put(vertices, v, x, h, z, normal, splat);
-                vertices[v - 12 + 1] = h - skirtDepth;
+                int src = (sj * row + si) * 12;
+                System.arraycopy(vertices, src, vertices, v, 12);
+                vertices[v + 1] -= skirtDepth;
+                v += 12;
             }
         }
         int gridTris = n * n * 2;
@@ -70,9 +100,9 @@ public final class TerrainChunk {
         int idx = 0;
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
-                int a = j * (n + 1) + i;
+                int a = j * row + i;
                 int b = a + 1;
-                int c = a + (n + 1);
+                int c = a + row;
                 int d = c + 1;
                 indices[idx++] = a;
                 indices[idx++] = c;
@@ -84,21 +114,21 @@ public final class TerrainChunk {
         }
         int base = gridVerts;
         for (int side = 0; side < 4; side++) {
-            int skirtBase = base + side * (n + 1);
+            int skirtBase = base + side * row;
             for (int k = 0; k < n; k++) {
                 int e0, e1;
                 if (side == 0) {
                     e0 = k;
                     e1 = k + 1;
                 } else if (side == 1) {
-                    e0 = n * (n + 1) + k;
+                    e0 = n * row + k;
                     e1 = e0 + 1;
                 } else if (side == 2) {
-                    e0 = k * (n + 1);
-                    e1 = e0 + (n + 1);
+                    e0 = k * row;
+                    e1 = e0 + row;
                 } else {
-                    e0 = k * (n + 1) + n;
-                    e1 = e0 + (n + 1);
+                    e0 = k * row + n;
+                    e1 = e0 + row;
                 }
                 int s0 = skirtBase + k;
                 int s1 = skirtBase + k + 1;

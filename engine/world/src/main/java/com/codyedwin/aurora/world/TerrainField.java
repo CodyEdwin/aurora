@@ -173,7 +173,14 @@ public final class TerrainField {
      */
     public void splat(float x, float z, float h, float[] out) {
         normal(x, z, tmpNormal);
-        float ny = tmpNormal[1];
+        splat(x, z, h, tmpNormal[0], tmpNormal[1], tmpNormal[2], out);
+    }
+
+    /**
+     * Splat weights using an already-computed surface normal (lets mesh builders reuse the grid
+     * normal instead of re-sampling four heights per vertex).
+     */
+    public void splat(float x, float z, float h, float nx, float ny, float nz, float[] out) {
         float slope = 1f - ny;
         float outpostD = dist(x, z, OUTPOST_X, OUTPOST_Z);
         float outpost = 1f - Easing.smoothstep(52f, 92f, outpostD);

@@ -19,6 +19,7 @@ public final class TerrainStreamer implements Disposable {
     private static final class Entry {
         final GpuMesh[] lods = new GpuMesh[3];
         int lastUsedFrame;
+        float centerY = Float.NaN;
     }
 
     private final TerrainField field;
@@ -30,6 +31,12 @@ public final class TerrainStreamer implements Disposable {
     public int lastLoadedChunks;
     public int lastDrawnChunks;
     public int lastTriangles;
+
+    // Reusable nearest-first candidate list (insertion-sorted on distance while filling).
+    private int[] candCx = new int[512];
+    private int[] candCz = new int[512];
+    private float[] candDist = new float[512];
+    private int candCount;
 
     public TerrainStreamer(TerrainField field) {
         this.field = field;
@@ -47,7 +54,11 @@ public final class TerrainStreamer implements Disposable {
         return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
     }
 
-    /** Updates streaming and appends visible chunk meshes to the scene. */
+    /**
+     * Updates streaming and appends visible chunk meshes to the scene. Missing chunks are built
+     * nearest-first within {@link #buildBudget} so the area around the player appears before the
+     * horizon, and a chunk's centre height is cached once per entry instead of resampled per frame.
+     */
     public void update(float camX, float camZ, RenderScene scene) {
         frame++;
         builtThisFrame = 0;
@@ -55,8 +66,8 @@ public final class TerrainStreamer implements Disposable {
         int maxCx = (int) Math.floor((camX + viewDistance) / CHUNK_SIZE);
         int minCz = (int) Math.floor((camZ - viewDistance) / CHUNK_SIZE);
         int maxCz = (int) Math.floor((camZ + viewDistance) / CHUNK_SIZE);
-        int drawn = 0;
-        int tris = 0;
+        candCount = 0;
+        // Collect chunks in range, keeping the list sorted by distance from the camera.
         for (int cz = minCz; cz <= maxCz; cz++) {
             for (int cx = minCx; cx <= maxCx; cx++) {
                 float centerX = cx * CHUNK_SIZE + CHUNK_SIZE * 0.5f;
@@ -66,37 +77,52 @@ public final class TerrainStreamer implements Disposable {
                 if (dist > viewDistance + CHUNK_SIZE * 0.3f) {
                     continue;
                 }
-                // Never stream past the mountain rim.
                 float worldD = (float) Math.sqrt(centerX * centerX + centerZ * centerZ);
                 if (worldD > TerrainField.WORLD_RADIUS + CHUNK_SIZE) {
                     continue;
                 }
-                int lod = dist < LOD_DISTANCES[0] ? 0 : dist < LOD_DISTANCES[1] ? 1 : 2;
-                long key = key(cx, cz);
-                Entry e = entries.get(key);
-                if (e == null) {
-                    e = new Entry();
-                    entries.put(key, e);
-                }
-                e.lastUsedFrame = frame;
-                if (e.lods[lod] == null) {
-                    if (builtThisFrame < buildBudget) {
-                        e.lods[lod] = TerrainChunk.build(field, cx, cz, CHUNK_SIZE, SEGMENTS[lod], 6f);
-                        builtThisFrame++;
-                    } else {
-                        lod = firstAvailable(e);
-                        if (lod < 0) {
-                            continue;
-                        }
+                addCandidate(cx, cz, dist);
+            }
+        }
+        int drawn = 0;
+        int tris = 0;
+        for (int ci = 0; ci < candCount; ci++) {
+            int cx = candCx[ci];
+            int cz = candCz[ci];
+            float dist = candDist[ci];
+            float centerX = cx * CHUNK_SIZE + CHUNK_SIZE * 0.5f;
+            float centerZ = cz * CHUNK_SIZE + CHUNK_SIZE * 0.5f;
+            int lod = dist < LOD_DISTANCES[0] ? 0 : dist < LOD_DISTANCES[1] ? 1 : 2;
+            long key = key(cx, cz);
+            Entry e = entries.get(key);
+            if (e == null) {
+                e = new Entry();
+                entries.put(key, e);
+            }
+            e.lastUsedFrame = frame;
+            if (Float.isNaN(e.centerY)) {
+                e.centerY = field.height(centerX, centerZ);
+            }
+            if (e.lods[lod] == null) {
+                if (builtThisFrame < buildBudget) {
+                    e.lods[lod] = TerrainChunk.build(field, cx, cz, CHUNK_SIZE, SEGMENTS[lod], 6f);
+                    builtThisFrame++;
+                } else {
+                    lod = firstAvailable(e);
+                    if (lod < 0) {
+                        continue;
                     }
                 }
-                GpuMesh mesh = e.lods[lod];
-                RenderScene.TerrainDraw td = new RenderScene.TerrainDraw();
-                td.mesh = mesh;
-                scene.terrain.add(td);
-                drawn++;
-                tris += mesh.triangleCount();
             }
+            GpuMesh mesh = e.lods[lod];
+            RenderScene.TerrainDraw td = new RenderScene.TerrainDraw();
+            td.mesh = mesh;
+            td.centerX = centerX;
+            td.centerZ = centerZ;
+            td.centerY = e.centerY;
+            scene.terrain.add(td);
+            drawn++;
+            tris += mesh.triangleCount();
         }
         lastDrawnChunks = drawn;
         lastTriangles = tris;
@@ -116,6 +142,27 @@ public final class TerrainStreamer implements Disposable {
                 }
             }
         }
+    }
+
+    /** Inserts a candidate into the reusable arrays, keeping them sorted by ascending distance. */
+    private void addCandidate(int cx, int cz, float dist) {
+        if (candCount == candCx.length) {
+            int cap = candCx.length * 2;
+            candCx = java.util.Arrays.copyOf(candCx, cap);
+            candCz = java.util.Arrays.copyOf(candCz, cap);
+            candDist = java.util.Arrays.copyOf(candDist, cap);
+        }
+        int pos = candCount;
+        while (pos > 0 && candDist[pos - 1] > dist) {
+            candCx[pos] = candCx[pos - 1];
+            candCz[pos] = candCz[pos - 1];
+            candDist[pos] = candDist[pos - 1];
+            pos--;
+        }
+        candCx[pos] = cx;
+        candCz[pos] = cz;
+        candDist[pos] = dist;
+        candCount++;
     }
 
     private static int firstAvailable(Entry e) {

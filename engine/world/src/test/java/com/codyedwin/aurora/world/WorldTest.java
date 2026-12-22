@@ -53,6 +53,19 @@ class WorldTest {
         // Outpost plateau is regolith/concrete apron.
         field.splat(0f, 22f, TerrainField.OUTPOST_HEIGHT, w);
         assertTrue(w[0] > 0.7f, "regolith weight at outpost = " + w[0]);
+        // Splat with a precomputed normal produces identical weights (fast terrain build path).
+        float[] withNormal = new float[4];
+        float[] n = new float[3];
+        for (int i = 0; i < 60; i++) {
+            float sx = -180f + i * 6.1f, sz = 90f - i * 2.3f;
+            float sh = field.height(sx, sz);
+            field.normal(sx, sz, n);
+            field.splat(sx, sz, sh, w);
+            field.splat(sx, sz, sh, n[0], n[1], n[2], withNormal);
+            for (int k = 0; k < 4; k++) {
+                assertEquals(w[k], withNormal[k], 1e-6f);
+            }
+        }
     }
 
     @Test

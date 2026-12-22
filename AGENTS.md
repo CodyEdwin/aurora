@@ -19,7 +19,7 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.2.1)
+## Current status (v0.2.2)
 - Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
   player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
   (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
@@ -34,8 +34,19 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 - Not yet implemented: Vesper Orbit (v0.3), Netty multiplayer + relay + passphrase lobby (v0.4). See docs/ROADMAP.md.
 - Harness scripts: `--script title|hud|combat|scanner|inventory|pause|victory|death --shot out.png`; vistas via `--view`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 63 (render: 11 incl. PerformanceGovernor/QualitySettings, ui: 3, gameplay: 15, core: 17, assets: 5,
-  physics: 5, world: 5, audio: 2).
+- Unit tests: 69 (render: 16 incl. PerformanceGovernor/QualitySettings/FrameStats, ui: 3, gameplay: 16, core: 17,
+  assets: 5, physics: 5, world: 6, audio: 2).
+- Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
+  1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
+  Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
+  host key is already in `/data/misc/adb/adb_keys`. Performance telemetry: `adb logcat -s AuroraPerf Aurora
+  AuroraAndroid`; force a startup preset by writing `quality_override.txt` into the app files dir
+  (`/data/user/0/com.codyedwin.aurora/files/`).
+- v0.2.2 device fixes: `Launcher` applies edge-to-edge cutout mode on Android 15+, registers
+  `setOnCapturedPointerListener` for captured mouse look/buttons (`AndroidMouseDelta` implements `MouseDeltaProvider`
+  + `MouseButtons`), `GdxInputSource` inverts Y, always writes movement axes and drains look deltas. Engine perf:
+  `EnemySystem` distance-gated LOS, `GpuModel` material-merged primitives, renderer terrain/skinned culling, shadow
+  cascade caster culling + `uShadowCascadeCount`, fast `TerrainChunk` grid-normal builds + nearest-first streaming.
 
 ## Verification
 - `./gradlew test` — unit + simulation tests.

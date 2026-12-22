@@ -17,6 +17,7 @@ import com.codyedwin.aurora.gameplay.input.MouseDeltaProviders;
 import com.codyedwin.aurora.gameplay.rpg.ItemType;
 import com.codyedwin.aurora.gameplay.rpg.SaveCodec;
 import com.codyedwin.aurora.gameplay.sim.SurfaceSimulation;
+import com.codyedwin.aurora.render.FrameStats;
 import com.codyedwin.aurora.render.PerformanceGovernor;
 import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
@@ -25,6 +26,7 @@ import com.codyedwin.aurora.render.Screenshot;
 import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.Screens;
 import java.nio.file.Path;
+import java.util.Locale;
 
 /**
  * Starfall: Helios Reach - application entry point and state machine.
@@ -82,6 +84,26 @@ public class StarfallGame extends ApplicationAdapter {
     private boolean desktopCursorCaptured;
     // Dynamic resolution: feeds raw frame time to the governor during interactive play only.
     private PerformanceGovernor governor;
+    // On-device telemetry: frame-time window logged to logcat as "AuroraPerf" every 2 s.
+    private static final float PERF_LOG_INTERVAL = 2.0f;
+    private final FrameStats frameStats = new FrameStats();
+    private float perfLogTimer;
+    private long perfUpdateNs;
+    private long perfPopulateNs;
+    private long perfRenderNs;
+
+    /** Optional developer override file in the local files dir (see docs/GAMEPLAY.md). */
+    private static QualitySettings.Preset qualityOverride(QualitySettings.Preset fallback) {
+        try {
+            com.badlogic.gdx.files.FileHandle handle = Gdx.files.local("quality_override.txt");
+            if (handle.exists()) {
+                return QualitySettings.Preset.parseOverride(handle.readString(), fallback);
+            }
+        } catch (RuntimeException ignored) {
+            // Override is a developer convenience: never fail startup if it is unreadable.
+        }
+        return fallback;
+    }
 
     /**
      * Reads the initial quality preset: explicit {@code -Dstarfall.quality=<preset>} (or
@@ -92,7 +114,11 @@ public class StarfallGame extends ApplicationAdapter {
     public static QualitySettings qualityFromProperty() {
         String q = System.getProperty("starfall.quality");
         QualitySettings.Preset fallback = isAndroid() ? QualitySettings.Preset.MOBILE : QualitySettings.Preset.HIGH;
-        QualitySettings settings = QualitySettings.preset(QualitySettings.Preset.parse(q, fallback));
+        QualitySettings.Preset chosen = QualitySettings.Preset.parse(q, null);
+        if (chosen == null) {
+            chosen = qualityOverride(fallback);
+        }
+        QualitySettings settings = QualitySettings.preset(chosen);
         if ("1".equals(System.getProperty("starfall.noshadows"))) {
             settings.shadows = false;
         }
@@ -135,6 +161,8 @@ public class StarfallGame extends ApplicationAdapter {
         Gdx.app.log("Aurora", "quality=" + initialQuality.preset + " renderScale=" + initialQuality.renderScale
                 + " shadows=" + initialQuality.shadows + " cascades=" + initialQuality.shadowCascades
                 + " envSky=" + initialQuality.envSkySize + " lowCostSky=" + initialQuality.lowCostSky);
+        Gdx.app.log("Aurora", "display gfx=" + Gdx.graphics.getWidth() + "x" + Gdx.graphics.getHeight()
+                + " backbuffer=" + w + "x" + h + " density=" + Gdx.graphics.getDensity());
         content = new Content(renderer.materialLibrary());
         audio = new AudioSystem();
         if (!"1".equals(System.getProperty("starfall.mute"))) {
@@ -146,11 +174,11 @@ public class StarfallGame extends ApplicationAdapter {
         if (!vistaName.isEmpty() && contains(VISTAS, vistaName)) {
             vistaMode = true;
             vistaWorld = new SurfaceScene(1867, null);
+            vistaWorld.applyQuality(initialQuality);
             if (!Vistas.apply(vistaName, scene, vistaWorld)) {
                 Vistas.apply("outpost", scene, vistaWorld);
             }
             vistaWorld.streamer.setBuildBudget(96);
-            vistaWorld.streamer.setViewDistance(345f);
             return;
         }
         // Gameplay session for both interactive play and scripted harness.
@@ -592,12 +620,13 @@ public class StarfallGame extends ApplicationAdapter {
             renderScriptFrame(dt, w, h);
         } else {
             renderInteractiveFrame(dt, rawDt, w, h);
+            recordPerfTelemetry(rawDt);
         }
         frames++;
         if (!shotPath.isEmpty() && frames >= shotFrames) {
             Screenshot.writePng(Path.of(shotPath), w, h, 1);
             double seconds = (System.nanoTime() - startNanos) / 1e9;
-            Gdx.app.log("Aurora", String.format(java.util.Locale.ROOT, "SHOT %s frames=%d build+render=%.2fs avg=%.3fs",
+            Gdx.app.log("Aurora", String.format(Locale.ROOT, "SHOT %s frames=%d build+render=%.2fs avg=%.3fs",
                     shotPath, frames, seconds, seconds / frames));
             Gdx.app.log("Aurora", "STATS " + renderer.stats().summary() + " internalRes=" + renderer.width() + "x" + renderer.height());
             Gdx.app.exit();
@@ -716,10 +745,60 @@ public class StarfallGame extends ApplicationAdapter {
         }
     }
 
+    /**
+     * Accumulates raw frame times during interactive play and logs a compact performance summary
+     * (fps, avg/p95/max frame ms, effective render scale, internal resolution, preset, state) every
+     * {@link #PERF_LOG_INTERVAL} seconds under the {@code AuroraPerf} logcat tag. Harness modes never
+     * call this, so scripted renders stay deterministic and quiet.
+     */
+    private void recordPerfTelemetry(float rawDt) {
+        if (!(rawDt > 0f) || Float.isInfinite(rawDt)) {
+            return;
+        }
+        frameStats.record(rawDt);
+        perfLogTimer += rawDt;
+        if (perfLogTimer < PERF_LOG_INTERVAL || frameStats.count() == 0) {
+            return;
+        }
+        perfLogTimer = 0f;
+        int n = frameStats.count();
+        float updMs = perfUpdateNs * 1e-6f / n;
+        float popMs = perfPopulateNs * 1e-6f / n;
+        float renMs = perfRenderNs * 1e-6f / n;
+        SurfaceScene w = session != null ? session.world : null;
+        Gdx.app.log("AuroraPerf", String.format(Locale.ROOT,
+                "fps=%.1f avgMs=%.2f p95Ms=%.2f maxMs=%.2f frames=%d scale=%.3f res=%dx%d preset=%s state=%s"
+                        + " updMs=%.1f popMs=%.1f renMs=%.1f streamMs=%.1f grassMs=%.1f tris=%d shadowDraws=%d lights=%d env=%.1f sh=%.1f gb=%.1f light=%.1f tr=%.1f post=%.1f pos=%.1f,%.1f,%.1f yaw=%.1f",
+                frameStats.fps(), frameStats.averageSeconds() * 1000f, frameStats.p95Seconds() * 1000f,
+                frameStats.maxSeconds() * 1000f, n, renderer.renderScale(),
+                renderer.width(), renderer.height(), renderer.quality().preset.label(), state,
+                updMs, popMs, renMs,
+                w != null ? w.lastStreamerNanos * 1e-6f : 0f, w != null ? w.lastGrassNanos * 1e-6f : 0f,
+                renderer.stats().triangles(), renderer.stats().shadowDrawCalls(), renderer.stats().lightCount(),
+                renderer.stats().passMillis().getOrDefault("env", 0f), renderer.stats().passMillis().getOrDefault("shadow", 0f),
+                renderer.stats().passMillis().getOrDefault("gbuffer", 0f), renderer.stats().passMillis().getOrDefault("lighting", 0f),
+                renderer.stats().passMillis().getOrDefault("transparent", 0f), renderer.stats().passMillis().getOrDefault("post", 0f),
+                session != null ? session.sim.player.position.x : 0f, session != null ? session.sim.player.position.y : 0f,
+                session != null ? session.sim.player.position.z : 0f, session != null ? session.sim.player.yawDeg : 0f));
+        if (session != null) {
+            Gdx.app.log("AuroraPerf", String.format(Locale.ROOT,
+                    "sim=%.1f events=%.1f hud=%.1f fx=%.1f | simPlayer=%.1f simPrompt=%.1f simEnemy=%.1f simOther=%.1f | draws=%d inst=%d shadowDrawCalls=%d",
+                    session.perfSimNs * 1e-6f, session.perfEventsNs * 1e-6f, session.perfHudNs * 1e-6f, session.perfFxNs * 1e-6f,
+                    session.sim.perfPlayerNs * 1e-6f, session.sim.perfPromptNs * 1e-6f, session.sim.perfEnemyNs * 1e-6f,
+                    session.sim.perfOtherNs * 1e-6f, renderer.stats().drawCalls(), renderer.stats().instances(),
+                    renderer.stats().shadowDrawCalls()));
+        }
+        perfUpdateNs = 0L;
+        perfPopulateNs = 0L;
+        perfRenderNs = 0L;
+        frameStats.reset();
+    }
+
     private final InputState compositeState = new InputState();
 
     /** Polls hardware KBM + touch through the composite source and advances the simulation one step. */
     private void pollInputAndStep(float dt) {
+        long t0 = System.nanoTime();
         // compositeState keeps held state across frames; only one-shot edges/look deltas are cleared.
         compositeState.endFrame();
         input.poll(compositeState, dt);
@@ -729,14 +808,20 @@ public class StarfallGame extends ApplicationAdapter {
         if (statusMessageAge > 4f) {
             statusMessage = "";
         }
+        perfUpdateNs += System.nanoTime() - t0;
     }
 
     private void renderGameplay(float simDt, int w, int h, boolean populate) {
+        long t0 = System.nanoTime();
         scene.beginFrame();
         if (populate) {
             session.populateScene(scene, simDt);
         }
+        long t1 = System.nanoTime();
         renderer.render(scene, simDt);
+        long t2 = System.nanoTime();
+        perfPopulateNs += t1 - t0;
+        perfRenderNs += t2 - t1;
         if (inputState.usingTouch) {
             touchChosen = true;
         }

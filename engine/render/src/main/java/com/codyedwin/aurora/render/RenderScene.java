@@ -110,6 +110,9 @@ public final class RenderScene {
 
     public static final class TerrainDraw {
         public GpuMesh mesh;
+        /** Chunk center (world) + conservative bounding radius for frustum/shadow culling. */
+        public float centerX, centerY, centerZ;
+        public float radius = 75f;
     }
 
     public static final class WaterDraw {

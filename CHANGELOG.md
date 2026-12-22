@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.2.2 — 2026-12-22
+### Fixed (real-device pass on moto g play 2026 / Mali-G57 MC2 / Android 16)
+- **Android mouse look & buttons:** pointer capture delivers all mouse events to
+  `View.onCapturedPointerEvent` / `OnCapturedPointerListener`, which LibGDX does not consume — captured mouse
+  motion and clicks were silently dropped. The launcher now registers `setOnCapturedPointerListener` (API 26+),
+  forwards relative look deltas (`AXIS_RELATIVE_X/Y`, with `getX/getY` fallback) and tracks captured mouse buttons
+  through a new `MouseButtons` provider used by `GdxInputSource` (left = fire, right = ADS). Uncaptured hover motion
+  now diffs absolute `AXIS_X/Y` positions so mouse look also works if pointer capture is unavailable.
+- **Inverted Y look:** screen/mouse `dy` is positive downward but `InputState.lookDeltaY` is positive upward;
+  `GdxInputSource` now negates Y so moving the mouse up looks up.
+- **Stuck movement after key release:** `GdxInputSource` only wrote movement axes when the new value was non-zero
+  (or the previous state was already zero), so releasing `W`/`A`/`S`/`D` left the last axis held forever. Axes are
+  now written every poll (each source owns an isolated `InputState`), and look motion is always drained so it
+  cannot bank across pause. Regression test added.
+- **Display cutout / black side strip:** LibGDX 1.14 skips `layoutInDisplayCutoutMode` on API 35+; on Android 16 the
+  landscape surface was 1534×720 instead of 1604×720 (70 px camera-cutout strip). The launcher now applies
+  edge-to-edge (`setDecorFitsSystemWindows(false)`, `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`, modern
+  `WindowInsetsController` hiding) on create and on focus regain: full 1604×720 surface.
+### Added
+- **On-device telemetry:** interactive play logs `AuroraPerf` every 2 s with fps, avg/p95/max frame ms, effective
+  render scale, internal resolution, preset, state, section timings (update/populate/render, streamer, grass, renderer
+  passes) and player position/yaw. Harness modes stay deterministic and quiet. `quality_override.txt` in the app's
+  local files directory chooses the startup preset for automated ADB sweeps; `FrameStats` is a tested pure helper.
+- **CPU-side mobile optimizations (measured on device):**
+  - `EnemySystem` now gates line-of-sight ray-marching and sentinel ground-height queries by distance/state; the
+    previous always-on LOS over every enemy cost ~55 ms/frame (now <1 ms). `simPlayer`/`simPrompt`/`simEnemy`
+    timings are exposed for telemetry.
+  - `GpuModel.upload` merges primitives sharing a material (Sentinel Frame 51 → 7 primitives), cutting skinned draw
+    calls ~7×.
+  - Enemy draw/skinning distance culling (140 m in `SurfaceSession`); static prop draw distance, terrain view
+    distance and terrain build budget are quality knobs (`propDrawDistance`, `viewDistance`, `terrainBuildBudget`).
+  - Frustum culling of terrain chunks in the G-buffer pass; shadow cascades only submit static batches, terrain
+    chunks and skinned instances that can affect that cascade's range.
+  - `common/shadow.glsl` honours `uShadowCascadeCount` so 1–3 cascade presets never sample or blend into absent
+    shadow layers.
+  - `TerrainChunk.build` samples heights once per grid vertex, derives normals from the height grid and reuses
+    them for splat weights (was 9 `height()` calls per vertex; ~170 ms → ~6–15 ms per LOD0 chunk), and copies edge
+    vertices for skirts. `TerrainStreamer` builds nearest chunks first, caches chunk centre heights, and uses
+    quality build budgets (1 on MOBILE/LOW).
+- `Scene`/`Renderer` per-pass CPU timings (`env/shadow/gbuffer/ssao/lighting/transparent/post`) recorded in
+  `RenderStats.passMillis()`.
+### Changed
+- MOBILE/LOW/MEDIUM presets retuned for the measured bottlenecks: MOBILE uses 1 shadow cascade @1024 / 55 m,
+  200 m terrain view, 150 m prop distance, 1 chunk build/frame; LOW 2 cascades / 250 m / 200 m; MEDIUM 3 cascades /
+  300 m / 450 m. HIGH and ULTRA visuals are unchanged (ULTRA prop distance 1200 m). Presets are not modified further.
+- Title screen shows v0.2.2.
+### Verification
+- **Real device (moto g play 2026, MediaTek MT6835, Mali-G57 MC2, 1604×720, Android 16):** MOBILE gameplay
+  44–54 fps (avg ~19–23 ms, 722–802 px wide internal, ~120 draws / ~100 shadow draws, 135k tris) vs 5–6 fps
+  before; ULTRA with adaptive scale ~24–30 fps and stable; terrain streaming hitching reduced from ~150–220 ms
+  stalls to a few ms. Full-width 1604×720 screenshots verified; mouse look, captured buttons, W release and Y axis
+  verified live.
+- 69 JUnit tests pass (incl. `FrameStatsTest` 4, `QualitySettingsTest` 5, `GameplayTest` 16), `glslcheck` 25/25,
+  `verify-headless.sh` PASS (21/21 image QC), 6/6 MOBILE smoke renders pass QC, APK 22 MB `versionName 0.2.2`
+  `versionCode 3` passes `verify-apk.sh`.
+
 ## 0.2.1 — 2026-12-22
 ### Added
 - **MOBILE quality preset + retuned LOW** (`engine:render/QualitySettings`): Android now defaults to `MOBILE`

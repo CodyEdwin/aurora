@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector3;
 import com.codyedwin.aurora.core.math.Rng;
@@ -16,9 +17,12 @@ import com.codyedwin.aurora.gameplay.enemy.EnemySystem;
 import com.codyedwin.aurora.gameplay.enemy.EnemyType;
 import com.codyedwin.aurora.gameplay.input.CompositeInputSource;
 import com.codyedwin.aurora.gameplay.input.GameAction;
+import com.codyedwin.aurora.gameplay.input.GdxInputSource;
 import com.codyedwin.aurora.gameplay.input.InputBindings;
 import com.codyedwin.aurora.gameplay.input.InputSource;
 import com.codyedwin.aurora.gameplay.input.InputState;
+import com.codyedwin.aurora.gameplay.input.MouseButtons;
+import com.codyedwin.aurora.gameplay.input.MouseDeltaProvider;
 import com.codyedwin.aurora.gameplay.input.TouchInputSource;
 import com.codyedwin.aurora.gameplay.input.VirtualInputSource;
 import com.codyedwin.aurora.gameplay.player.PlayerController;
@@ -34,6 +38,9 @@ import com.codyedwin.aurora.physics.CollisionWorld;
 import com.codyedwin.aurora.physics.Obb;
 import com.codyedwin.aurora.world.TerrainField;
 import com.codyedwin.aurora.world.WorldLayout;
+import java.lang.reflect.Proxy;
+import java.util.HashSet;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class GameplayTest {
@@ -122,6 +129,116 @@ class GameplayTest {
         assertTrue(target.wasReleased(GameAction.ADS));
         assertTrue(target.isHeld(GameAction.FIRE));
         assertFalse(target.wasPressed(GameAction.FIRE));
+    }
+
+    private static final class FakeHardwareMouse implements MouseDeltaProvider, MouseButtons {
+        final boolean[] buttons = new boolean[5];
+        float dx, dy;
+        boolean lookHidden;
+
+        @Override
+        public void consume(float[] out) {
+            out[0] = dx;
+            out[1] = dy;
+            dx = 0f;
+            dy = 0f;
+        }
+
+        @Override
+        public boolean isPressed(int button) {
+            return button >= 0 && button < buttons.length && buttons[button];
+        }
+    }
+
+    @Test
+    void gdxInputSourceClearsAxesOnReleaseAndReadsCapturedMouse() {
+        Input old = Gdx.input;
+        Set<Integer> keys = new HashSet<>();
+        Input fake = (Input) Proxy.newProxyInstance(Input.class.getClassLoader(), new Class<?>[] {Input.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "isKeyPressed": return keys.contains((Integer) args[0]);
+                        case "isButtonPressed": return false;
+                        case "isCursorCatched": return false;
+                        case "getDeltaX", "getDeltaY": return 0;
+                        default:
+                            Class<?> rt = method.getReturnType();
+                            if (rt == boolean.class) return false;
+                            if (rt == int.class) return 0;
+                            if (rt == float.class) return 0f;
+                            if (rt == long.class) return 0L;
+                            return null;
+                    }
+                });
+        try {
+            Gdx.input = fake;
+            InputBindings bindings = new InputBindings();
+            GdxInputSource src = new GdxInputSource(bindings, 0.1f);
+            FakeHardwareMouse mouse = new FakeHardwareMouse();
+            src.setMouseDeltaProvider(mouse);
+            InputState state = new InputState();
+
+            // Hold W, keep holding, then release: movement axis must clear (regression: stuck walk).
+            keys.add(Input.Keys.W);
+            src.poll(state, 1f / 60f);
+            assertEquals(1f, state.moveY, 1e-4f);
+            assertTrue(state.wasPressed(GameAction.MOVE_FORWARD));
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertEquals(1f, state.moveY, 1e-4f);
+            keys.remove(Input.Keys.W);
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertEquals(0f, state.moveY, 1e-4f);
+            assertEquals(0f, state.moveX, 1e-4f);
+            assertTrue(state.wasReleased(GameAction.MOVE_FORWARD));
+
+            // Captured-pointer mouse buttons come from the provider and produce press/release edges.
+            mouse.buttons[Input.Buttons.LEFT] = true;
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertTrue(state.isHeld(GameAction.FIRE));
+            assertTrue(state.wasPressed(GameAction.FIRE));
+            mouse.buttons[Input.Buttons.LEFT] = false;
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertFalse(state.isHeld(GameAction.FIRE));
+            assertTrue(state.wasReleased(GameAction.FIRE));
+
+            // Relative look is applied when active and discarded (not banked) while inactive.
+            // Screen dy is positive downward; moving the mouse up (dy < 0) must look up (lookDeltaY > 0).
+            mouse.dx = 25f;
+            mouse.dy = -10f;
+            src.setLookActive(true);
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertTrue(state.lookDeltaX > 0f);
+            assertTrue(state.lookDeltaY > 0f, "mouse up must look up (Y axis not inverted)");
+            assertTrue(state.usingMouse);
+            src.setLookActive(false);
+            mouse.dx = 50f;
+            mouse.dy = 50f;
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertEquals(0f, state.lookDeltaX, 1e-6f);
+            src.setLookActive(true);
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertEquals(0f, state.lookDeltaX, 1e-6f, "stale look delta must not bank across pause");
+            // While disabled the source writes nothing (menus own input); re-enabling resumes polling.
+            keys.add(Input.Keys.W);
+            src.setEnabled(false);
+            state.endFrame();
+            state.setMove(0f, 0f);
+            src.poll(state, 1f / 60f);
+            assertEquals(0f, state.moveY, 1e-4f);
+            src.setEnabled(true);
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertEquals(1f, state.moveY, 1e-4f);
+        } finally {
+            Gdx.input = old;
+        }
     }
 
     // ------------------------------------------------------------------ player controller

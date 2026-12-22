@@ -171,8 +171,12 @@ public final class SurfaceSimulation {
 
     // ------------------------------------------------------------------ main step
 
+    // Instrumentation: CPU split of the last update() call in nanoseconds (on-device telemetry).
+    public long perfPlayerNs, perfPromptNs, perfEnemyNs, perfOtherNs;
+
     /** Advances the simulation by {@code dt} seconds using the given player intent. */
     public void update(float dt, InputState in) {
+        long tPerfStart = System.nanoTime();
         dt = Math.min(Math.max(dt, 0f), 0.05f);
         events.clear();
         spottedThisFrame.clear();
@@ -219,6 +223,8 @@ public final class SurfaceSimulation {
             emit(e);
         }
 
+        perfPlayerNs = System.nanoTime() - tPerfStart;
+        long tPrompt = System.nanoTime();
         // ---- scanner, interaction prompt ----
         scannerActive = alive && in.isHeld(GameAction.SCANNER);
         scannerBlend = Easing.damp(scannerBlend, scannerActive ? 1f : 0f, 10f, dt);
@@ -265,6 +271,8 @@ public final class SurfaceSimulation {
             useInteractable(prompt);
         }
 
+        perfPromptNs = System.nanoTime() - tPrompt;
+        long tEnemy = System.nanoTime();
         // ---- enemies ----
         EnemySystem.AttackListener attacks = (enemy, damage, ranged, origin) -> onEnemyAttack(enemy, damage, ranged, origin);
         enemies.update(dt, player.position, eye, alive, collision, attacks, spottedThisFrame);
@@ -274,6 +282,8 @@ public final class SurfaceSimulation {
             emit(ev);
         }
 
+        perfEnemyNs = System.nanoTime() - tEnemy;
+        long tOther = System.nanoTime();
         // ---- pickups ----
         updatePickups(dt);
 
@@ -287,6 +297,7 @@ public final class SurfaceSimulation {
             mode = Mode.VICTORY;
             emit(SimEvent.text(SimEvent.Type.VICTORY, "Vesper Frontier secured"));
         }
+        perfOtherNs = System.nanoTime() - tOther;
     }
 
     // ------------------------------------------------------------------ prompt / mining / interaction

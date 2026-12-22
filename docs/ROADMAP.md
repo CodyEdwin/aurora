@@ -1,10 +1,18 @@
 # Roadmap & Gap Analysis — Aurora Engine / Starfall: Helios Reach
 
+## What v0.2.2 is
+Real-device tuning on a rooted moto g play 2026 (MediaTek MT6835, Mali-G57 MC2, Android 16, 1604×720) on top of
+v0.2.1: Android pointer-capture mouse look + captured buttons (`OnCapturedPointerListener`, `MouseButtons`), Y-axis
+fix, WASD release fix, full edge-to-edge cutout rendering, `AuroraPerf` telemetry + `quality_override.txt`. CPU fixes
+(distance-gated enemy LOS, material-merged model primitives, enemy/prop/terrain distance budgets, frustum + shadow
+cascade culling, nearest-first single-sample terrain chunk builds, `uShadowCascadeCount`) lifted MOBILE gameplay from
+~5 fps to 44–54 fps on the phone with ULTRA adaptive at ~24–30 fps and the high-end PBR look intact. 69 tests, 25/25
+GLES shader checks, HIGH/MOBILE QC, APK v0.2.2.
+
 ## What v0.2.1 is
 A mobile performance & adaptive-resolution pass on top of the playable v0.2.0 on-foot loop: `MOBILE` preset auto-selected
 on Android, `PerformanceGovernor` dynamic render scaling, live pause-menu graphics switching, cheaper sky/IBL shader
-paths on low tiers and quality-scaled grass/ambient particles/FX. 63 tests, 25/25 GLES shader checks, HIGH and MOBILE
-renders QC-checked.
+paths on low tiers and quality-scaled grass/ambient particles/FX.
 
 ## What v0.2.0 is
 The first **playable on-foot loop** on top of the v0.1.0 foundation: KBM-first FPS controller, VK-7 Pulse Rifle,
@@ -26,7 +34,7 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 | World scale | 1,000+ procgen planets with hand-built POIs, fully streaming, ground-to-orbit | One 896 m region with 5 named areas, 64 m streamed chunks, meshes rebuilt on demand | Chunk disk cache/async build, planet-scale procgen + POI system, LOD impostors, region streaming, land-to-orbit transition |
 | Gameplay | Full FPS/RPG/space sim, modular ships, outposts, crafting, companions, questlines | Playable on-foot loop: controller, VK-7 rifle, 2 enemy archetypes, scanner, mining, 5 quests, inventory/loot, save/load, HUD/menus, procedural audio | Next: orbit flight, more weapons/enemies/regions, ship modules, crafting, companions, deeper questlines |
 | Multiplayer | Co-op/instancing at platform scale | Netty + relay + lobby design documented, not implemented | Milestone 2: `engine:net` + `tools:relay` + lobby UI, loopback tests |
-| Android | Multi-year device tuning, ETC2/ASTC textures, thermal management | APK builds with GLES 3.0, arm64-v8a + armeabi-v7a natives, KBM-ready manifest; MOBILE preset default, dynamic render scaling, live preset switching, low-cost sky/IBL (v0.2.1) | On-device profiling, ASTC/ETC2 texture pipeline, thermal throttling heuristics, further touch UI polish |
+| Android | Multi-year device tuning, ETC2/ASTC textures, thermal management | APK builds with GLES 3.0, arm64-v8a + armeabi-v7a natives, KBM-ready manifest; MOBILE preset default, dynamic render scaling, live preset switching, low-cost sky/IBL; profiled on moto g play 2026 / Mali-G57 (MOBILE 44–54 fps, v0.2.2) with working captured mouse look/buttons | ASTC/ETC2 texture pipeline, thermal throttling heuristics, further touch UI polish |
 | Audio | Licensed music, FMOD/Wwise-quality mix | none yet | Procedural SFX synthesis first, then licensed/CC0 sound + music |
 | Tooling | Full editor, hot reload, profiling suite | Headless harness, QC, GLES validator, assetgen CLI, deterministic world | RenderDoc/debug overlays, in-game console, asset hot-reload watcher |
 
@@ -35,9 +43,12 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - **v0.2.0 — First playable surface loop**: player controller + capsule collision, VK-7 rifle, scanner,
   mining cutter, Sentinel/Wisp AI, HUD, title/pause/inventory/death/victory, quests, save/load, audio, FX; Android
   audio + mouse capture/relative motion + touch overlay.
-- **v0.2.1 (this release) — Mobile performance & adaptive resolution**: MOBILE preset + retuned LOW cost levers,
+- **v0.2.1 — Mobile performance & adaptive resolution**: MOBILE preset + retuned LOW cost levers,
   PerformanceGovernor dynamic resolution, pause-menu graphics cycling, low-cost sky/prefilter paths, quality-scaled
   grass/ambient/FX, Android 60 fps cap.
+- **v0.2.2 (this release) — Real-device verification, input fixes & CPU optimization**: ADB/root profiling on Mali-G57,
+  pointer-capture mouse look + buttons, Y-axis and WASD-release fixes, Android 16 cutout edge-to-edge, AuroraPerf
+  telemetry, enemy LOS gating, material-merged primitives, shadow/frustum culling, fast nearest-first terrain builds.
 - **v0.3.0 — Vesper Orbit**: Aurora-7 flight/combat, planet horizon, relay station, raider AI, land/launch transitions.
 - **v0.4.0 — Multiplayer**: `engine:net` (Netty), `tools:relay`, LAN discovery, passphrase lobby, host/join/direct
   connect, co-op surface + orbit, loopback integration tests.
@@ -52,5 +63,6 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - Android mouse capture uses `requestPointerCapture` + `AXIS_RELATIVE_X/Y` (API 26+); mouse-button mapping depends on LibGDX's Android mouse events and has not been verified on physical hardware in this environment (no authorized ADB device).
 - The renderer is split across a few large files (`Renderer.java` orchestrates all passes); extracting `ShadowSystem`,
   `EnvironmentBaker` and `PostStack` is planned refactoring.
-- Mobile tuning has not been profiled on a physical phone from this environment (no authorized ADB device); the
-  governor policy and preset defaults are validated by unit tests and llvmpipe relative timings.
+- Real-device profiling now runs over ADB (rooted phone, `adb connect 127.0.0.1:5555`); the desktop build host still
+  has no GPU, so gallery screenshots come from llvmpipe. Remaining mobile headroom: ~120 draws/frame at ~19 ms —
+  static world geometry could be merged further and terrain builds moved off the GL thread if a future device needs it.

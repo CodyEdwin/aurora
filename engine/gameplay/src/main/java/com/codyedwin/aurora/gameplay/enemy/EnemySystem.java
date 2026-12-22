@@ -228,8 +228,12 @@ public final class EnemySystem {
             }
 
             e.aimPoint(tmpA);
-            boolean los = playerAlive && world.lineOfSight(tmpA, playerEye);
             float dist = tmpA.dst(playerEye);
+            // Line-of-sight ray-marches the terrain; only pay for it when the player is close
+            // enough for the result to matter (idle aggro range or wisp firing range). Far-away
+            // enemies previously spent tens of milliseconds per frame in terrain.height().
+            float losRange = Math.max(e.type.aggroRange, e.type.maxAttackRange) + 1f;
+            boolean los = playerAlive && dist < losRange && world.lineOfSight(tmpA, playerEye);
 
             switch (e.state) {
                 case IDLE -> {
@@ -292,8 +296,9 @@ public final class EnemySystem {
                 default -> {
                 }
             }
-            // Keep ground units glued to the terrain/box tops after any movement.
-            if (e.type == EnemyType.SENTINEL) {
+            // Keep ground units glued to the terrain/box tops after movement. Stationary states
+            // (IDLE/ALERT/ATTACK/HIT) do not move horizontally, so skip the height query.
+            if (e.type == EnemyType.SENTINEL && e.state == Enemy.State.CHASE) {
                 float g = world.groundHeight(e.position.x, e.position.z, e.position.y + 0.6f, e.type.radius, 0.95f);
                 e.position.y = g;
             }

@@ -67,13 +67,15 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
 
   | Preset | Render scale | Shadows | SSAO / shafts | Lights (point/spot) | Grass / ambient / FX | Sky & IBL | Post |
   | --- | --- | --- | --- | --- | --- | --- | --- |
-  | `MOBILE` (Android default) | 0.62 | 2 cascades, 1024, 65 m | off / off | 8 / 2 | 22 m / 10 / 0.5× | low-cost sky, 64² cube, 4 mips, 32 samples, 64² BRDF | bloom, auto-exposure, FXAA, sharpen; no CA/grain |
+  | `MOBILE` (Android default) | 0.62 | 1 cascade, 1024, 55 m | off / off | 8 / 2 | 22 m / 10 / 0.5× | low-cost sky, 64² cube, 4 mips, 32 samples, 64² BRDF | bloom, auto-exposure, FXAA, sharpen; no CA/grain |
   | `LOW` | 0.70 | 2 cascades, 1024, 90 m | off / off | 12 / 4 | 26 m / 16 / 0.65× | low-cost sky, 64² cube, 4 mips, 32 samples, 64² BRDF | + sharpen, no CA/grain |
   | `MEDIUM` | 0.85 | 3 cascades, 1024, 120 m | on / off | 16 / 8 | 32 m / 32 / 0.85× | full sky, 96² cube, 5 mips, 48 samples, 128² BRDF | full post |
   | `HIGH` (desktop default) | 1.00 | 4 cascades, 1536, 160 m | on / on | 24 / 12 | 38 m / 48 / 1.0× | full sky, 128² cube, 6 mips, 64 samples, 128² BRDF | full post |
   | `ULTRA` | 1.00 | 4 cascades, 2048, 190 m | on / on | 24 / 12 | 46 m / 64 / 1.25× | full sky, 128² cube, 6 mips, 96 samples, 128² BRDF | full post + sharpen |
 
   Individual flags still exist for bloom/auto-exposure/FXAA/CA/grain/vignette/water/particles/shadows/SSAO/shafts.
+  Distance budgets: terrain `viewDistance` 200/250/300/345/345 m, static `propDrawDistance` 150/200/450/1000/1200 m
+  and `terrainBuildBudget` 1/1/2/3/3 chunks per frame for MOBILE/LOW/MEDIUM/HIGH/ULTRA.
 - Low-cost sky (`uLowCostSky = 1` on `MOBILE`/`LOW`): single star layer + hash galaxy band instead of 2 layers + fbm3,
   one-fbm clouds with a directional second lookup instead of the 5-fbm shape/high/toward path, and single-fbm gas
   giant bands. The look (ringed gas giant, moon, gradient, sun disc, horizon haze) is preserved.
@@ -90,8 +92,26 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
   (`renderer.setQuality` → shadow array/IBL rebuild only when sizes changed, `SurfaceSession.applyQuality` → grass
   radius/ambient particles/FX budgets) and resets the governor to the new preset base. Android defaults to `MOBILE`
   and caps foreground FPS at 60; desktop/harness defaults to `HIGH` (`--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA`).
-- **Measured on the GPU-less build host** (llvmpipe, 1120×630, 8 cores): HIGH Helios Outpost vista averages ~1.76 s
-  per frame (≈968k triangles incl. shadow pass, internal 1120×630); MOBILE averages ~1.15 s (≈581k triangles, 376
-  shadow draws vs 752, internal 694×391) — software rasterization, so treat the relative reduction (≈35% fewer
-  triangles, half the shadow draws, ≈35% fewer pixels, cheaper sky/IBL) as the signal, not the absolute numbers.
-  MOBILE smoke renders (3 vistas + hud/combat/scanner) pass image QC 6/6.
+- **Measured on real hardware (v0.2.2, moto g play 2026: MediaTek MT6835, Mali-G57 MC2, 1604×720, Android 16):**
+  before v0.2.2, MOBILE gameplay sat at 3–6 fps (175–240 ms/frame) at 722×324 because the frame was CPU-bound:
+  `EnemySystem` spent ~55 ms/frame in always-on terrain LOS ray-marches for every enemy, and ~816 G-buffer + 1614
+  shadow draws dominated the renderer (draw-call/driver overhead, not fill rate — the GPU stayed near idle clocks).
+  v0.2.2 fixes (see below) bring MOBILE gameplay to **44–54 fps (avg 19–23 ms, p95 22–36 ms)** at 722–802 px wide
+  internal resolution with ~120 draws, ~100 shadow draws and ~135k triangles; ULTRA with adaptive scaling runs
+  ~24–30 fps. Live logs (`logcat -s AuroraPerf`) report fps, avg/p95/max frame ms, render scale, resolution, state,
+  per-section CPU timings and player position/yaw every 2 s.
+- **CPU-side changes that mattered on device (v0.2.2):**
+  - `EnemySystem.update`: LOS only when within `max(aggroRange, maxAttackRange) + 1 m`; sentinel ground-height
+    queries only while chasing (was every enemy every frame).
+  - `GpuModel.upload` merges primitives sharing a material (Sentinel Frame 51 → 7); `SurfaceSession` skips enemy
+    draw/skinning beyond 140 m; prop/terrain distance budgets come from `QualitySettings`; `TerrainStreamer` builds
+    nearest chunks first.
+  - `Renderer` frustum-culls terrain chunks in the G-buffer pass and submits only static batches / terrain / skinned
+    instances that lie within each shadow cascade's range (`batchNearCamera` scan of instance translations).
+  - `common/shadow.glsl` takes `uShadowCascadeCount` so 1–3 cascade presets never sample absent layers.
+  - `TerrainChunk.build` samples each grid height once, derives normals from the height grid (reused for splat
+    weights) and copies edge vertices for skirts: ~170 ms → ~6–15 ms per LOD0 chunk on the phone; skirts and
+    nearest-first streaming removed the 150–220 ms terrain hitch while walking.
+- **llvmpipe (desktop build host, 1120×630):** HIGH smoke renders ~1.6–1.7 s/frame; MOBILE ~0.8–1.3 s/frame with
+  92 vs 722 draws and 104k–165k vs 475k–626k triangles. Image QC still passes (gallery 16/16, smoke 21/21,
+  MOBILE 6/6) — visuals are unchanged apart from grid-derived terrain normals.

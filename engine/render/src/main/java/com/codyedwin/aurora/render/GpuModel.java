@@ -47,24 +47,83 @@ public final class GpuModel implements Disposable {
     private GpuModel() {
     }
 
+    /** Accumulates primitives that share a material so each model emits one draw per material. */
+    private static final class MergeBuilder {
+        final Material material;
+        final boolean skinned;
+        final int strideFloats;
+        float[] vertices = new float[0];
+        int vertexFloats;
+        int vertexCount;
+        int[] indices = new int[0];
+        int indexCount;
+
+        MergeBuilder(Material material, boolean skinned) {
+            this.material = material;
+            this.skinned = skinned;
+            this.strideFloats = skinned ? 20 : 12;
+        }
+
+        void append(float[] verts, int[] idx) {
+            int needV = vertexFloats + verts.length;
+            if (needV > vertices.length) {
+                vertices = java.util.Arrays.copyOf(vertices, Math.max(vertices.length * 2, needV));
+            }
+            System.arraycopy(verts, 0, vertices, vertexFloats, verts.length);
+            int vertexBase = vertexCount;
+            vertexFloats = needV;
+            vertexCount += verts.length / strideFloats;
+            int needI = indexCount + idx.length;
+            if (needI > indices.length) {
+                indices = java.util.Arrays.copyOf(indices, Math.max(indices.length * 2, needI));
+            }
+            for (int i = 0; i < idx.length; i++) {
+                indices[indexCount++] = idx[i] + vertexBase;
+            }
+        }
+
+        GpuPrimitive build() {
+            GpuPrimitive gp = new GpuPrimitive();
+            gp.skinned = skinned;
+            gp.material = material;
+            float[] v = java.util.Arrays.copyOf(vertices, vertexFloats);
+            int[] ix = java.util.Arrays.copyOf(indices, indexCount);
+            gp.mesh = new GpuMesh(skinned ? SKIN_LAYOUT : MESH_LAYOUT, v, ix, 4);
+            // Initial empty instance stream (identity, white).
+            float[] inst = new float[gp.instanceCapacity * RenderScene.INSTANCE_FLOATS];
+            for (int i = 0; i < gp.instanceCapacity; i++) {
+                inst[i * 20] = 1f;
+                inst[i * 20 + 5] = 1f;
+                inst[i * 20 + 10] = 1f;
+                inst[i * 20 + 15] = 1f;
+                inst[i * 20 + 16] = 1f;
+                inst[i * 20 + 17] = 1f;
+                inst[i * 20 + 18] = 1f;
+                inst[i * 20 + 19] = 1f;
+            }
+            gp.mesh.setInstances(INSTANCE_LAYOUT, inst, gp.instanceCapacity);
+            return gp;
+        }
+    }
+
     public static GpuModel upload(GltfAsset asset, MaterialLibrary library) {
         GpuModel model = new GpuModel();
         model.name = asset.name;
         model.asset = asset;
-        java.util.List<GpuPrimitive> prims = new java.util.ArrayList<>();
+        java.util.LinkedHashMap<Material, MergeBuilder> staticBuilders = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<Material, MergeBuilder> skinBuilders = new java.util.LinkedHashMap<>();
         boolean anySkinned = false;
         for (GltfAsset.Mesh mesh : asset.meshes) {
             for (GltfAsset.Primitive p : mesh.primitives) {
                 boolean skin = p.joints != null && p.weights != null && !asset.skins.isEmpty();
                 anySkinned |= skin;
-                GpuPrimitive gp = new GpuPrimitive();
-                gp.skinned = skin;
-                gp.material = p.material >= 0 && p.material < asset.materials.size()
+                Material material = p.material >= 0 && p.material < asset.materials.size()
                         ? library.forGltf(asset.materials.get(p.material))
                         : library.textured("hull_dark");
                 int vc = p.positions.length / 3;
+                float[] v;
                 if (skin) {
-                    float[] v = new float[vc * 20];
+                    v = new float[vc * 20];
                     for (int i = 0; i < vc; i++) {
                         int o = i * 20;
                         System.arraycopy(p.positions, i * 3, v, o, 3);
@@ -78,9 +137,8 @@ public final class GpuModel implements Disposable {
                         v[o + 15] = p.joints[i * 4 + 3];
                         System.arraycopy(p.weights, i * 4, v, o + 16, 4);
                     }
-                    gp.mesh = new GpuMesh(SKIN_LAYOUT, v, p.indices, 4);
                 } else {
-                    float[] v = new float[vc * 12];
+                    v = new float[vc * 12];
                     for (int i = 0; i < vc; i++) {
                         int o = i * 12;
                         System.arraycopy(p.positions, i * 3, v, o, 3);
@@ -89,24 +147,25 @@ public final class GpuModel implements Disposable {
                         v[o + 7] = p.uvs[i * 2 + 1];
                         System.arraycopy(p.tangents, i * 4, v, o + 8, 4);
                     }
-                    gp.mesh = new GpuMesh(MESH_LAYOUT, v, p.indices, 4);
                 }
-                // Initial empty instance stream (identity, white).
-                float[] inst = new float[gp.instanceCapacity * RenderScene.INSTANCE_FLOATS];
-                for (int i = 0; i < gp.instanceCapacity; i++) {
-                    inst[i * 20] = 1f;
-                    inst[i * 20 + 5] = 1f;
-                    inst[i * 20 + 10] = 1f;
-                    inst[i * 20 + 15] = 1f;
-                    inst[i * 20 + 16] = 1f;
-                    inst[i * 20 + 17] = 1f;
-                    inst[i * 20 + 18] = 1f;
-                    inst[i * 20 + 19] = 1f;
+                // Merge primitives that share a material (e.g. Sentinel Frame: 51 primitives -> 7)
+                // to cut per-draw driver overhead, which dominates frame time on mobile GPUs.
+                java.util.LinkedHashMap<Material, MergeBuilder> builders = skin ? skinBuilders : staticBuilders;
+                MergeBuilder builder = builders.get(material);
+                if (builder == null) {
+                    builder = new MergeBuilder(material, skin);
+                    builders.put(material, builder);
                 }
-                gp.mesh.setInstances(INSTANCE_LAYOUT, inst, gp.instanceCapacity);
+                builder.append(v, p.indices);
                 model.bounds.expand(new Aabb(p.boundsMin[0], p.boundsMin[1], p.boundsMin[2], p.boundsMax[0], p.boundsMax[1], p.boundsMax[2]));
-                prims.add(gp);
             }
+        }
+        java.util.List<GpuPrimitive> prims = new java.util.ArrayList<>();
+        for (MergeBuilder b : staticBuilders.values()) {
+            prims.add(b.build());
+        }
+        for (MergeBuilder b : skinBuilders.values()) {
+            prims.add(b.build());
         }
         model.primitives = prims.toArray(new GpuPrimitive[0]);
         model.skinned = anySkinned;

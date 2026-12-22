@@ -4,6 +4,7 @@
 uniform sampler2DArrayShadow uShadowMap;
 uniform mat4 uShadowMatrices[4];
 uniform vec4 uCascadeSplits;    // view-space far distance of each cascade
+uniform float uShadowCascadeCount; // active cascades (1..4); 1 on MOBILE, 2-3 on low/medium
 uniform vec4 uShadowParams;     // x: enabled (0/1), y: PCF radius in texels, z: bias, w: normal bias
 uniform float uShadowTexelSize; // 1 / resolution
 uniform float uShadowStrength;  // 0..1 maximum darkening
@@ -33,8 +34,12 @@ float sampleCSM(vec3 worldPos, float viewDepth, float NdotL, vec3 N) {
         return 1.0;
     }
     float splits[4] = float[4](uCascadeSplits.x, uCascadeSplits.y, uCascadeSplits.z, uCascadeSplits.w);
-    int cascade = 3;
+    int last = clamp(int(uShadowCascadeCount + 0.5) - 1, 0, 3);
+    int cascade = last;
     for (int i = 0; i < 3; i++) {
+        if (i >= last) {
+            break;
+        }
         if (viewDepth < splits[i]) {
             cascade = i;
             break;
@@ -45,8 +50,9 @@ float sampleCSM(vec3 worldPos, float viewDepth, float NdotL, vec3 N) {
     vec3 pos = worldPos + N * (uShadowParams.w * slope);
     float radius = uShadowParams.y;
     float lit = shadowTap(pos, cascade, bias, radius);
-    // Blend into the next cascade near the split boundary to hide the transition.
-    if (cascade < 3) {
+    // Blend into the next cascade near the split boundary to hide the transition. Never sample
+    // past the active cascade count (single-cascade MOBILE has only layer 0).
+    if (cascade < last) {
         float split = splits[cascade];
         float blendStart = split * 0.88;
         if (viewDepth > blendStart) {
@@ -56,7 +62,7 @@ float sampleCSM(vec3 worldPos, float viewDepth, float NdotL, vec3 N) {
         }
     }
     // Fade out in the last cascade's tail and beyond the maximum shadow distance.
-    float maxDist = splits[3];
+    float maxDist = splits[last];
     if (viewDepth > maxDist) {
         return 1.0;
     }

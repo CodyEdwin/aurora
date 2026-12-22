@@ -16,8 +16,11 @@ class QualitySettingsTest {
         assertEquals(0.62f, q.renderScale, 1e-4f);
         assertTrue(q.shadows, "shadowed sun is part of the look");
         assertEquals(1024, q.shadowResolution);
-        assertEquals(2, q.shadowCascades);
-        assertEquals(65f, q.shadowDistance, 0.01f);
+        assertEquals(1, q.shadowCascades, "single cascade halves shadow draw calls on mobile");
+        assertEquals(55f, q.shadowDistance, 0.01f);
+        assertEquals(200f, q.viewDistance, 0.01f);
+        assertEquals(150f, q.propDrawDistance, 0.01f);
+        assertEquals(1, q.terrainBuildBudget);
         assertFalse(q.ssao, "SSAO is the most expensive screen-space pass on mobile GPUs");
         assertFalse(q.sunShafts);
         assertTrue(q.bloom);
@@ -55,6 +58,9 @@ class QualitySettingsTest {
             assertTrue(lo.shadowResolution <= hi.shadowResolution, "shadowResolution " + lo.preset + " vs " + hi.preset);
             assertTrue(lo.shadowCascades <= hi.shadowCascades, "shadowCascades " + lo.preset + " vs " + hi.preset);
             assertTrue(lo.shadowDistance <= hi.shadowDistance, "shadowDistance " + lo.preset + " vs " + hi.preset);
+            assertTrue(lo.viewDistance <= hi.viewDistance, "viewDistance " + lo.preset + " vs " + hi.preset);
+            assertTrue(lo.propDrawDistance <= hi.propDrawDistance, "propDrawDistance " + lo.preset + " vs " + hi.preset);
+            assertTrue(lo.terrainBuildBudget <= hi.terrainBuildBudget, "terrainBuildBudget " + lo.preset + " vs " + hi.preset);
             assertTrue(lo.maxPointLights <= hi.maxPointLights, "maxPointLights " + lo.preset + " vs " + hi.preset);
             assertTrue(lo.maxSpotLights <= hi.maxSpotLights, "maxSpotLights " + lo.preset + " vs " + hi.preset);
             assertTrue(lo.grassRadius <= hi.grassRadius, "grassRadius " + lo.preset + " vs " + hi.preset);
@@ -104,6 +110,18 @@ class QualitySettingsTest {
     }
 
     @Test
+    void overrideFileBodyParsesFirstMeaningfulLine() {
+        assertEquals(Preset.LOW, Preset.parseOverride("LOW", Preset.HIGH));
+        assertEquals(Preset.MOBILE, Preset.parseOverride("\n# dev override\n  mobile  \nULTRA\n", Preset.HIGH));
+        assertEquals(Preset.HIGH, Preset.parseOverride("", Preset.HIGH));
+        assertEquals(Preset.HIGH, Preset.parseOverride("# only comments\n\n", Preset.HIGH));
+        assertEquals(Preset.HIGH, Preset.parseOverride(null, Preset.HIGH));
+        // Unknown first meaningful line falls back immediately (later lines are not scanned).
+        assertEquals(Preset.HIGH, Preset.parseOverride("potato\nLOW", Preset.HIGH));
+        assertEquals(Preset.MEDIUM, Preset.parseOverride("\r\nMEDIUM\r\n", Preset.MOBILE));
+    }
+
+    @Test
     void copyIsDeepAndIndependent() {
         QualitySettings a = QualitySettings.preset(Preset.MOBILE);
         QualitySettings b = a.copy();
@@ -116,6 +134,9 @@ class QualitySettingsTest {
         assertEquals(a.lowCostSky, b.lowCostSky);
         assertEquals(a.envSkySize, b.envSkySize);
         assertEquals(a.envPrefilterLevels, b.envPrefilterLevels);
+        assertEquals(a.viewDistance, b.viewDistance);
+        assertEquals(a.propDrawDistance, b.propDrawDistance);
+        assertEquals(a.terrainBuildBudget, b.terrainBuildBudget);
         assertEquals(a.envPrefilterSamples, b.envPrefilterSamples);
         assertEquals(a.brdfSize, b.brdfSize);
         b.renderScale = 0.3f;

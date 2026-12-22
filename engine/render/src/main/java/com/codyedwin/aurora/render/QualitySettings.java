@@ -36,6 +36,31 @@ public final class QualitySettings {
             }
             return fallback;
         }
+
+        /**
+         * Parses a developer override file body: the first non-empty line that does not start with
+         * {@code #} is treated as a preset name. Returns {@code fallback} when no valid preset is
+         * present (missing file, comments only, unknown name).
+         */
+        public static Preset parseOverride(String fileBody, Preset fallback) {
+            if (fileBody == null) {
+                return fallback;
+            }
+            for (String line : fileBody.split("\\R")) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                    continue;
+                }
+                // Only the first meaningful line counts; an invalid name falls back.
+                for (Preset p : values()) {
+                    if (p.name().equalsIgnoreCase(trimmed)) {
+                        return p;
+                    }
+                }
+                return fallback;
+            }
+            return fallback;
+        }
     }
 
     public Preset preset = Preset.HIGH;
@@ -46,6 +71,12 @@ public final class QualitySettings {
     public int shadowResolution = 1536;
     public int shadowCascades = 4;
     public float shadowDistance = 160f;
+    /** Terrain streaming view distance in meters. */
+    public float viewDistance = 345f;
+    /** Static prop submission distance in meters (models with no instance closer are skipped). */
+    public float propDrawDistance = 1000f;
+    /** Maximum terrain chunk meshes built per frame (nearest chunks first). */
+    public int terrainBuildBudget = 3;
     // ---- Screen-space features ----
     public boolean ssao = true;
     public boolean bloom = true;
@@ -101,13 +132,17 @@ public final class QualitySettings {
         q.preset = preset;
         switch (preset) {
             case MOBILE -> {
-                // Android default: resolution scaling, 2 short shadow cascades, no SSAO/shafts,
+                // Android default: resolution scaling, 1 short shadow cascade (halves shadow-pass
+                // draw calls on mobile), shorter terrain/prop draw distances, no SSAO/shafts,
                 // reduced light/grass/FX budgets and a compact low-cost IBL bake.
                 q.renderScale = 0.62f;
                 q.shadows = true;
                 q.shadowResolution = 1024;
-                q.shadowCascades = 2;
-                q.shadowDistance = 65f;
+                q.shadowCascades = 1;
+                q.shadowDistance = 55f;
+                q.viewDistance = 200f;
+                q.propDrawDistance = 150f;
+                q.terrainBuildBudget = 1;
                 q.ssao = false;
                 q.sunShafts = false;
                 q.bloom = true;
@@ -136,6 +171,9 @@ public final class QualitySettings {
                 q.shadowResolution = 1024;
                 q.shadowCascades = 2;
                 q.shadowDistance = 90f;
+                q.viewDistance = 250f;
+                q.propDrawDistance = 200f;
+                q.terrainBuildBudget = 1;
                 q.ssao = false;
                 q.sunShafts = false;
                 q.fxaa = true;
@@ -160,6 +198,9 @@ public final class QualitySettings {
                 q.shadowResolution = 1024;
                 q.shadowCascades = 3;
                 q.shadowDistance = 120f;
+                q.viewDistance = 300f;
+                q.propDrawDistance = 450f;
+                q.terrainBuildBudget = 2;
                 q.ssao = true;
                 q.sunShafts = false;
                 q.maxPointLights = 16;
@@ -184,6 +225,7 @@ public final class QualitySettings {
                 q.shadowResolution = 2048;
                 q.shadowCascades = 4;
                 q.shadowDistance = 190f;
+                q.propDrawDistance = 1200f;
                 q.sharpening = true;
                 q.grassRadius = 46f;
                 q.ambientParticles = 64;
@@ -204,6 +246,9 @@ public final class QualitySettings {
         q.shadowResolution = shadowResolution;
         q.shadowCascades = shadowCascades;
         q.shadowDistance = shadowDistance;
+        q.viewDistance = viewDistance;
+        q.propDrawDistance = propDrawDistance;
+        q.terrainBuildBudget = terrainBuildBudget;
         q.ssao = ssao;
         q.bloom = bloom;
         q.autoExposure = autoExposure;

@@ -33,6 +33,12 @@ public final class SurfaceScene {
     public float grassRadius = 38f;
     /** Ambient particle budget: dust mote count and ember density around nearby lights. */
     public int ambientParticles = 48;
+    /** Static props farther than this from the camera are not submitted (meters). */
+    public float propDrawDistance = 1000f;
+    // Instrumentation: last populate() CPU split (nanoseconds) for on-device telemetry.
+    public long lastPopulateNanos;
+    public long lastStreamerNanos;
+    public long lastGrassNanos;
 
     /**
      * Applies the graphics quality budget to world density: grass scatter radius and ambient
@@ -43,6 +49,9 @@ public final class SurfaceScene {
         ambientParticles = Math.max(0, quality.ambientParticles);
         drawGrass = grassRadius > 0.5f;
         drawAmbientParticles = ambientParticles > 0;
+        propDrawDistance = Math.max(40f, quality.propDrawDistance);
+        streamer.setViewDistance(Math.max(96f, quality.viewDistance));
+        streamer.setBuildBudget(Math.max(1, quality.terrainBuildBudget));
     }
 
     public SurfaceScene(int seed, CollisionWorld externalCollision) {
@@ -55,15 +64,22 @@ public final class SurfaceScene {
     }
 
     public void populate(Content content, RenderScene scene, float dt) {
+        long tStart = System.nanoTime();
         time += dt;
         float camX = scene.camera.position.x;
         float camY = scene.camera.position.y;
         float camZ = scene.camera.position.z;
         streamer.update(camX, camZ, scene);
+        lastStreamerNanos = System.nanoTime() - tStart;
 
-        // Props.
+        // Props (distance-culled so models with no nearby instance drop out of every pass).
+        float propLimitSq = propDrawDistance * propDrawDistance;
         for (WorldLayout.Prop p : layout.props) {
             if (onlyModel != null && !p.model.equals(onlyModel)) {
+                continue;
+            }
+            float pdx = p.x - camX, pdz = p.z - camZ;
+            if (onlyModel == null && pdx * pdx + pdz * pdz > propLimitSq) {
                 continue;
             }
             tmp.idt().translate(p.x, p.y, p.z).rotate(com.badlogic.gdx.math.Vector3.Y, p.yaw).scl(p.scale);
@@ -71,10 +87,12 @@ public final class SurfaceScene {
         }
 
         // Grass.
+        long tGrass = System.nanoTime();
         if (drawGrass) {
             grass.setRenderRadius(grassRadius);
             grass.populate(scene, content.grassQuad, content.grassAtlasRef, camX, camY, camZ);
         }
+        lastGrassNanos = System.nanoTime() - tGrass;
 
         // Cobalt lake surface.
         RenderScene.WaterDraw w = new RenderScene.WaterDraw();
@@ -112,6 +130,7 @@ public final class SurfaceScene {
             addEmbers(scene, camX, camY, camZ);
             addDust(scene, camX, camY, camZ);
         }
+        lastPopulateNanos = System.nanoTime() - tStart;
     }
 
     private void addEmbers(RenderScene scene, float camX, float camY, float camZ) {

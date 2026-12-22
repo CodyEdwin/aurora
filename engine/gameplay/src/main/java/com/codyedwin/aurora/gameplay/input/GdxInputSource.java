@@ -65,12 +65,16 @@ public final class GdxInputSource implements InputSource {
             applyButton(state, action, down);
         }
         // --- mouse buttons ---
+        // Android pointer capture delivers mouse buttons through captured-pointer events, not the
+        // touch pipeline, so the injected provider may expose them via MouseButtons. OR it with
+        // LibGDX's state so desktop / non-captured clicks keep working unchanged.
+        MouseButtons hwButtons = mouseDeltaProvider instanceof MouseButtons mb ? mb : null;
         for (GameAction action : GameAction.values()) {
             int button = bindings.mouseButton(action);
             if (button < 0) {
                 continue;
             }
-            boolean down = input.isButtonPressed(button);
+            boolean down = input.isButtonPressed(button) || (hwButtons != null && hwButtons.isPressed(button));
             applyButton(state, action, down);
         }
         // --- analog movement axes ---
@@ -85,30 +89,30 @@ public final class GdxInputSource implements InputSource {
         if (x != 0f || y != 0f || input.isKeyPressed(bindings.key(GameAction.SPRINT))) {
             state.usingMouse = true;
         }
-        // Only override axes when the hardware keyboard is actively driving them; touch input may
-        // have already set analog values earlier in the composite poll.
-        if (x != 0f || y != 0f || state.moveX == 0f && state.moveY == 0f) {
-            state.setMove(x, y);
-        }
+        // Always write the current hardware axes. Each source owns an isolated InputState in
+        // CompositeInputSource, so clearing to 0 on key release is required (a conditional write
+        // left the last non-zero axis stuck and made the player walk forever after releasing W).
+        state.setMove(x, y);
         // --- relative mouse look ---
-        if (lookActive) {
-            float dxPx, dyPx;
-            if (mouseDeltaProvider != null) {
-                mouseDeltaProvider.consume(deltaScratch);
+        // Always drain the provider so motion accumulated while look is inactive (pause menu,
+        // inventory) is discarded instead of jerking the camera on resume.
+        float dxPx = 0f, dyPx = 0f;
+        if (mouseDeltaProvider != null) {
+            mouseDeltaProvider.consume(deltaScratch);
+            if (lookActive) {
                 dxPx = deltaScratch[0];
                 dyPx = deltaScratch[1];
-            } else if (input.isCursorCatched()) {
-                dxPx = input.getDeltaX();
-                dyPx = input.getDeltaY();
-            } else {
-                dxPx = 0f;
-                dyPx = 0f;
             }
-            if (dxPx != 0f || dyPx != 0f) {
-                state.usingMouse = true;
-                float scale = (float) Math.toRadians(sensitivityDegPerPixel);
-                state.addLook(dxPx * scale, dyPx * scale);
-            }
+        } else if (lookActive && input.isCursorCatched()) {
+            dxPx = input.getDeltaX();
+            dyPx = input.getDeltaY();
+        }
+        if (lookActive && (dxPx != 0f || dyPx != 0f)) {
+            state.usingMouse = true;
+            float scale = (float) Math.toRadians(sensitivityDegPerPixel);
+            // Screen/mouse dy is positive downward (Android AXIS_RELATIVE_Y, GLFW cursor delta);
+            // InputState.lookDeltaY is positive upward, so invert Y here.
+            state.addLook(dxPx * scale, -dyPx * scale);
         }
     }
 

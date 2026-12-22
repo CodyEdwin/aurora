@@ -1,5 +1,6 @@
 package com.codyedwin.aurora.android;
 
+import com.codyedwin.aurora.gameplay.input.MouseButtons;
 import com.codyedwin.aurora.gameplay.input.MouseDeltaProvider;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -9,12 +10,36 @@ import java.util.concurrent.atomic.AtomicReference;
  * it to the engine through {@link MouseDeltaProvider}. Events arrive on the UI thread, the game
  * polls on its own thread, so the pending delta is swapped atomically.
  */
-final class AndroidMouseDelta implements MouseDeltaProvider {
+final class AndroidMouseDelta implements MouseDeltaProvider, MouseButtons {
     private static final class Delta {
         float dx, dy;
     }
 
     private final AtomicReference<Delta> pending = new AtomicReference<>(new Delta());
+    // Bitset of held buttons indexed by LibGDX Input.Buttons (0=left, 1=right, 2=middle).
+    private volatile int buttonsHeld;
+
+    /** Records a captured-pointer button press/release (UI thread). */
+    void setButton(int libgdxButton, boolean down) {
+        int bit = 1 << Math.max(0, Math.min(7, libgdxButton));
+        synchronized (this) {
+            if (down) {
+                buttonsHeld |= bit;
+            } else {
+                buttonsHeld &= ~bit;
+            }
+        }
+    }
+
+    /** Drops all held buttons (called when pointer capture is released / gameplay pauses). */
+    void clearButtons() {
+        buttonsHeld = 0;
+    }
+
+    @Override
+    public boolean isPressed(int button) {
+        return button >= 0 && button < 8 && (buttonsHeld & (1 << button)) != 0;
+    }
 
     /** Called from the view's generic motion listener (UI thread). */
     void add(float dx, float dy) {
@@ -32,5 +57,10 @@ final class AndroidMouseDelta implements MouseDeltaProvider {
         Delta d = pending.getAndSet(new Delta());
         out[0] = d.dx;
         out[1] = d.dy;
+    }
+
+    /** Drops pending relative motion (e.g. when pointer capture is released or gameplay pauses). */
+    void clear() {
+        pending.set(new Delta());
     }
 }

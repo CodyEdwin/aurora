@@ -157,11 +157,18 @@ public final class SurfaceSession implements Disposable {
 
     // ------------------------------------------------------------------ per-frame simulation + feedback
 
+    // Instrumentation: CPU split of the last update() call in nanoseconds (on-device telemetry).
+    public long perfSimNs, perfEventsNs, perfHudNs, perfFxNs;
+
     /** Advances simulation, consumes events for FX/audio/feed and updates view feel. */
     public void update(float dt, InputState in) {
+        long t0 = System.nanoTime();
         sim.update(dt, in);
+        long t1 = System.nanoTime();
         processEvents();
+        long t2 = System.nanoTime();
         hud.update(dt);
+        long t3 = System.nanoTime();
         updateFx(dt);
         updateViewFeel(dt, in);
         if (sim.mining) {
@@ -169,6 +176,11 @@ public final class SurfaceSession implements Disposable {
         } else {
             audio.stopLoop(SoundId.MINE_BEAM);
         }
+        long t4 = System.nanoTime();
+        perfSimNs = t1 - t0;
+        perfEventsNs = t2 - t1;
+        perfHudNs = t3 - t2;
+        perfFxNs = t4 - t3;
     }
 
     private void processEvents() {
@@ -571,9 +583,21 @@ public final class SurfaceSession implements Disposable {
         cam.update();
     }
 
+    /** Enemies beyond this camera distance are skipped for drawing and pose evaluation. */
+    private static final float ENEMY_DRAW_DISTANCE = 140f;
+
     private void addEnemies(RenderScene scene) {
+        Camera cam = scene.camera;
+        float camX = cam.position.x, camZ = cam.position.z;
+        float maxD2 = ENEMY_DRAW_DISTANCE * ENEMY_DRAW_DISTANCE;
         for (Enemy e : sim.enemies.enemies()) {
             if (e.isDead() && e.deadAge > 14f) {
+                continue;
+            }
+            float edx = e.position.x - camX, edz = e.position.z - camZ;
+            if (edx * edx + edz * edz > maxD2) {
+                // Out of draw range: skip CPU skinning/evaluation too (weapon range is 110 m, so
+                // any enemy the player can hit is still rendered).
                 continue;
             }
             if (e.type == EnemyType.SENTINEL) {
