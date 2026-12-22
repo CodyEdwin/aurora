@@ -49,8 +49,16 @@
 - **Renderer:** `Environment.autoExposure` is now honoured by the renderer (`quality.autoExposure && env.autoExposure`),
   enabling fixed-exposure space scenes; `Environment.updateSpace()` palette brightened to deep navy horizon/ground so
   the starfield isn't crushed to black.
+### Fixed after review
+- `SandboxWorld.spawnProp` only accepts models in `SPAWN_MODELS` (cargo_container, habitat_dome, solar_array,
+  alien_tree, crystal_cluster, rock_formation, monolith_arch); unknown/path-like spawn commands are rejected and
+  covered by tests (prevents a bad client command from crashing peers while loading models).
+- Orbit cannons split the blueprint's folded multi-cannon damage across the cannon bank per volley so effective
+  DPS matches `ShipBlueprint.Stats.dps`; host prop physics now runs fixed 0.05 s substeps at real-time rate
+  independent of the 10 Hz replication timer (+ test).
+
 ### Tests
-- 93 JUnit tests total: new `OrbitSimulationTest` (9), `SandboxTest` (7), `NetSessionTest` (5, real TCP loopback
+- 94 JUnit tests total: new `OrbitSimulationTest` (9), `SandboxTest` (7), `NetSessionTest` (5, real TCP loopback
   direct + relay + lobby rejection + LAN beacon), `SandboxSessionTest` (2, real relay end-to-end host↔client roster/
   snapshot/spawn/build/chat/move/reject), `UiLogicTest` shipyard grid + menu geometry (1 new). `glslcheck` 25/25, gallery/smoke QC, APK verify and real-device
   check in the run artifacts.

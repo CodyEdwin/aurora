@@ -16,6 +16,9 @@ import java.util.Map;
 public final class SandboxWorld {
     public static final int MAX_PROPS = 256;
     public static final float GRAVITY = 18f;
+    /** Only models in this catalog may be spawned (guards clients against unknown asset paths). */
+    public static final java.util.Set<String> SPAWN_MODELS = java.util.Set.of(
+            "cargo_container", "habitat_dome", "solar_array", "alien_tree", "crystal_cluster", "rock_formation", "monolith_arch");
 
     @FunctionalInterface
     public interface GroundHeight {
@@ -231,7 +234,7 @@ public final class SandboxWorld {
     }
 
     public Prop spawnProp(int playerId, String model, float x, float y, float z, float yawDeg) {
-        if (props.size() >= MAX_PROPS || model == null || model.isBlank()) {
+        if (props.size() >= MAX_PROPS || model == null || !SPAWN_MODELS.contains(model)) {
             return null;
         }
         Prop p = new Prop();

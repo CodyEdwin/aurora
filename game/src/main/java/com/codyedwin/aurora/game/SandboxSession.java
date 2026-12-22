@@ -67,6 +67,7 @@ public final class SandboxSession {
     private NetClient client;
     private volatile boolean disconnected;
     private float hostStateTimer;
+    private float hostPhysicsAccum;
     private float clientMoveTimer;
     private boolean hostDirty;
     // LAN browser results (filled on background thread).
@@ -387,19 +388,22 @@ public final class SandboxSession {
         if (world == null || !connected && !isHost) {
             return;
         }
-        SandboxWorld.GroundHeight ground = surface != null ? surface.terrain::height : null;
+        // Headless/tests without a SurfaceScene use a flat y=0 ground plane.
+        SandboxWorld.GroundHeight ground = surface != null ? surface.terrain::height : (x, z) -> 0f;
         if (isHost) {
             hostStateTimer += dt;
             if (localSim != null && world.players().containsKey(localPlayerId)) {
                 world.movePlayer(localPlayerId, localSim.player.position.x, localSim.player.position.y,
                         localSim.player.position.z, localSim.player.yawDeg, localSim.player.pitchDeg);
             }
+            // Fixed-step physics at real-time rate (independent of the 10 Hz replication interval).
+            hostPhysicsAccum = Math.min(0.25f, hostPhysicsAccum + dt);
+            while (hostPhysicsAccum >= 0.05f) {
+                world.step(0.05f, ground);
+                hostPhysicsAccum -= 0.05f;
+            }
             if (hostStateTimer >= HOST_BROADCAST_INTERVAL) {
-                float stepDt = Math.min(hostStateTimer, 0.05f);
                 hostStateTimer = 0f;
-                if (ground != null) {
-                    world.step(stepDt, ground);
-                }
                 if (hostDirty) {
                     if (host != null) {
                         host.broadcastState(world.save().getBytes(StandardCharsets.UTF_8));

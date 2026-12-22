@@ -291,8 +291,9 @@ public final class OrbitSimulation {
             }
         }
         if (best != null) {
-            // Additional cannons are folded into stats.damage by ShipBlueprint; apply per-shot damage.
-            best.hp -= shotDamage * (1f + Math.max(0, cannons - 1) * 0.25f) / Math.max(1, cannons);
+            // ShipBlueprint.Stats already folds the multi-cannon bonus into shotDamage/dps; split it
+            // across the cannon bank for each volley (a full volley at weaponRate delivers stats.dps).
+            best.hp -= shotDamage / Math.max(1, cannons);
             OrbitEvent hit = OrbitEvent.at(OrbitEvent.Type.HIT_RAIDER, best.position.x, best.position.y, best.position.z);
             hit.a = best.id;
             emit(hit);

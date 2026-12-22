@@ -6,7 +6,7 @@ relay join without port forwarding, LAN discovery, direct connect), host-authori
 (players, props, ships, commands, chat), `engine:sandbox` ship blueprint/shipyard from mined resources, blueprint-driven
 `OrbitSimulation` flight/combat, `OrbitScene`/`OrbitSession`/`OrbitHud` rendering Vesper Orbit with planet Vesper and
 9 new module GLBs, `SandboxScreens` (menu/host/join/direct), `ShipyardScreen`, `SandboxHud`, toolgun with prop physics
-and chat. 93 tests including real-socket loopback host/client and end-to-end relay `SandboxSession` tests.
+and chat. 94 tests including real-socket loopback host/client and end-to-end relay `SandboxSession` tests.
 
 ## What v0.2.2 is
 Real-device tuning on a rooted moto g play 2026 (MediaTek MT6835, Mali-G57 MC2, Android 16, 1604×720) on top of

@@ -239,6 +239,22 @@ class OrbitSimulationTest {
         OrbitSimulation twoGuns = new OrbitSimulation(31, twin);
         assertEquals(2, twoGuns.cannons);
         assertTrue(twoGuns.shotDamage > starter.shotDamage, "two cannons fold damage into stats");
+        // One volley splits folded damage across both cannons so effective DPS equals Stats.dps.
+        OrbitSimulation.Raider dummy = twoGuns.raiders.get(0);
+        dummy.position.set(twoGuns.position.x, twoGuns.position.y, twoGuns.position.z - 100f);
+        dummy.state = 2;
+        dummy.respawnTimer = 99f;
+        dummy.hp = 100f;
+        dummy.state = 0;
+        for (int i = 1; i < twoGuns.raiders.size(); i++) {
+            twoGuns.raiders.get(i).position.set(900f, 300f, 900f);
+        }
+        InputState volley = new InputState();
+        volley.press(GameAction.FIRE);
+        volley.hold(GameAction.FIRE);
+        twoGuns.update(1f / 60f, volley);
+        assertEquals(100f - twoGuns.shotDamage / 2f, dummy.hp, 1e-3f);
+        assertEquals(twoGuns.shotDamage * 7f, twoGuns.blueprint.stats().dps, 0.5f);
         // Shield regenerates after 4 s without taking damage.
         OrbitSimulation regen = new OrbitSimulation(31);
         for (OrbitSimulation.Raider rd : regen.raiders) {

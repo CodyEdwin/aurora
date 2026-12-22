@@ -99,7 +99,7 @@ background and lists `host  port  world  players/capacity  code`.
 - `engine:net/NetSessionTest` (5 tests, real TCP loopback): lobby code format/normalization; direct host + 2 clients
   with roster/snapshot/state/chat/commands; wrong-code and full-lobby rejection; relay host + 2 clients through
   `RelayServer`; LAN beacon round-trip.
-- `game/SandboxSessionTest` (2 tests): parses addresses; starts a real `RelayServer`, hosts with `SandboxSession`,
+- `game/SandboxSessionTest` (3 tests): parses addresses; verifies host prop physics runs at real time via fixed 0.05 s substeps; starts a real `RelayServer`, hosts with `SandboxSession`,
   joins with a second `SandboxSession`, verifies roster/snapshot convergence, guest spawn + build commands applied on
   the host and replicated back, host commands, chat both ways, movement replication and wrong-code rejection without
   disturbing the lobby.

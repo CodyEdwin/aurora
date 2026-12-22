@@ -39,8 +39,8 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
   shipyard|orbit|orbit_combat --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 93 (core 17, assets 5, render 16, physics 5, world 6, gameplay 25 incl. 9 orbit, ui 4, audio 2,
-  sandbox 7, net 5, game 2). Run `./gradlew test` (includes real TCP loopback Netty tests in engine:net + game).
+- Unit tests: 94 (core 17, assets 5, render 16, physics 5, world 6, gameplay 25 incl. 9 orbit, ui 4, audio 2,
+  sandbox 7, net 5, game 3). Run `./gradlew test` (includes real TCP loopback Netty tests in engine:net + game).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the

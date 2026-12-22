@@ -150,8 +150,13 @@ class SandboxTest {
         assertEquals(1, w.props().size());
         assertFalse(w.applyCommand(1, "remove:999"), "removing a missing prop is rejected");
         for (int i = 0; i < SandboxWorld.MAX_PROPS + 20; i++) {
-            w.spawnProp(1, "crate", i, 5, 0, 0);
+            w.spawnProp(1, "alien_tree", i, 5, 0, 0);
         }
+        assertEquals(SandboxWorld.MAX_PROPS, w.props().size());
+        // Unknown or path-like model names are rejected (clients cannot make peers load arbitrary assets).
+        assertFalse(w.applyCommand(1, "spawn:../../evil,0,5,0,0"));
+        assertFalse(w.applyCommand(1, "spawn:not_a_model,0,5,0,0"));
+        assertNull(w.spawnProp(1, "../../etc/passwd", 0, 5, 0, 0));
         assertEquals(SandboxWorld.MAX_PROPS, w.props().size());
     }
 

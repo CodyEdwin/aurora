@@ -82,7 +82,7 @@ Android touch: the on-screen stick/buttons auto-appear for fingers on foot; hard
 | **UI (`engine:ui`)** | `SandboxScreens` (main menu, host/join/direct lobbies), `ShipyardScreen`, `SandboxHud` (roster, code, chat, wallet, toolgun, remote tags), `OrbitHud`, plus v0.2 HUD/screens (title, pause, inventory, death, victory) and touch overlay |
 | **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, touch overlay; APK `versionName 0.3.0` `versionCode 4` |
 | **Assets** | 100% procedural via `tools:assetgen`: 15 PBR material sets, 32 GLB models (22 world/ship + 9 shipyard modules + planet_vesper), grass card, font atlases |
-| **Verification** | 93 JUnit tests (core 17, assets 5, render 16, physics 5, world 6, gameplay 25 incl. 9 orbit, ui 4, audio 2, sandbox 7, net 5, game 2), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + gallery QC 24/24), MOBILE smoke QC, APK verify, real-device ADB/AuroraPerf verification |
+| **Verification** | 94 JUnit tests (core 17, assets 5, render 16, physics 5, world 6, gameplay 25 incl. 9 orbit, ui 4, audio 2, sandbox 7, net 5, game 3), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + gallery QC 24/24), MOBILE smoke QC, APK verify, real-device ADB/AuroraPerf verification |
 
 ## Honest scope
 

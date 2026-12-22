@@ -39,6 +39,26 @@ class SandboxSessionTest {
     }
 
     @Test
+    void hostStepsPropPhysicsAtRealTimeRate() {
+        SandboxSession host = new SandboxSession(null);
+        try {
+            host.startLocal("Host", true);
+            host.connectAsHost();
+            assertTrue(host.submitCommand("spawn:cargo_container,3,8.0,5,0"));
+            com.codyedwin.aurora.sandbox.SandboxWorld.Prop p = host.world.props().get(1);
+            assertNotNull(p);
+            for (int i = 0; i < 10; i++) {
+                host.tick(0.05f, null, null); // 0.5 s total
+            }
+            // Free fall for 0.5 s at g=18 drops ~2.25 m; a half-rate 10 Hz step would only drop ~0.56 m.
+            assertTrue(p.y < 6.2f, "prop y after 0.5 s = " + p.y);
+            assertTrue(p.y > 5.0f, "prop y = " + p.y);
+        } finally {
+            host.close();
+        }
+    }
+
+    @Test
     void hostAndClientJoinViaRelaySyncSpawnBuildAndChat() throws Exception {
         try (RelayServer relay = new RelayServer().start(0)) {
             String addr = "127.0.0.1:" + relay.port();
