@@ -1,5 +1,36 @@
-// GLES 3.0 shader compile/link validator (C, EGL surfaceless). Implemented in task t4.
-tasks.register('placeholder') {
+// GLES 3.0 shader compile/link validator (C, EGL surfaceless).
+// Compiles glslcheck.c with gcc and runs it against every *.vert/*.frag pair in the shader directory.
+
+def shadersDir = rootProject.file('engine/render/src/main/resources/shaders')
+def nativeDir = layout.buildDirectory.dir('native')
+def binary = nativeDir.map { it.file('glslcheck-bin') }
+
+tasks.register('compileTool', Exec) {
     group = 'aurora'
-    doLast { println 'glslcheck placeholder' }
+    description = 'Compiles glslcheck.c into build/native/glslcheck-bin'
+    inputs.file('glslcheck.c')
+    outputs.file(binary)
+    doFirst { nativeDir.get().asFile.mkdirs() }
+    commandLine 'gcc', '-O2', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-format-truncation',
+            file('glslcheck.c').absolutePath, '-o', binary.get().asFile.absolutePath, '-lEGL', '-lGLESv2'
+}
+
+tasks.register('run', Exec) {
+    group = 'aurora'
+    description = 'Compiles and links all engine shaders under a real GLES 3.0 context (EGL surfaceless)'
+    dependsOn 'compileTool'
+    inputs.dir(shadersDir)
+    outputs.upToDateWhen { false }
+    environment 'EGL_PLATFORM', 'surfaceless'
+    commandLine binary.get().asFile.absolutePath, shadersDir.absolutePath, '--verbose'
+}
+
+// Convenience: run the validator against an arbitrary directory:
+//   ./gradlew :tools:glslcheck:run --args="/path/to/shaders"   (handled via -PshaderDir)
+tasks.named('run') {
+    doFirst {
+        if (project.hasProperty('shaderDir')) {
+            commandLine binary.get().asFile.absolutePath, project.property('shaderDir').toString(), '--verbose'
+        }
+    }
 }

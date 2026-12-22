@@ -2,4 +2,5 @@ plugins { id 'java-library' }
 dependencies {
     api project(':engine:core')
     api "com.badlogicgames.gdx:gdx:${gdxVersion}"
+    testImplementation "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-desktop"
 }
