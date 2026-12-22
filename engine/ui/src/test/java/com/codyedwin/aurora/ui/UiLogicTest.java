@@ -51,6 +51,39 @@ class UiLogicTest {
     }
 
     @Test
+    void sandboxMainMenuAndShipyardGridGeometryAreConsistent() {
+        float w = 1280f, h = 720f, s = 1f;
+        // Main menu items hit-test through the shared overlay geometry helper.
+        for (int i = 0; i < SandboxScreens.MAIN_ITEMS.length; i++) {
+            float cx = Screens.menuItemX(w, s) + 60f;
+            float cy = SandboxScreens.menuItemY(i, SandboxScreens.MAIN_ITEMS.length, h, s, SandboxScreens.MAIN_MENU_CENTER_Y) + 20f * s;
+            assertEquals(i, SandboxScreens.mainItemAt(cx, cy, w, h, s));
+        }
+        assertEquals(-1, SandboxScreens.mainItemAt(5f, 5f, w, h, s));
+        // Shipyard grid: every cell centre maps back to its blueprint coordinates and outside is null.
+        float cell = ShipyardScreen.cellPx(s);
+        float gx = ShipyardScreen.gridX(w, s), gy = ShipyardScreen.gridY(h, s);
+        for (int r = 0; r < ShipyardScreen.ROWS; r++) {
+            for (int c = 0; c < ShipyardScreen.COLS; c++) {
+                int[] hit = ShipyardScreen.cellAt(gx + (c + 0.5f) * cell, gy + (r + 0.5f) * cell, w, h, s);
+                assertTrue(hit != null);
+                assertEquals(c + ShipyardScreen.GRID_X0, hit[0]);
+                assertEquals(r + ShipyardScreen.GRID_Z0, hit[1]);
+            }
+        }
+        assertEquals(null, ShipyardScreen.cellAt(gx - 10f, gy + 10f, w, h, s));
+        assertEquals(null, ShipyardScreen.cellAt(gx + ShipyardScreen.COLS * cell + 10f, gy, w, h, s));
+        // Every module has a distinct palette colour.
+        java.util.Set<Integer> colors = new java.util.HashSet<>();
+        for (com.codyedwin.aurora.sandbox.ShipModule m : com.codyedwin.aurora.sandbox.ShipModule.values()) {
+            float[] col = ShipyardScreen.moduleColor(m);
+            colors.add(java.util.Arrays.hashCode(col));
+            assertTrue(col.length == 3);
+        }
+        assertEquals(com.codyedwin.aurora.sandbox.ShipModule.values().length, colors.size());
+    }
+
+    @Test
     void pauseGraphicsItemShowsLivePresetAndKeepsStableIndices() {
         assertEquals("RESUME", Screens.pauseItemLabel(Screens.PAUSE_RESUME, "MOBILE"));
         assertEquals("GRAPHICS: MOBILE", Screens.pauseItemLabel(Screens.PAUSE_GRAPHICS, "MOBILE"));

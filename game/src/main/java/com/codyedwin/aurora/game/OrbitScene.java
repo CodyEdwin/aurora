@@ -1,0 +1,112 @@
+package com.codyedwin.aurora.game;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.codyedwin.aurora.gameplay.orbit.OrbitSimulation;
+import com.codyedwin.aurora.render.Environment;
+import com.codyedwin.aurora.render.GpuModel;
+import com.codyedwin.aurora.render.RenderScene;
+import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipModule;
+import java.util.Map;
+
+/**
+ * Builds the render scene for Vesper Orbit from an {@link OrbitSimulation}: deep-space sky, planet
+ * Vesper below, the rotating relay station, asteroid field, raider fighters and the player's ship
+ * assembled from its {@link ShipBlueprint} module grid (each module is a 2.35 m shipyard part GLB).
+ */
+public final class OrbitScene {
+    public static final float MODULE_SPACING = 2.35f;
+
+    private final GpuModel planetModel;
+    private final GpuModel stationModel;
+    private final GpuModel asteroidModel;
+    private final GpuModel raiderModel;
+    private final GpuModel[] moduleModels = new GpuModel[ShipModule.values().length];
+    private final Matrix4 shipMat = new Matrix4();
+    private final Matrix4 tmpMat = new Matrix4();
+    private final Vector3 tmpVec = new Vector3();
+
+    public OrbitScene(Content content) {
+        planetModel = content.model("planet_vesper");
+        stationModel = content.model("relay_station");
+        asteroidModel = content.model("asteroid");
+        raiderModel = content.model("raider_fighter");
+        for (ShipModule m : ShipModule.values()) {
+            moduleModels[m.ordinal()] = content.model("ship_" + m.name().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+
+    /** Deep-space palette: black starfield, hard white sun, minimal fog and bright stars. */
+    public static void configureEnvironment(Environment env) {
+        env.space = true;
+        env.skyBodies = false;
+        env.clouds = false;
+        // Fixed exposure: auto-exposure would treat the dark starfield as "underexposed" and blow
+        // out the planet and ship to white on a maxed-out adaptation curve.
+        env.autoExposure = false;
+        // High sun over the orbital plane: lights the top of planet Vesper, the station and the
+        // ship's upper hull while keeping the starfield dark navy (exposure ~1.7x fixed).
+        env.sunIntensity = 3.6f;
+        env.sunElevationDeg = 42f;
+        env.sunAzimuthDeg = 142f;
+        env.envIntensity = 1.0f;
+        env.exposureBiasEV = 0.85f;
+        env.fogDensity = 0.000012f;
+        env.fogMaxOpacity = 0.12f;
+        env.fogHeightFalloff = 0.0001f;
+        env.fogBaseHeight = 0f;
+    }
+
+    /** World transform of the player's ship including yaw/pitch/roll (forward is -Z at yaw 0). */
+    public static void shipTransform(OrbitSimulation sim, Matrix4 out) {
+        out.idt().translate(sim.position)
+                .rotate(Vector3.Y, -sim.yawDeg)
+                .rotate(Vector3.X, sim.pitchDeg)
+                .rotate(Vector3.Z, sim.rollDeg);
+    }
+
+    /** Fills the scene with the orbit environment, planet, station, asteroids, ship and raiders. */
+    public void populate(OrbitSimulation sim, RenderScene scene) {
+        configureEnvironment(scene.environment);
+        // Planet Vesper: unit sphere GLB scaled to the simulation's planet radius.
+        tmpMat.idt().translate(OrbitSimulation.PLANET_CENTER)
+                .rotate(Vector3.Y, 18f + sim.time * 0.4f)
+                .scl(OrbitSimulation.PLANET_RADIUS);
+        scene.draw(planetModel, tmpMat);
+        // Relay station slowly rotating with beacon lights.
+        tmpMat.idt().translate(OrbitSimulation.STATION_POS)
+                .rotate(Vector3.Y, 25f + sim.time * 6f)
+                .scl(3.4f);
+        scene.draw(stationModel, tmpMat);
+        // Asteroid field (distance-culled at 1200 m).
+        float camX = scene.camera.position.x, camY = scene.camera.position.y, camZ = scene.camera.position.z;
+        for (OrbitSimulation.Asteroid a : sim.asteroids) {
+            float dx = a.position.x - camX, dy = a.position.y - camY, dz = a.position.z - camZ;
+            if (dx * dx + dy * dy + dz * dz > 1200f * 1200f) {
+                continue;
+            }
+            tmpMat.idt().translate(a.position)
+                    .rotate(Vector3.Y, a.yawDeg + sim.time * 2.5f)
+                    .scl(a.scale * 1.05f);
+            scene.draw(asteroidModel, tmpMat);
+        }
+        // Player ship assembled from the blueprint grid.
+        shipTransform(sim, shipMat);
+        ShipBlueprint bp = sim.blueprint;
+        for (Map.Entry<String, ShipModule> en : bp.cells().entrySet()) {
+            String[] xyz = en.getKey().split(",");
+            int gx = Integer.parseInt(xyz[0]), gy = Integer.parseInt(xyz[1]), gz = Integer.parseInt(xyz[2]);
+            tmpMat.set(shipMat).translate(gx * MODULE_SPACING, gy * MODULE_SPACING, gz * MODULE_SPACING);
+            scene.draw(moduleModels[en.getValue().ordinal()], tmpMat);
+        }
+        // Raider fighters.
+        for (OrbitSimulation.Raider rd : sim.raiders) {
+            if (rd.state == 2) {
+                continue;
+            }
+            tmpMat.idt().translate(rd.position).rotate(Vector3.Y, -rd.yawDeg).rotate(Vector3.Z, 180f).scl(0.9f);
+            scene.draw(raiderModel, tmpMat);
+        }
+    }
+}

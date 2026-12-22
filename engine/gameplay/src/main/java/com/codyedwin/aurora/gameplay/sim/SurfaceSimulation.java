@@ -86,6 +86,8 @@ public final class SurfaceSimulation {
     public boolean scannerActive;
     public float scannerBlend;
     public boolean mining;
+    /** Set for one update when the player interacts with the Aurora-7 to launch into orbit. */
+    public boolean launchRequested;
     public String miningTargetId = "";
     public float miningBeamTimer;
     /** HUD prompt state copied from the interaction query. */
@@ -180,6 +182,7 @@ public final class SurfaceSimulation {
         dt = Math.min(Math.max(dt, 0f), 0.05f);
         events.clear();
         spottedThisFrame.clear();
+        launchRequested = false;
         time += dt;
         lastHitMarkerAge += dt;
         damageFlash = Math.max(0f, damageFlash - dt * 1.9f);
@@ -373,7 +376,10 @@ public final class SurfaceSimulation {
                 grantXp((int) XP_SHRINE);
                 notifyQuest("shrine", 1);
             }
-            case "ship" -> emit(SimEvent.text(SimEvent.Type.INTERACT, "Aurora-7 preflight checks pass - orbit flight arrives in v0.3"));
+            case "ship" -> {
+                launchRequested = true;
+                emit(SimEvent.text(SimEvent.Type.INTERACT, "Aurora-7 preflight checks pass - launching to orbit"));
+            }
             default -> {
             }
         }

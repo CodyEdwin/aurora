@@ -117,9 +117,10 @@ public final class Environment {
 
     private void updateSpace() {
         // Deep-space palette: near-black zenith, faint nebula haze, bright star field.
-        zenithColor.set(0.004f, 0.006f, 0.014f);
-        horizonColor.set(0.012f, 0.018f, 0.035f);
-        groundColor.set(0.002f, 0.003f, 0.006f);
+        zenithColor.set(0.005f, 0.008f, 0.018f);
+        horizonColor.set(0.016f, 0.024f, 0.046f);
+        // Faint galactic glow below the horizon so the lower sky is deep navy rather than pure black.
+        groundColor.set(0.005f, 0.008f, 0.016f);
         sunsetColor.set(0f, 0f, 0f);
         cloudLitColor.set(0f, 0f, 0f);
         cloudShadowColor.set(0f, 0f, 0f);

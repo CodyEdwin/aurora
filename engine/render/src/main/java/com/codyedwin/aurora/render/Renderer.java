@@ -1310,7 +1310,9 @@ public final class Renderer implements Disposable {
         }
 
         // ---- Luminance + exposure ----
-        boolean autoExposure = quality.autoExposure;
+        // Environment can opt out (space scenes: a black starfield would push auto-exposure to its
+        // maximum and lift the sky to grey-blue while blowing out ships/planets).
+        boolean autoExposure = quality.autoExposure && env.autoExposure;
         if (autoExposure) {
             ShaderProgram lum = shaders.program("fullscreen.vert", "luminance.frag");
             lumFbo.bind();

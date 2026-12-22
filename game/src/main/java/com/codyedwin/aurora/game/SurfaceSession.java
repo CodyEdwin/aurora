@@ -20,6 +20,7 @@ import com.codyedwin.aurora.render.GpuModel;
 import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
+import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.Hud;
 import com.codyedwin.aurora.ui.UiBatch;
@@ -564,6 +565,28 @@ public final class SurfaceSession implements Disposable {
         addEnemies(scene);
         addFxParticles(scene);
         addViewmodel(scene);
+    }
+
+    /**
+     * Adds shared sandbox content to the frame after the local world: remote player avatars
+     * (Pathfinder model, feet origin, facing -Z at yaw 0) and host-replicated physics props.
+     */
+    public void populateSandbox(RenderScene scene, SandboxWorld world, int localPlayerId) {
+        if (world == null) {
+            return;
+        }
+        GpuModel avatar = content.model("pathfinder");
+        for (SandboxWorld.Player p : world.players().values()) {
+            if (p.id == localPlayerId) {
+                continue;
+            }
+            tmpM.idt().translate(p.x, p.y, p.z).rotate(Vector3.Y, -p.yawDeg).scl(1f);
+            scene.draw(avatar, tmpM);
+        }
+        for (SandboxWorld.Prop prop : world.props().values()) {
+            tmpM.idt().translate(prop.x, prop.y, prop.z).rotate(Vector3.Y, prop.yawDeg).scl(prop.scale);
+            scene.draw(content.model(prop.model), tmpM);
+        }
     }
 
     private void updateCamera(RenderScene scene) {

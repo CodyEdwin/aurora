@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v0.2.2)
+# Starfall: Helios Reach — Gameplay (v0.3.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -57,6 +57,15 @@ font atlases; `engine:audio` synthesizes all SFX at runtime.
 - `LOW`/`MEDIUM`/`HIGH`/`ULTRA` scale those levers up; `HIGH` remains the desktop default and the reference for the
   docs gallery. Settings apply instantly from the pause menu; the governor resets to the new preset's base scale.
 - See [docs/RENDERING.md](RENDERING.md) for the full preset comparison table and governor policy.
+
+## v0.3.0 sandbox pivot — see docs/SANDBOX.md and docs/MULTIPLAYER.md
+The main menu now offers Single-Player Sandbox, Host Game (Multiplayer), Join Lobby (LAN + code) and Direct Connect.
+In a sandbox: `B` opens the shipyard grid builder (`LMB` place, `RMB` remove/refund, `1-9`/wheel select, `Q/E` layer),
+`G` cycles the toolgun (OFF/SPAWN/REMOVE/EXPLODE), `R` cycles the spawn prop, `LMB` applies it, `Enter` opens chat,
+`E` at the Aurora-7 pad launches into Vesper Orbit with your built ship, and `E` at the dock beacon / `Esc` lands.
+Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` pulse cannons, HUD with hull/shield/boost/speed,
+raider brackets + LOCK, dock marker. The legacy on-foot quest loop remains available through the scripted harness
+(`--script hud|combat|scanner|inventory|pause|victory|death`) and its simulation code is unchanged.
 
 ## On-device telemetry & dev hooks (v0.2.2)
 - **`AuroraPerf` logcat tag:** in interactive play a line is emitted every 2 s with `fps`, `avgMs`, `p95Ms`,

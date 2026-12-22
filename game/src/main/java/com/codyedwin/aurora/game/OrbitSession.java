@@ -1,0 +1,307 @@
+package com.codyedwin.aurora.game;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Disposable;
+import com.codyedwin.aurora.audio.AudioSystem;
+import com.codyedwin.aurora.audio.SoundId;
+import com.codyedwin.aurora.core.math.Easing;
+import com.codyedwin.aurora.gameplay.input.InputState;
+import com.codyedwin.aurora.gameplay.orbit.OrbitEvent;
+import com.codyedwin.aurora.gameplay.orbit.OrbitSimulation;
+import com.codyedwin.aurora.render.Camera;
+import com.codyedwin.aurora.render.RenderScene;
+import com.codyedwin.aurora.render.Renderer;
+import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.ui.FontAtlas;
+import com.codyedwin.aurora.ui.OrbitHud;
+import com.codyedwin.aurora.ui.UiBatch;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Presentation + controller for Vesper Orbit: owns an {@link OrbitSimulation} flown with the player's
+ * built ship, a smoothed third-person chase camera, FX (pulse bolts, impact sparks, explosions,
+ * engine trail), event-to-audio routing and the {@link OrbitHud}. Rendering of space itself is
+ * delegated to {@link OrbitScene}.
+ */
+public final class OrbitSession implements Disposable {
+    private static final int MAX_FX = 420;
+
+    private static final class Fx {
+        float x, y, z, vx, vy, vz, life, maxLife, size, r, g, b, a;
+        boolean additive = true;
+    }
+
+    public final OrbitSimulation sim;
+    private final OrbitScene sceneBuilder;
+    private final Renderer renderer;
+    private final AudioSystem audio;
+    private final OrbitHud hud = new OrbitHud();
+    private final UiBatch ui;
+    private final FontAtlas font;
+    private final FontAtlas boldFont;
+    private final String lobbyCode;
+    private final List<Fx> fx = new ArrayList<>();
+    private final Random fxRnd = new Random(0xB0A7L);
+    // Smoothed chase-camera state.
+    private float camYaw, camPitch, camRoll, camFov = 68f;
+    private final Matrix4 camRot = new Matrix4();
+    private final Quaternion camQuat = new Quaternion();
+    private final Vector3 fwd = new Vector3();
+    private final Vector3 up = new Vector3();
+    private final Vector3 tmp = new Vector3();
+    private final float[] proj = new float[2];
+
+    public OrbitSession(Renderer renderer, Content content, AudioSystem audio, ShipBlueprint blueprint, String lobbyCode) {
+        this.renderer = renderer;
+        this.audio = audio;
+        this.lobbyCode = lobbyCode == null ? "" : lobbyCode;
+        this.sim = new OrbitSimulation(20261L, blueprint);
+        this.sceneBuilder = new OrbitScene(content);
+        this.ui = new UiBatch(renderer.shaders());
+        this.font = FontAtlas.load("ui_font");
+        this.boldFont = FontAtlas.load("ui_font_bold");
+        camYaw = sim.yawDeg;
+        camPitch = sim.pitchDeg;
+        camRoll = sim.rollDeg;
+    }
+
+    /** Advances flight/combat, FX, audio and the chase camera. */
+    public void update(float dt, InputState in) {
+        sim.update(dt, in);
+        processEvents();
+        updateFx(dt);
+        updateCamera(dt);
+    }
+
+    private void processEvents() {
+        for (OrbitEvent e : sim.events()) {
+            switch (e.type) {
+                case SHOT -> {
+                    audio.play(SoundId.RIFLE_SHOT, 0.5f, 0.82f + fxRnd.nextFloat() * 0.12f);
+                    spawnBolt(e.x, e.y, e.z, e.nx, e.ny, e.nz, 0.55f, 0.9f, 1.0f, 420f, 0.42f, 0.55f);
+                }
+                case HIT_RAIDER -> {
+                    audio.play(SoundId.HIT_ENEMY, 0.55f, 0.9f + fxRnd.nextFloat() * 0.15f);
+                    spawnSparks(e.x, e.y, e.z, 1.0f, 0.72f, 0.35f, 14, 6f, 0.45f);
+                    fxBurst(e.x, e.y, e.z, 0.9f, 0.8f, 0.6f, 1.6f, 0.16f);
+                }
+                case KILL -> {
+                    audio.play(SoundId.ENEMY_DIED, 0.8f, 0.95f);
+                    spawnSparks(e.x, e.y, e.z, 1.0f, 0.55f, 0.25f, 34, 10f, 0.85f);
+                    fxBurst(e.x, e.y, e.z, 1.0f, 0.62f, 0.3f, 4.2f, 0.36f);
+                }
+                case ENEMY_SHOT -> {
+                    audio.play(SoundId.ENEMY_ATTACK, 0.35f, 1.05f);
+                    float len = (float) Math.sqrt(e.nx * e.nx + e.ny * e.ny + e.nz * e.nz);
+                    if (len > 1e-3f) {
+                        spawnBolt(e.x, e.y, e.z, -e.nx / len, -e.ny / len, -e.nz / len, 1.0f, 0.32f, 0.16f, 300f, 0.55f, 0.5f);
+                    }
+                }
+                case PLAYER_HIT -> audio.play(SoundId.PLAYER_HIT, 0.7f, 1f);
+                case HIT_ASTEROID -> {
+                    audio.play(SoundId.HIT_WORLD, 0.4f, 1.1f);
+                    spawnSparks(e.x, e.y, e.z, 0.75f, 0.68f, 0.58f, 9, 4f, 0.4f);
+                }
+                case DOCK -> audio.play(SoundId.INTERACT, 0.8f, 1f);
+                case PLAYER_DIED -> audio.play(SoundId.PLAYER_DIED, 0.9f, 0.85f);
+            }
+        }
+    }
+
+    private void spawnBolt(float x, float y, float z, float dx, float dy, float dz, float r, float g, float b,
+                           float speed, float life, float size) {
+        Fx p = newFx();
+        p.x = x;
+        p.y = y;
+        p.z = z;
+        p.vx = dx * speed;
+        p.vy = dy * speed;
+        p.vz = dz * speed;
+        p.life = p.maxLife = life;
+        p.size = size;
+        p.r = r;
+        p.g = g;
+        p.b = b;
+        p.a = 1f;
+    }
+
+    private void fxBurst(float x, float y, float z, float r, float g, float b, float size, float life) {
+        Fx p = newFx();
+        p.x = x;
+        p.y = y;
+        p.z = z;
+        p.life = p.maxLife = life;
+        p.size = size;
+        p.r = r;
+        p.g = g;
+        p.b = b;
+        p.a = 0.85f;
+    }
+
+    private void spawnSparks(float x, float y, float z, float r, float g, float b, int count, float speed, float life) {
+        for (int i = 0; i < count; i++) {
+            Fx p = newFx();
+            float sx = fxRnd.nextFloat() * 2f - 1f, sy = fxRnd.nextFloat() * 2f - 1f, sz = fxRnd.nextFloat() * 2f - 1f;
+            float sp = speed * (0.35f + fxRnd.nextFloat() * 0.8f);
+            p.x = x;
+            p.y = y;
+            p.z = z;
+            p.vx = sx * sp;
+            p.vy = sy * sp;
+            p.vz = sz * sp;
+            p.life = p.maxLife = life * (0.55f + fxRnd.nextFloat() * 0.7f);
+            p.size = 0.28f + fxRnd.nextFloat() * 0.35f;
+            p.r = r;
+            p.g = g;
+            p.b = b;
+            p.a = 0.95f;
+        }
+    }
+
+    private Fx newFx() {
+        if (fx.size() >= MAX_FX) {
+            fx.remove(0);
+        }
+        Fx p = new Fx();
+        fx.add(p);
+        return p;
+    }
+
+    private void updateFx(float dt) {
+        for (int i = fx.size() - 1; i >= 0; i--) {
+            Fx p = fx.get(i);
+            p.life -= dt;
+            if (p.life <= 0f) {
+                fx.remove(i);
+                continue;
+            }
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.z += p.vz * dt;
+        }
+        // Engine trail: steady additive cyan/orange glow streaming behind the ship.
+        if (sim.alive) {
+            Matrix4 m = new Matrix4();
+            OrbitScene.shipTransform(sim, m);
+            Vector3 behind = new Vector3(0f, 0f, 3.4f).mul(m);
+            int trail = sim.boosting ? 5 : 2;
+            for (int i = 0; i < trail; i++) {
+                Fx p = newFx();
+                p.x = behind.x + (fxRnd.nextFloat() - 0.5f) * 1.1f;
+                p.y = behind.y + (fxRnd.nextFloat() - 0.5f) * 0.8f;
+                p.z = behind.z + (fxRnd.nextFloat() - 0.5f) * 1.1f;
+                p.vx = -sim.velocity.x * 0.12f + (fxRnd.nextFloat() - 0.5f) * 2f;
+                p.vy = -sim.velocity.y * 0.12f + (fxRnd.nextFloat() - 0.5f) * 2f;
+                p.vz = -sim.velocity.z * 0.12f + (fxRnd.nextFloat() - 0.5f) * 2f;
+                p.life = p.maxLife = 0.45f + fxRnd.nextFloat() * 0.25f;
+                p.size = (sim.boosting ? 0.9f : 0.55f) + fxRnd.nextFloat() * 0.3f;
+                p.r = sim.boosting ? 1.0f : 0.45f;
+                p.g = sim.boosting ? 0.62f : 0.85f;
+                p.b = sim.boosting ? 0.25f : 1.0f;
+                p.a = 0.7f;
+            }
+        }
+    }
+
+    /** Fills the render scene with space, planet, station, asteroids, ship, raiders and FX. */
+    public void populateScene(RenderScene scene, float dt) {
+        sceneBuilder.populate(sim, scene);
+        for (Fx p : fx) {
+            float f = Math.max(0f, p.life / p.maxLife);
+            RenderScene.ParticleBatch batch = scene.particles(p.additive);
+            batch.add(p.x, p.y, p.z, p.size, p.r, p.g, p.b, p.a * f, 1f, 0f, 0f, 0f);
+        }
+    }
+
+    private void updateCamera(float dt) {
+        camYaw = Easing.damp(camYaw, sim.yawDeg, 6f, dt);
+        camPitch = Easing.damp(camPitch, sim.pitchDeg, 6f, dt);
+        camRoll = Easing.damp(camRoll, sim.rollDeg, 5f, dt);
+        float targetFov = 66f + sim.throttle * 8f + (sim.boosting ? 9f : 0f);
+        camFov = Easing.damp(camFov, targetFov, 4f, dt);
+        camRot.idt().rotate(Vector3.Y, -camYaw).rotate(Vector3.X, camPitch).rotate(Vector3.Z, camRoll);
+        camRot.getRotation(camQuat, true);
+        Camera cam = lastCamera;
+        if (cam == null) {
+            return;
+        }
+        cam.rotation.set(camQuat);
+        cam.forward(fwd);
+        cam.up(up);
+        float back = 25f + sim.throttle * 3f + (sim.boosting ? 4f : 0f);
+        cam.position.set(sim.position).mulAdd(fwd, -back).mulAdd(up, 7.5f);
+        cam.fovDeg = camFov;
+        cam.near = 0.35f;
+        cam.far = 14000f;
+    }
+
+    private Camera lastCamera;
+
+    /** Refreshes the smoothed camera against the frame's camera object (call once per frame). */
+    public void bindCamera(Camera cam) {
+        lastCamera = cam;
+        updateCamera(0f);
+        cam.near = 0.35f;
+        cam.far = 14000f;
+    }
+
+    /** Draws the orbit HUD into the shared screen; caller handles begin/end via this session. */
+    public void beginUi(int w, int h) {
+        ui.begin(w, h);
+    }
+
+    public void drawHud(int w, int h, float time) {
+        float s = h / 720f;
+        float[] m = lastCamera != null ? lastCamera.viewProj.val : null;
+        OrbitHud.Projector projector = (x, y, z, out) -> {
+            if (m == null) {
+                return false;
+            }
+            float cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+            float cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+            float cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+            if (cw <= 0.001f) {
+                return false;
+            }
+            float nx = cx / cw, ny = cy / cw;
+            if (nx < -1.15f || nx > 1.15f || ny < -1.15f || ny > 1.15f) {
+                return false;
+            }
+            out[0] = (nx * 0.5f + 0.5f) * w;
+            out[1] = (1f - (ny * 0.5f + 0.5f)) * h;
+            return true;
+        };
+        String dockHint = "";
+        float dockDist = sim.position.dst(OrbitSimulation.DOCK_POS);
+        if (dockDist <= OrbitSimulation.DOCK_RADIUS) {
+            dockHint = "E - DOCK AT HELIOS OUTPOST";
+        } else if (dockDist <= OrbitSimulation.DOCK_RADIUS * 3f) {
+            dockHint = "APPROACH DOCK BEACON - " + Math.round(dockDist) + " m";
+        }
+        hud.render(ui, font, boldFont, sim, w, h, s, time, projector, lobbyCode, dockHint);
+    }
+
+    public void endUi() {
+        ui.end();
+    }
+
+    /** Resets camera smoothing after a scripted teleport. */
+    public void snapCamera() {
+        camYaw = sim.yawDeg;
+        camPitch = sim.pitchDeg;
+        camRoll = sim.rollDeg;
+        camFov = 66f + sim.throttle * 8f;
+    }
+
+    @Override
+    public void dispose() {
+        ui.dispose();
+        font.dispose();
+        boldFont.dispose();
+    }
+}

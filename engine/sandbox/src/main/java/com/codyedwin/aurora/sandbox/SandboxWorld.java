@@ -322,7 +322,8 @@ public final class SandboxWorld {
             p.x += p.vx * dt;
             p.y += p.vy * dt;
             p.z += p.vz * dt;
-            float restY = (ground != null ? ground.height(p.x, p.z) : 0f) + 0.5f * p.scale;
+            // Prop origins sit at their base (models are authored with y=0 on the ground plane).
+            float restY = ground != null ? ground.height(p.x, p.z) : 0f;
             if (p.y <= restY) {
                 p.y = restY;
                 if (p.vy < -4f) {

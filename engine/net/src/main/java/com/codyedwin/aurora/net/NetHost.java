@@ -35,7 +35,7 @@ public final class NetHost implements AutoCloseable {
     private final String worldName;
     private final long seed;
     private final int capacity;
-    private final boolean creative;
+    private volatile boolean creative;
     private final byte[] snapshot;
     private final Listener listener;
     private final Map<Integer, Channel> peers = new ConcurrentHashMap<>();
@@ -61,6 +61,11 @@ public final class NetHost implements AutoCloseable {
 
     public String code() {
         return code;
+    }
+
+    /** Updates the advertised creative/survival mode (host lobby toggle before world start). */
+    public void setCreative(boolean creative) {
+        this.creative = creative;
     }
 
     public int playerCount() {
@@ -268,7 +273,12 @@ public final class NetHost implements AutoCloseable {
     }
 
     public void broadcastChat(String text) {
-        broadcast(new Packet(Packet.CHAT, NetUtil.join("0", text)));
+        broadcastChatFrom(0, text);
+    }
+
+    /** Broadcasts a chat line attributed to a specific player id. */
+    public void broadcastChatFrom(int playerId, String text) {
+        broadcast(new Packet(Packet.CHAT, NetUtil.join(String.valueOf(playerId), text)));
     }
 
     @Override

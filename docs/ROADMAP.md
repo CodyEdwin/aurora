@@ -1,5 +1,13 @@
 # Roadmap & Gap Analysis — Aurora Engine / Starfall: Helios Reach
 
+## What v0.3.0 is
+**Sandbox Protocol** — the multiplayer sandbox pivot: `engine:net` + `tools:relay` (passphrase lobby `SF-XXXX-XXXX`,
+relay join without port forwarding, LAN discovery, direct connect), host-authoritative `SandboxWorld` replication
+(players, props, ships, commands, chat), `engine:sandbox` ship blueprint/shipyard from mined resources, blueprint-driven
+`OrbitSimulation` flight/combat, `OrbitScene`/`OrbitSession`/`OrbitHud` rendering Vesper Orbit with planet Vesper and
+9 new module GLBs, `SandboxScreens` (menu/host/join/direct), `ShipyardScreen`, `SandboxHud`, toolgun with prop physics
+and chat. 93 tests including real-socket loopback host/client and end-to-end relay `SandboxSession` tests.
+
 ## What v0.2.2 is
 Real-device tuning on a rooted moto g play 2026 (MediaTek MT6835, Mali-G57 MC2, Android 16, 1604×720) on top of
 v0.2.1: Android pointer-capture mouse look + captured buttons (`OnCapturedPointerListener`, `MouseButtons`), Y-axis
@@ -49,11 +57,15 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - **v0.2.2 (this release) — Real-device verification, input fixes & CPU optimization**: ADB/root profiling on Mali-G57,
   pointer-capture mouse look + buttons, Y-axis and WASD-release fixes, Android 16 cutout edge-to-edge, AuroraPerf
   telemetry, enemy LOS gating, material-merged primitives, shadow/frustum culling, fast nearest-first terrain builds.
-- **v0.3.0 — Vesper Orbit**: Aurora-7 flight/combat, planet horizon, relay station, raider AI, land/launch transitions.
-- **v0.4.0 — Multiplayer**: `engine:net` (Netty), `tools:relay`, LAN discovery, passphrase lobby, host/join/direct
-  connect, co-op surface + orbit, loopback integration tests.
-- **v0.5.0 — Art & performance pass**: authored/CC0 PBR asset packs, TAA, clustered lights, volumetric fog, mobile
-  texture compression, device benchmarks.
+- **v0.3.0 (this release) — Sandbox Protocol**: multiplayer foundation (`engine:net` + `tools:relay` + `SandboxSession`),
+  shipyard from resources (`engine:sandbox`), blueprint-driven Vesper Orbit flight/combat, toolgun props/physics,
+  menus/lobby/shipyard/sandbox HUD, real-socket loopback + relay e2e tests, 23-image gallery.
+- **v0.4.0 — Shared Orbit & Shipyard Polish**: shared orbit instances (see other players' ships, co-op raiders/targets),
+  more modules/weapons, ship visual preview on the pad, blueprint sharing/duplication, orbit HUD touch controls,
+  blueprint persistence per player, world loading from saved snapshots.
+- **v0.5.0 — Sandbox Tools & Community**: toolgun constraints/weld/dup, entity picker/permissions/creative rules UI,
+  community server list through the relay, optional TLS/account-less room passwords, authored/CC0 PBR assets, TAA,
+  clustered lights, mobile texture compression, device benchmarks.
 
 ## Known limitations of v0.1.0
 - Screenshots on this machine come from Mesa **llvmpipe software rendering** (no GPU); frame time ~1.6 s at 1280×720 is

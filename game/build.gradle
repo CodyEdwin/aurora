@@ -8,7 +8,9 @@ dependencies {
     api project(':engine:world')
     api project(':engine:gameplay')
     api project(':engine:ui')
+    api project(':engine:net')
     api "com.badlogicgames.gdx:gdx:${gdxVersion}"
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
 }
 tasks.withType(Test).configureEach {
     systemProperty 'aurora.assets', rootProject.file('assets').absolutePath

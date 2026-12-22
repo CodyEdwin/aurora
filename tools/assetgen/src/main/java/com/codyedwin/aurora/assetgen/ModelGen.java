@@ -78,7 +78,9 @@ public final class ModelGen {
         String[] all = {"habitat_dome", "outpost_hub", "comms_tower", "solar_array", "cargo_container", "terminal",
                 "beacon_post", "landing_pad", "freighter_wreck", "monolith", "monolith_arch", "crystal_cluster",
                 "alien_tree", "rock_formation", "starship_aurora", "raider_fighter", "vk7_rifle", "sentinel_frame",
-                "wisp_drone", "pathfinder", "relay_station", "asteroid"};
+                "wisp_drone", "pathfinder", "relay_station", "asteroid",
+                "ship_cockpit", "ship_hull", "ship_engine", "ship_thruster", "ship_cannon", "ship_shield",
+                "ship_cargo", "ship_miner", "ship_power", "planet_vesper"};
         for (String name : all) {
             Path f = modelsDir.resolve(name + ".glb");
             if (!force && Files.exists(f) && Files.size(f) > 100) {
@@ -121,6 +123,17 @@ public final class ModelGen {
                 g.rockAt(0, 0, 0, 6f, 0.85f, 77, M_BASALT, 18, 12);
                 g.rockAt(3.5f, 1.5f, 1.2f, 2.2f, 0.9f, 91, M_BASALT, 12, 8);
             }
+            // ---- modular shipyard parts (each fits a 2 m grid cell centred on the origin; forward = -Z) ----
+            case "ship_cockpit" -> shipCockpit(g);
+            case "ship_hull" -> shipHull(g);
+            case "ship_engine" -> shipEngine(g);
+            case "ship_thruster" -> shipThruster(g);
+            case "ship_cannon" -> shipCannon(g);
+            case "ship_shield" -> shipShield(g);
+            case "ship_cargo" -> shipCargo(g);
+            case "ship_miner" -> shipMiner(g);
+            case "ship_power" -> shipPower(g);
+            case "planet_vesper" -> planetVesper(glb, g);
             default -> throw new IllegalArgumentException(name);
         }
         int mesh = glb.addMesh(name, g.build());
@@ -129,6 +142,152 @@ public final class ModelGen {
         node.mesh = mesh;
         glb.addNode(node);
         save(name, glb);
+    }
+
+
+    // ------------------------------------------------------------------ modular shipyard parts
+
+    private void shipCockpit(Geo g) {
+        // Glass canopy pod with a dark frame ring and side console lights.
+        g.boxAt(0, 0, 0.15f, 1.9f, 1.7f, 1.5f, M_HULL);
+        g.boxAt(0, 0.92f, 0.2f, 1.5f, 0.16f, 1.2f, M_DARK);
+        g.sphereAt(0, 0.28f, -0.55f, 0.86f, 16, 10, M_GLASS, 0.95f, 0.62f, 1.7f);
+        g.boxAt(0, 0.28f, -0.62f, 1.8f, 0.12f, 1.5f, M_DARK);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.boxAt(sx * 0.98f, 0.1f, 0.1f, 0.08f, 0.5f, 1.2f, M_PAINT);
+            g.boxAt(sx * 0.55f, 0.86f, 0.1f, 0.35f, 0.08f, 0.4f, M_SCREEN);
+        }
+    }
+
+    private void shipHull(Geo g) {
+        // Reinforced structural plate with deck top, ribs and hazard edging.
+        g.boxAt(0, 0, 0, 2.0f, 1.8f, 2.0f, M_HULL);
+        g.boxAt(0, 0.94f, 0, 1.7f, 0.08f, 1.7f, M_DECK);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.boxAt(sx * 1.01f, 0.1f, 0, 0.08f, 1.1f, 1.7f, M_DARK);
+            g.boxAt(sx * 0.55f, -0.36f, 1.01f, 0.2f, 0.7f, 0.06f, M_HAZARD);
+        }
+        g.boxAt(0, 0.99f, 0.65f, 1.2f, 0.06f, 0.25f, M_PAINT);
+    }
+
+    private void shipEngine(Geo g) {
+        // Main ion engine: blocky housing with two large glowing exhaust bells toward +Z.
+        g.boxAt(0, 0, 0, 1.9f, 1.7f, 1.8f, M_HULL);
+        g.boxAt(0, 0.94f, 0.05f, 1.3f, 0.12f, 1.2f, M_DARK);
+        g.boxAt(0, -0.86f, 0.05f, 1.5f, 0.1f, 1.3f, M_DARK);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.push();
+            g.translate(sx * 0.5f, 0, 1.4f);
+            g.rotateX(90);
+            g.cylY(0.5f, 0.42f, 1.2f, 14, M_HULL, false, true);
+            g.cylYAt(0, 0.95f, 0, 0.46f, 0.46f, 0.22f, 14, M_DARK, false, false);
+            g.cylYAt(0, 1.22f, 0, 0.4f, 0.36f, 0.14f, 14, M_GLOW, true, true);
+            g.pop();
+        }
+        g.boxAt(0, 1.0f, -0.35f, 0.16f, 0.08f, 0.9f, M_PAINT);
+    }
+
+    private void shipThruster(Geo g) {
+        // Small manoeuvring thruster pod with orange RCS nozzles.
+        g.boxAt(0, 0, 0, 1.8f, 1.3f, 1.6f, M_DARK);
+        g.boxAt(0, 0.7f, 0, 1.4f, 0.1f, 1.2f, M_HULL);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.cylYAt(sx * 0.72f, 0.72f, 0.2f, 0.16f, 0.1f, 0.4f, 10, M_THRUSTER, true, true);
+            g.push();
+            g.translate(sx * 0.2f, 0.75f, 0.2f);
+            g.cylYAt(0, 0.1f, 0, 0.14f, 0.1f, 0.3f, 10, M_THRUSTER, true, true);
+            g.pop();
+        }
+        g.boxAt(0, 0, -0.82f, 1.0f, 0.5f, 0.08f, M_PAINT);
+    }
+
+    private void shipCannon(Geo g) {
+        // Pulse cannon turret: base ring, twin barrels pointing forward (-Z), cyan capacitors.
+        g.push();
+        g.translate(0, -0.2f, 0);
+        g.cylY(0.8f, 0.7f, 0.7f, 14, M_FRAME, true, false);
+        g.cylYAt(0, 0.7f, 0, 0.55f, 0.45f, 0.45f, 12, M_DARK, true, true);
+        g.pop();
+        g.boxAt(0, 0.35f, 0.3f, 1.1f, 0.8f, 1.1f, M_HULL);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.push();
+            g.translate(sx * 0.3f, 0.38f, -0.3f);
+            g.rotateX(-90);
+            g.cylY(0.17f, 0.15f, 1.9f, 10, M_DARK, true, true);
+            g.cylYAt(0, 1.85f, 0, 0.19f, 0.19f, 0.14f, 10, M_GLOW, true, true);
+            g.pop();
+        }
+        g.boxAt(0, 0.78f, 0.55f, 0.5f, 0.12f, 0.5f, M_GLOW);
+    }
+
+    private void shipShield(Geo g) {
+        // Deflector emitter: frame cube with a glowing core and emitter rings.
+        g.boxAt(0, 0, 0, 1.7f, 1.5f, 1.7f, M_FRAME);
+        g.cylYAt(0, 0.2f, 0, 0.52f, 0.52f, 1.5f, 16, M_GLOW, true, true);
+        g.torusYAt(0, 0.78f, 0, 0.78f, 0.12f, 18, 8, M_HULL);
+        g.torusYAt(0, -0.38f, 0, 0.88f, 0.09f, 18, 8, M_SCREEN);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.boxAt(sx * 0.9f, 0.3f, 0, 0.08f, 0.5f, 0.9f, M_PAINT);
+        }
+    }
+
+    private void shipCargo(Geo g) {
+        // Cargo bay container with hazard bands and a cargo latch door on top.
+        g.boxAt(0, 0, 0, 2.0f, 1.8f, 2.2f, M_DECK);
+        g.boxAt(0, 0.95f, 0, 1.6f, 0.1f, 1.8f, M_DARK);
+        for (int sz = -1; sz <= 1; sz += 2) {
+            g.boxAt(0, 0.05f, sz * 1.12f, 1.7f, 0.28f, 0.06f, M_HAZARD);
+            g.boxAt(0, -0.65f, sz * 1.1f, 1.2f, 0.12f, 0.08f, M_PAINT);
+        }
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.boxAt(sx * 1.02f, 0.1f, 0, 0.06f, 0.9f, 1.4f, M_FRAME);
+        }
+    }
+
+    private void shipMiner(Geo g) {
+        // Mining laser rig: struts, drill barrel forward, glowing emitter lens, ore hopper.
+        g.boxAt(0, 0, 0.25f, 1.8f, 1.5f, 1.5f, M_HULL);
+        g.boxAt(0, 0.8f, 0.35f, 1.2f, 0.12f, 1.0f, M_DARK);
+        g.push();
+        g.translate(0, 0, -0.35f);
+        g.rotateX(-90);
+        g.cylY(0.42f, 0.3f, 1.7f, 12, M_FRAME, false, true);
+        g.cylYAt(0, 1.5f, 0, 0.34f, 0.2f, 0.35f, 12, M_DARK, true, true);
+        g.cylYAt(0, 1.84f, 0, 0.26f, 0.26f, 0.1f, 12, M_GLOW, true, true);
+        g.pop();
+        g.sphereAt(0, 0.5f, 0.7f, 0.35f, 12, 8, M_COBALT, 1f, 0.8f, 1f);
+        g.boxAt(0, -0.78f, 0.3f, 1.2f, 0.1f, 1.0f, M_PAINT);
+    }
+
+    private void shipPower(Geo g) {
+        // Fusion reactor: ribbed housing with a bright glowing core and heat sink fins.
+        g.boxAt(0, 0, 0, 1.8f, 1.7f, 1.8f, M_DARK);
+        for (int i = -1; i <= 1; i++) {
+            g.boxAt(0, 0, i * 0.62f, 1.86f, 1.76f, 0.14f, M_FRAME);
+        }
+        g.cylYAt(0, 0.15f, 0, 0.5f, 0.5f, 1.6f, 16, M_GLOW, true, true);
+        g.cylYAt(0, 0.92f, 0, 0.62f, 0.58f, 0.16f, 16, M_HULL, true, true);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.boxAt(sx * 0.95f, 0.1f, 0, 0.12f, 1.0f, 1.2f, M_PAINT);
+        }
+    }
+
+    private void planetVesper(GlbWriter glb, Geo g) {
+        // Banded ocean/desert world: unit sphere (scale to radius 2400 in-engine) with raised cloud bands.
+        int ocean = addMat(glb, "vesper_ocean", 0.07f, 0.24f, 0.34f, 0.05f, 0.62f, 0.006f, 0.02f, 0.03f, 1f);
+        int land = addMat(glb, "vesper_land", 0.42f, 0.3f, 0.18f, 0.0f, 0.85f, 0, 0, 0, 1f);
+        int cloud = addMat(glb, "vesper_clouds", 0.78f, 0.8f, 0.82f, 0.0f, 0.9f, 0.02f, 0.02f, 0.025f, 1f);
+        g.ellipsoid(1f, 1f, 1f, 1f, 64, 40, ocean);
+        // Bands of land/clouds as slightly raised latitude rings.
+        float[] lat = {0.55f, 0.22f, -0.1f, -0.42f, -0.68f};
+        for (int i = 0; i < lat.length; i++) {
+            float h = lat[i];
+            float ringR = (float) Math.sqrt(Math.max(0.01, 1f - h * h));
+            g.torusYAt(0, h, 0, ringR + 0.015f, i % 2 == 0 ? 0.055f : 0.085f, 48, 8, i % 2 == 0 ? cloud : land);
+        }
+        // Polar caps.
+        g.sphereAt(0, 0.985f, 0, 0.16f, 16, 8, cloud, 1f, 0.35f, 1f);
+        g.sphereAt(0, -0.985f, 0, 0.16f, 16, 8, cloud, 1f, 0.35f, 1f);
     }
 
     // ------------------------------------------------------------------ outpost & props

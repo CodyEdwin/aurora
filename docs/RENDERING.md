@@ -115,3 +115,22 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
 - **llvmpipe (desktop build host, 1120×630):** HIGH smoke renders ~1.6–1.7 s/frame; MOBILE ~0.8–1.3 s/frame with
   92 vs 722 draws and 104k–165k vs 475k–626k triangles. Image QC still passes (gallery 16/16, smoke 21/21,
   MOBILE 6/6) — visuals are unchanged apart from grid-derived terrain normals.
+
+
+## Vesper Orbit rendering (v0.3.0)
+- `OrbitScene` configures `Environment.space = true`, clouds/bodies off, sun elevation 42° / azimuth 142°, fixed
+  exposure (`autoExposure = false`, bias EV 0.85 → ~1.8× fixed) because auto-exposure treats a black starfield as
+  underexposed and drives adaptation to its maximum, lifting space to grey-blue and blowing out ships/planets.
+  `Renderer.postPass` now uses `quality.autoExposure && env.autoExposure`.
+- Deep-space palette (`Environment.updateSpace`): near-black zenith `(0.005, 0.008, 0.018)`, navy horizon
+  `(0.016, 0.024, 0.046)`, faint galactic ground glow `(0.005, 0.008, 0.016)`; stars + analytic galaxy band from
+  `common/sky.glsl`; sun disc and nebula band read through the same deferred lighting pass (no new shaders → 25/25
+  GLES 3.0 programs unchanged).
+- `planet_vesper.glb`: unit sphere (64×40) + latitude torus bands + polar caps with flat PBR materials
+  (`vesper_ocean` teal, `vesper_land` ochre, `vesper_clouds` pale) scaled to radius 2400 m at `(0, -2560, 0)`.
+- Player ship = blueprint cells × 2.35 m spacing, each cell drawn with its `ship_<module>.glb` (9 procedural module
+  models, forward -Z, emissive engine/glow accents, merged per material by `GpuModel.upload`). Raider fighters use
+  `raider_fighter.glb`; relay station `relay_station.glb` ×3.4 rotating; asteroids `asteroid.glb` scaled per radius.
+- Orbit scene stats in the `orbit` smoke capture: ~50 draws, ~128k triangles (vs ~475k for surface gameplay), 1 light
+  (sun) — mobile-friendly by construction. Chase camera: near 0.35, far 14000, FOV 66–83 by throttle/boost.
+- FX: additive particles for pulse bolts, impact sparks, explosions, engine trail (capped at 420 particles).

@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.3.0 — 2026-12-22
+### Added
+- **Sandbox Protocol — multiplayer sandbox foundation** (pivot requested by the user: "Garry's Mod in a Starfield universe"):
+  - `engine:net` (new module, Netty 4.1.93): length-prefixed `Packet`/`PacketCodec`, `LobbyCode` (`SF-XXXX-XXXX` 
+    generate/normalize/match), `NetHost` (direct TCP server + relay registration, join/code/capacity validation, roster,
+    snapshot/state broadcast, commands, chat, `broadcastChatFrom`), `NetClient` (direct + relay, blocking join,
+    snapshot/roster/state/chat listeners), `RelayServer` (passphrase rendezvous relay forwarding opaque frames between
+    a registered host and up to `capacity` clients through outbound connections — no port forwarding), `LanDiscovery`
+    (UDP beacon on 47777, `browse()`), `tools:relay` `RelayMain` entry point.
+  - `engine:sandbox` (new module, pure logic): `Resource`/`SimplePool`, `ShipModule` catalog (9 modules with mass,
+    thrust, power, hull/shield/weapon/cargo stats and cobalt/crystal/cell/plating costs), `ShipBlueprint` (integer
+    grid placement/costs/refunds/creative, single-cockpit rule, derived `Stats`, validation of cockpit/engine/
+    6-neighbour connectivity/power, deterministic serialize/deserialize, `starterShip()` Aurora-7), `SandboxWorld`
+    (players + starter resource pool, host id/lock permissions `canBuild`, command parser `move/spawn/remove/explode/
+    build/unbuild`, per-player shipyard, prop gravity/bounce/settle physics, deterministic `save()`/`load()` text
+    snapshot).
+  - **Vesper Orbit flight & combat:** `engine:gameplay/orbit/OrbitSimulation` + `OrbitEvent` (arcade flight steer/
+    throttle/roll/boost, blueprint-driven max speed/boost/turn rate/hull/shield/regen/weapon rate/damage/cannon count,
+    unarmed ships cannot fire, aim-cone hitscan cannons, raider fighters patrol/chase/fire/respawn, asteroid push +
+    damage, 1400 m soft arena, 4 s shield regen delay, dock beacon) + 9 tests; `OrbitSimulation(seed, blueprint)`
+    wires shipyard stats to flight.
+  - **Presentation:** `OrbitScene` (Environment.space deep-space palette with fixed exposure since auto-exposure
+    maxes out on black space, planet Vesper model scaled to 2400 m radius, relay station, asteroid field, raider
+    fighters, player ship assembled from blueprint cells using the 9 new module GLBs), `OrbitSession` (smoothed
+    chase camera with FOV kick, pulse bolts/sparks/explosions/engine trail FX, event→audio, HUD), `OrbitHud` (hull/
+    shield/boost/throttle/speed/heading/kills, raider brackets + LOCK + HP, dock beacon marker/prompt, damage flash),
+    `SandboxScreens` (main menu with live vista, host lobby with join code/relay status/roster/creative toggle, join
+    lobby with passphrase entry + LAN list, direct connect), `ShipyardScreen` (blueprint grid, module palette, live
+    stats, wallet, validation, cursor ghost), `SandboxHud` (session header, join code card, crew roster, projected
+    remote-player name tags, vitals, toolgun/wallet, chat lines, chat input, key hints).
+  - **Game integration:** new `StarfallGame` states `HOST_LOBBY/JOIN_LOBBY/DIRECT_CONNECT/JOINING/SHIPYARD/ORBIT`;
+    `SandboxSession` coordinator (NetHost/NetClient ownership, thread-safe event queue, host 10 Hz dirty snapshots,
+    client 15 Hz `move:` uploads, command submit, chat, LAN refresh, async join with error reporting); single-player
+    sandbox (local authoritative world, no sockets), host lobby with direct port + async relay registration, join by
+    typed code (LAN match → direct, else relay), direct connect, shipyard edits submitted as commands, toolgun
+    (SPAWN/REMOVE/EXPLODE + prop cycling, holsters VK-7), chat (Enter/Esc, input disabled while typing), remote
+    players + props rendered via `SurfaceSession.populateSandbox`, Aurora-7 boarding launches orbit with the local
+    ship blueprint (or starter Aurora-7), dock/Esc returns to the outpost, `Esc → Save` writes
+    `saves/sandbox_slot1.txt`.
+  - **Assets:** 9 procedural shipyard module GLBs (`ship_cockpit/hull/engine/thruster/cannon/shield/cargo/miner/power`,
+    ~2 m grid cell size, forward -Z, emissive engine/glow materials) and `planet_vesper.glb` (unit sphere with
+    `vesper_ocean`, `vesper_land`, `vesper_clouds` materials + latitude bands/polar caps) in process — 32 models total.
+  - **Harness:** new deterministic scripts `menu`, `sandbox`, `shipyard`, `host`, `join`, `direct`, `orbit`,
+    `orbit_combat`; gallery expanded to 23 screenshots; `verify-headless.sh` renders an orbit smoke shot too.
+  - **Docs:** new `docs/MULTIPLAYER.md`, `docs/SANDBOX.md`; README, RENDERING, GAMEPLAY, ROADMAP, ARCHITECTURE,
+    AGENTS updated; version 0.3.0 (versionCode 4).
+- **Renderer:** `Environment.autoExposure` is now honoured by the renderer (`quality.autoExposure && env.autoExposure`),
+  enabling fixed-exposure space scenes; `Environment.updateSpace()` palette brightened to deep navy horizon/ground so
+  the starfield isn't crushed to black.
+### Tests
+- 93 JUnit tests total: new `OrbitSimulationTest` (9), `SandboxTest` (7), `NetSessionTest` (5, real TCP loopback
+  direct + relay + lobby rejection + LAN beacon), `SandboxSessionTest` (2, real relay end-to-end host↔client roster/
+  snapshot/spawn/build/chat/move/reject), `UiLogicTest` shipyard grid + menu geometry (1 new). `glslcheck` 25/25, gallery/smoke QC, APK verify and real-device
+  check in the run artifacts.
+
 ## 0.2.2 — 2026-12-22
 ### Fixed (real-device pass on moto g play 2026 / Mali-G57 MC2 / Android 16)
 - **Android mouse look & buttons:** pointer capture delivers all mouse events to

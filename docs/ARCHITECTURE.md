@@ -65,3 +65,26 @@ See docs/WORLD.md.
 ## Threading & determinism
 - Runtime is single-threaded on the render thread; assetgen uses plain loops (fast enough: ~9 s for all textures/models).
 - Terrain, layout, scattering and sampling are pure functions of world coordinates + seed; no global RNG state.
+
+
+## v0.3.0 additions — multiplayer sandbox modules
+- **`engine:net`** (Netty 4.1.93): `Packet` types + `PacketCodec` length-prefixed frame codec; `LobbyCode`
+  (`SF-XXXX-XXXX`); `NetHost` (direct server or relay host; join/capacity/code validation; roster; snapshot, state,
+  chat and command routing); `NetClient` (direct/relay, join handshake, snapshot/roster/chat/state listeners);
+  `RelayServer` (rendezvous relay keyed by passphrase forwarding framed data between host and client slots);
+  `LanDiscovery` (UDP beacon/browse).
+- **`tools:relay`**: `RelayMain` standalone relay (`:tools:relay:run --args="7777"`).
+- **`engine:sandbox`** (pure logic, no GL): `Resource`, `ShipModule`, `ShipBlueprint` (grid, costs, stats, validation,
+  serialization), `SandboxWorld` (players, permissions, command parser, props physics, ships, deterministic snapshot
+  save/load).
+- **`engine:gameplay/orbit`**: `OrbitSimulation` + `OrbitEvent` — arcade flight, weapons, raider AI, asteroids, dock;
+  takes a `ShipBlueprint` to derive speed/boost/turn/hull/shield/regen/weapon stats (depends on `engine:sandbox`).
+- **`game`**: `SandboxSession` (network coordinator with thread-safe event queue, host/client replication, async join),
+  `OrbitScene` (space scene/planet/station/asteroids/assembled ship/raiders), `OrbitSession` (chase cam, FX, audio,
+  HUD), `StarfallGame` states `HOST_LOBBY/JOIN_LOBBY/DIRECT_CONNECT/JOINING/PLAYING/SHIPYARD/ORBIT/PAUSED` plus script
+  harness (`menu|sandbox|shipyard|host|join|direct|orbit|orbit_combat`), `SurfaceSession.populateSandbox` for remote
+  players/props.
+- **`engine:ui`**: `SandboxScreens`, `ShipyardScreen` (shared grid geometry helpers for input), `SandboxHud`, `OrbitHud`.
+- **`tools:assetgen`**: 9 `ship_*` module GLBs + `planet_vesper` sphere.
+- Module dependency graph: `engine:net → engine:core`; `engine:sandbox → engine:core`; `engine:gameplay → engine:sandbox`;
+  `game → engine:net, engine:ui, ...`; `tools:relay → engine:net`.

@@ -136,7 +136,7 @@ class SandboxTest {
             w.step(1f / 60f, flat);
         }
         assertTrue(p.settled, "prop should settle on the ground");
-        assertEquals(2.5f, p.y, 1e-3f);
+        assertEquals(2f, p.y, 1e-3f);
         // Explosion wakes nearby props and adds velocity; far props are untouched.
         assertTrue(w.applyCommand(1, "spawn:cargo_container,60,2.5,5,0"));
         SandboxWorld.Prop far = w.props().get(2);
