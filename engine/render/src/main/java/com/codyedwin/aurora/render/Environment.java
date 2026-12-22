@@ -82,13 +82,13 @@ public final class Environment {
         float night = 1f - Easing.smoothstep(-8f, 0.5f, e);
         // Base palette endpoints.
         float[] zenDay = {0.085f, 0.235f, 0.62f};
-        float[] zenLow = {0.075f, 0.15f, 0.4f};
+        float[] zenLow = {0.055f, 0.115f, 0.36f};
         float[] zenNight = {0.006f, 0.009f, 0.028f};
         float[] horDay = {0.56f, 0.72f, 0.93f};
-        float[] horLow = {0.95f, 0.55f, 0.3f};
+        float[] horLow = {0.98f, 0.46f, 0.2f};
         float[] horNight = {0.022f, 0.032f, 0.07f};
         float[] sunNoon = {1.0f, 0.96f, 0.9f};
-        float[] sunLow = {1.0f, 0.58f, 0.3f};
+        float[] sunLow = {1.0f, 0.52f, 0.24f};
         float[] sunNight = {0.5f, 0.62f, 1.0f};
         for (int i = 0; i < 3; i++) {
             float zen = lerp3(lerp3(zenLow[i], zenDay[i], noon), zenNight[i], night);
@@ -103,12 +103,12 @@ public final class Environment {
             float litDay = i == 0 ? 1.0f : i == 1 ? 0.97f : 0.93f;
             float litLow = i == 0 ? 1.0f : i == 1 ? 0.68f : 0.5f;
             float lit = lerp3(litLow, litDay, noon) * (0.65f + 0.55f * noon + 0.25f * dusk);
-            set(cloudLitColor, i, lerp3(lit, 0.02f, night));
+            set(cloudLitColor, i, lerp3(lit * 0.78f, 0.02f, night));
             float shadeDay = i == 0 ? 0.4f : i == 1 ? 0.47f : 0.58f;
             float shadeLow = i == 0 ? 0.24f : i == 1 ? 0.22f : 0.3f;
             set(cloudShadowColor, i, lerp3(lerp3(shadeLow, shadeDay, noon), 0.006f, night));
         }
-        fogColor.set(horizonColor).scl(0.9f);
+        fogColor.set(horizonColor).scl(0.72f).lerp(zenithColor, 0.25f);
         fogSunColor.set(sunDiscColor).lerp(sunsetColor, 0.45f).scl(0.55f);
         starIntensity = Easing.clamp01((0.6f - e) / 10f) * 1.3f;
         // Fixed exposure used when auto exposure is disabled: calibrated around golden hour.

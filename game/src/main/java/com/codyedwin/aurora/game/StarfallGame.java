@@ -3,78 +3,129 @@ package com.codyedwin.aurora.game;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.codyedwin.aurora.assets.gltf.GltfAsset;
-import com.codyedwin.aurora.assets.gltf.GltfLoader;
-import com.codyedwin.aurora.render.Environment;
-import com.codyedwin.aurora.render.GpuModel;
 import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
+import com.codyedwin.aurora.render.Screenshot;
 import java.nio.file.Path;
 
-/** Temporary renderer smoke scene (replaced by the full game in the game-module milestone). */
+/**
+ * Starfall: Helios Reach — application entry point. In its current milestone this hosts the
+ * deterministic vista renderer used to verify and capture the world (gameplay states are layered in
+ * by {@link GameDirector} once present).
+ */
 public class StarfallGame extends ApplicationAdapter {
     private Renderer renderer;
+    private Content content;
+    private SurfaceScene surface;
     private final RenderScene scene = new RenderScene();
     private int frames;
-    private String shotPath;
-    private int shotFrames = 6;
-    private final Matrix4 tmp = new Matrix4();
+    private String shotPath = "";
+    private int shotFrames = 8;
+    private String view = "outpost";
+    private boolean harness;
+    private long startNanos;
+    private float simTime;
+
+    public static QualitySettings qualityFromProperty() {
+        String q = System.getProperty("starfall.quality", "HIGH");
+        QualitySettings settings;
+        try {
+            settings = QualitySettings.preset(QualitySettings.Preset.valueOf(q.toUpperCase()));
+        } catch (IllegalArgumentException e) {
+            settings = QualitySettings.preset(QualitySettings.Preset.HIGH);
+        }
+        if ("1".equals(System.getProperty("starfall.noshadows"))) {
+            settings.shadows = false;
+        }
+        if ("1".equals(System.getProperty("starfall.nossao"))) {
+            settings.ssao = false;
+        }
+        return settings;
+    }
 
     @Override
     public void create() {
         shotPath = System.getProperty("starfall.shot", "");
-        shotFrames = Integer.getInteger("starfall.frames", 6);
-        renderer = new Renderer(Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight(), QualitySettings.preset(QualitySettings.Preset.HIGH));
+        shotFrames = Integer.getInteger("starfall.frames", 8);
+        view = System.getProperty("starfall.view", "outpost");
+        harness = !shotPath.isEmpty();
+        int w = Gdx.graphics.getBackBufferWidth();
+        int h = Gdx.graphics.getBackBufferHeight();
+        renderer = new Renderer(w, h, qualityFromProperty());
         Gdx.app.log("Aurora", renderer.caps().summary());
-        scene.environment.sunElevationDeg = 13f;
-        scene.environment.sunAzimuthDeg = 203f;
-        scene.camera.position.set(-17f, 6.2f, 31f);
-        scene.camera.lookAt(scene.camera.position, new Vector3(1f, 5.5f, -3f), new Vector3(0f, 1f, 0f));
-
-        place("landing_pad", 0f, 0f, 0f, 0f);
-        place("starship_aurora", 0f, 0.55f, 0f, 18f);
-        place("habitat_dome", -15f, 0f, -6f, 20f);
-        place("outpost_hub", 15f, 0f, -8f, -25f);
-        place("comms_tower", 21f, 0f, -18f, 0f);
-        place("cargo_container", -11f, 0f, 4f, 28f);
-        place("cargo_container", -9.5f, 0f, 8f, -12f);
-        place("monolith", -6f, 0f, -15f, 12f);
-        place("monolith_arch", 5f, 0f, -18f, -8f);
-        place("crystal_cluster", -3.5f, 0f, -9f, 0f);
-        place("alien_tree", 10.5f, 0f, 2f, 0f);
-        place("alien_tree", -12.5f, 0f, -13f, 60f);
-        place("rock_formation", 6.5f, 0f, -8f, 35f);
-        place("terminal", 4f, 0f, 8f, -30f);
-        place("beacon_post", -8.5f, 0f, -1f, 0f);
-        place("beacon_post", 8.5f, 0f, -1f, 0f);
-        place("solar_array", 11f, 0f, -17f, 20f);
-        place("raider_fighter", 3.5f, 1.5f, 9f, 40f);
-    }
-
-    private void place(String name, float x, float y, float z, float yawDeg) {
-        byte[] data = Gdx.files.internal("generated/models/" + name + ".glb").readBytes();
-        GltfAsset asset = GltfLoader.load(data);
-        GpuModel model = GpuModel.upload(asset, renderer.materialLibrary());
-        tmp.idt().translate(x, y, z).rotate(Vector3.Y, yawDeg);
-        scene.draw(model, tmp);
+        content = new Content(renderer.materialLibrary());
+        surface = new SurfaceScene(1867, null);
+        if (!Vistas.apply(view, scene, surface)) {
+            Gdx.app.log("Aurora", "Unknown vista '" + view + "' — falling back to outpost");
+            Vistas.apply("outpost", scene, surface);
+        }
+        {
+            com.badlogic.gdx.math.Vector3 fwd = new com.badlogic.gdx.math.Vector3();
+            com.badlogic.gdx.math.Vector3 rgt = new com.badlogic.gdx.math.Vector3();
+            com.badlogic.gdx.math.Vector3 upv = new com.badlogic.gdx.math.Vector3();
+            scene.camera.forward(fwd);
+            scene.camera.right(rgt);
+            scene.camera.up(upv);
+            Gdx.app.log("Aurora", "CAM pos=" + scene.camera.position + " fwd=" + fwd + " right=" + rgt + " up=" + upv);
+            scene.camera.aspect = w / (float) h;
+            scene.camera.update();
+            com.badlogic.gdx.math.Vector3 p = new com.badlogic.gdx.math.Vector3(0f, 7f, 4f).mul(scene.camera.viewProj);
+            Gdx.app.log("Aurora", "ship ndc=" + p);
+            p.set(-14f, 8f, 28f).mul(scene.camera.viewProj);
+            Gdx.app.log("Aurora", "dome ndc=" + p);
+        }
+        // In the harness build all terrain chunks/LODs immediately for a deterministic frame.
+        surface.streamer.setBuildBudget(96);
+        surface.streamer.setViewDistance(345f);
+        startNanos = System.nanoTime();
     }
 
     @Override
     public void render() {
         int w = Gdx.graphics.getBackBufferWidth();
         int h = Gdx.graphics.getBackBufferHeight();
+        float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
+        if (dt <= 0f) {
+            dt = 1f / 60f;
+        }
+        simTime += dt;
         Gdx.gl.glViewport(0, 0, w, h);
-        Gdx.gl.glClearColor(0.02f, 0.03f, 0.05f, 1f);
+        Gdx.gl.glClearColor(0.01f, 0.015f, 0.03f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-        renderer.render(scene, 1f / 60f);
+        scene.beginFrame();
+        surface.populate(content, scene, dt);
+        renderer.render(scene, dt);
         frames++;
-        if (shotPath != null && !shotPath.isEmpty() && frames >= shotFrames) {
-            com.codyedwin.aurora.render.Screenshot.writePng(Path.of(shotPath), w, h, 1);
-            Gdx.app.log("Aurora", "shot " + shotPath + " stats: " + renderer.stats().summary());
+        if (harness && frames >= shotFrames) {
+            Screenshot.writePng(Path.of(shotPath), w, h, 1);
+            double seconds = (System.nanoTime() - startNanos) / 1e9;
+            Gdx.app.log("Aurora", String.format(java.util.Locale.ROOT, "SHOT %s view=%s frames=%d build+render=%.2fs avg=%.3fs",
+                    shotPath, view, frames, seconds, seconds / frames));
+            Gdx.app.log("Aurora", "STATS " + renderer.stats().summary() + " terrainChunks=" + surface.streamer.lastDrawnChunks
+                    + " terrainTris=" + surface.streamer.lastTriangles + " grass=" + surface.grass.lastCount
+                    + " internalRes=" + renderer.width() + "x" + renderer.height());
             Gdx.app.exit();
+        }
+    }
+
+    @Override
+    public void resize(int width, int height) {
+        if (renderer != null) {
+            renderer.resize(width, height);
+        }
+    }
+
+    @Override
+    public void dispose() {
+        if (surface != null) {
+            surface.streamer.dispose();
+        }
+        if (content != null) {
+            content.dispose();
+        }
+        if (renderer != null) {
+            renderer.dispose();
         }
     }
 }

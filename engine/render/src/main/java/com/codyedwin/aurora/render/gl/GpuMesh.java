@@ -109,8 +109,10 @@ public final class GpuMesh implements Disposable {
         }
         GL30 gl = Gl.gl();
         gl.glBindBuffer(GL20.GL_ARRAY_BUFFER, instanceVbo);
-        FloatBuffer buf = Gl.floats(data);
-        gl.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, count * instanceStrideFloats * 4, buf);
+        int floats = count * instanceStrideFloats;
+        FloatBuffer buf = java.nio.ByteBuffer.allocateDirect(floats * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
+        buf.put(data, 0, floats).flip();
+        gl.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, floats * 4, buf);
         gl.glBindBuffer(GL20.GL_ARRAY_BUFFER, 0);
     }
 

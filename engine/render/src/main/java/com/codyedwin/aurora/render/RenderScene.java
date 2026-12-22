@@ -61,6 +61,8 @@ public final class RenderScene {
         public float[] data = new float[64 * 12];
         public int count;
         public int stamp;
+        /** Current instance capacity of {@link #mesh}; grown by the renderer on demand. */
+        public int meshCapacity = 256;
 
         public void add(float x, float y, float z, float height, float cosYaw, float sinYaw, float width, float phase,
                         float r, float g, float b, float a) {

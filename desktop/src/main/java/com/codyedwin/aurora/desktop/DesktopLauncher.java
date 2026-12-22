@@ -19,6 +19,10 @@ public final class DesktopLauncher {
                 case "--height" -> { if (i + 1 < args.length) height = Integer.parseInt(args[++i]); }
                 case "--shot" -> { if (i + 1 < args.length) { System.setProperty("starfall.shot", args[++i]); headlessShot = true; } }
                 case "--frames" -> { if (i + 1 < args.length) System.setProperty("starfall.frames", args[++i]); }
+                case "--view" -> { if (i + 1 < args.length) System.setProperty("starfall.view", args[++i]); }
+                case "--quality" -> { if (i + 1 < args.length) System.setProperty("starfall.quality", args[++i]); }
+                case "--noshadows" -> System.setProperty("starfall.noshadows", "1");
+                case "--debugshadow" -> System.setProperty("starfall.debugshadow", "1");
                 default -> { }
             }
         }

@@ -27,6 +27,7 @@ uniform vec4 uSpotColorCos[12]; // rgb color, a cosOuter
 uniform float uEnvIntensity;
 uniform float uEnvMaxMip;
 uniform float uSsaoStrength;
+uniform float uDebugShadow;
 
 in vec2 vUv;
 layout(location = 0) out vec4 fragColor;
@@ -58,6 +59,10 @@ void main() {
     float viewDepth = -(uView * vec4(worldPos, 1.0)).z;
     float NdotL = max(dot(N, uSunDir), 0.0);
     float shadow = sampleCSM(worldPos, viewDepth, NdotL, N);
+    if (uDebugShadow > 0.5) {
+        fragColor = vec4(vec3(shadow), 1.0);
+        return;
+    }
     vec3 color = directLight(N, V, uSunDir, uSunLightColor, albedo, metallic, roughness, F0) * shadow;
 
     // Point lights.

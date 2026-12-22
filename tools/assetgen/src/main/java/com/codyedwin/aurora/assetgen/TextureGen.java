@@ -35,17 +35,17 @@ public final class TextureGen {
     };
 
     private static final MaterialInfo[] INFOS = {
-            new MaterialInfo("hull_panel", 2.0f, 5.0f, 0f, "Off-white composite hull panels with seams, rivets and grime"),
-            new MaterialInfo("hull_dark", 2.0f, 5.0f, 0f, "Dark gunmetal hull panels with brushed wear"),
+            new MaterialInfo("hull_panel", 3.0f, 4.0f, 0f, "Off-white composite hull panels with seams, rivets and grime"),
+            new MaterialInfo("hull_dark", 3.0f, 4.0f, 0f, "Dark gunmetal hull panels with brushed wear"),
             new MaterialInfo("painted_metal", 1.5f, 4.0f, 0f, "Amber industrial painted metal with chipped paint and scratches"),
             new MaterialInfo("hazard_stripe", 1.0f, 2.5f, 0f, "Worn yellow/black diagonal hazard stripes"),
             new MaterialInfo("deck_plating", 1.5f, 6.0f, 0f, "Steel deck plates with raised diamond tread"),
             new MaterialInfo("interior_panel", 1.5f, 3.0f, 0f, "Clean light-grey interior wall panels with vents and screws"),
-            new MaterialInfo("solar_cells", 1.5f, 2.5f, 0f, "Dark photovoltaic cell grid with silver busbars"),
+            new MaterialInfo("solar_cells", 1.2f, 2.0f, 0f, "Dark photovoltaic cell grid with silver busbars"),
             new MaterialInfo("concrete_pad", 3.0f, 3.5f, 0f, "Weathered concrete slabs with joints, stains and hairline cracks"),
-            new MaterialInfo("rock_basalt", 3.0f, 7.0f, 0f, "Dark volcanic basalt with strata and fracture lines"),
-            new MaterialInfo("regolith", 3.0f, 4.0f, 0f, "Ochre-grey alien regolith with ripples and pebbles"),
-            new MaterialInfo("alien_grass", 2.0f, 4.0f, 0f, "Olive and teal alien moss-grass turf with dry patches"),
+            new MaterialInfo("rock_basalt", 6.0f, 4.5f, 0f, "Dark volcanic basalt with strata and fracture lines"),
+            new MaterialInfo("regolith", 6.0f, 1.5f, 0f, "Ochre-grey alien regolith with ripples and pebbles"),
+            new MaterialInfo("alien_grass", 3.5f, 3.2f, 0f, "Olive and teal alien moss-grass turf with dry patches"),
             new MaterialInfo("cobalt_ore", 2.0f, 6.0f, 1.0f, "Dark rock veined with glowing cyan cobalt crystal"),
             new MaterialInfo("crystal", 1.0f, 5.0f, 0f, "Faceted cyan-blue crystal with bright ridges"),
             new MaterialInfo("monolith", 2.0f, 2.0f, 1.0f, "Black alien obsidian with glowing cyan rune lines"),
@@ -196,8 +196,8 @@ public final class TextureGen {
         float pu = uu - (float) Math.floor(uu);
         float pv = fract(v * 2f);
         float seamDist = Math.min(Math.min(pu, 1f - pu) * 0.5f, Math.min(pv, 1f - pv) * 0.5f);
-        float seam = 1f - sstep(0f, 0.022f, seamDist);
-        float bevel = sstep(0.02f, 0.07f, seamDist);
+        float seam = 1f - sstep(0f, 0.014f, seamDist);
+        float bevel = sstep(0.012f, 0.05f, seamDist);
         // Subtle panel tint variation.
         int pid = Noise.hash((int) Math.floor(uu), (int) row, seed);
         float tint = ((pid & 0xFF) / 255f - 0.5f) * 0.06f;
@@ -218,9 +218,9 @@ public final class TextureGen {
         float g = baseG + tint + brushed * 0.02f;
         float b = baseB + tint * 0.8f + brushed * 0.02f;
         // Darker seams and grime streaks near seams, lighter rivets.
-        r = mix(r, dark ? 0.03f : 0.22f, seam * 0.85f);
-        g = mix(g, dark ? 0.032f : 0.21f, seam * 0.85f);
-        b = mix(b, dark ? 0.036f : 0.19f, seam * 0.85f);
+        r = mix(r, dark ? 0.035f : 0.46f, seam * 0.7f);
+        g = mix(g, dark ? 0.037f : 0.44f, seam * 0.7f);
+        b = mix(b, dark ? 0.042f : 0.41f, seam * 0.7f);
         float dirt = clamp01(grime * 0.35f + scratch * 0.25f);
         if (dark) {
             r = mix(r, 0.2f, dirt * 0.35f);
@@ -244,26 +244,25 @@ public final class TextureGen {
     private void paintPaintedMetal(Layers L, int i, float u, float v) {
         int seed = 211;
         float wear = n01(fbm(u, v, 5, 4, seed));
-        Noise.worley2(u * 9f, v * 9f, 9, seed + 3, worley);
-        float chipField = worley.f1 + (0.5f - wear) * 0.55f;
-        float chip = 1f - sstep(0.16f, 0.24f, chipField);
-        float chipEdge = (1f - sstep(0.22f, 0.32f, chipField)) - chip;
+        float flakes = n01(fbm(u + wear * 0.08f, v - wear * 0.05f, 14, 4, seed + 3));
+        float chip = sstep(0.66f, 0.72f, flakes * 0.85f + wear * 0.25f);
+        float chipEdge = sstep(0.6f, 0.67f, flakes * 0.85f + wear * 0.25f) - chip;
         float brushed = fbm(u, v, 28, 3, seed + 11);
         float scratchField = n01(fbm(u * 3f, v * 0.35f, 20, 2, seed + 17));
         float scratch = sstep(0.84f, 0.93f, scratchField);
         float grime = n01(fbm(u, v, 7, 4, seed + 23));
-        L.h[i] = 0.58f + brushed * 0.02f - chip * 0.22f - scratch * 0.12f + sstep(0.5f, 0.8f, wear) * 0.05f;
-        float pr = 0.80f, pg = 0.33f, pb = 0.055f; // amber-orange paint
-        float mr = 0.36f, mg = 0.37f, mb = 0.40f; // bare steel
-        float r = pr * (0.88f + brushed * 0.12f) - grime * 0.12f;
-        float g = pg * (0.88f + brushed * 0.12f) - grime * 0.10f;
-        float b = pb * (0.88f + brushed * 0.12f) - grime * 0.02f;
+        L.h[i] = 0.58f + brushed * 0.02f - chip * 0.2f - scratch * 0.12f + sstep(0.5f, 0.8f, wear) * 0.05f;
+        float pr = 0.82f, pg = 0.31f, pb = 0.05f;
+        float mr = 0.46f, mg = 0.47f, mb = 0.5f;
+        float r = pr * (0.86f + brushed * 0.14f) - grime * 0.14f;
+        float g = pg * (0.86f + brushed * 0.14f) - grime * 0.11f;
+        float b = pb * (0.86f + brushed * 0.14f) - grime * 0.02f;
         r = mix(r, mr, chip);
         g = mix(g, mg, chip);
         b = mix(b, mb, chip);
-        float edge = clamp01(chipEdge) * 0.7f;
-        r = mix(r, 0.12f, edge);
-        g = mix(g, 0.07f, edge);
+        float edge = clamp01(chipEdge) * 0.6f;
+        r = mix(r, 0.16f, edge);
+        g = mix(g, 0.08f, edge);
         b = mix(b, 0.04f, edge);
         r = mix(r, 0.62f, scratch * 0.8f);
         g = mix(g, 0.62f, scratch * 0.8f);
@@ -271,7 +270,7 @@ public final class TextureGen {
         L.r[i] = r;
         L.g[i] = g;
         L.b[i] = b;
-        L.rough[i] = clamp01(0.46f + grime * 0.16f + chip * (0.18f - grime * 0.1f) + scratch * 0.2f);
+        L.rough[i] = clamp01(0.44f + grime * 0.16f + chip * (0.2f - grime * 0.1f) + scratch * 0.2f);
         L.metal[i] = clamp01(0.15f + chip * 0.75f + scratch * 0.7f);
     }
 
@@ -402,14 +401,14 @@ public final class TextureGen {
         float cellGrad = 0.75f + 0.25f * (1f - (float) Math.sqrt((cu - 0.5f) * (cu - 0.5f) + (cv - 0.5f) * (cv - 0.5f)) * 1.2f);
         float n = fbm(u, v, 16, 3, seed);
         L.h[i] = 0.5f + cell * 0.22f + grid * 0.05f + n * 0.01f;
-        float cr = 0.015f * cellGrad + 0.02f, cg = 0.035f * cellGrad + 0.03f, cb = 0.11f * cellGrad + 0.08f;
-        cr += n * 0.008f;
-        cg += n * 0.01f;
-        cb += n * 0.02f;
+        float cr = 0.035f * cellGrad + 0.03f, cg = 0.085f * cellGrad + 0.055f, cb = 0.24f * cellGrad + 0.13f;
+        cr += n * 0.012f;
+        cg += n * 0.018f;
+        cb += n * 0.035f;
         float silver = 0.62f + n * 0.08f;
-        float r = mix(0.045f, cr, cell);
-        float g = mix(0.047f, cg, cell);
-        float b = mix(0.055f, cb, cell);
+        float r = mix(0.14f, cr, cell);
+        float g = mix(0.145f, cg, cell);
+        float b = mix(0.16f, cb, cell);
         r = mix(r, silver, grid);
         g = mix(g, silver * 1.01f, grid);
         b = mix(b, silver * 1.05f, grid);
@@ -428,7 +427,7 @@ public final class TextureGen {
         float pv = fract(v * 2f);
         float dseam = Math.min(Math.min(pu, 1f - pu) * 0.5f, Math.min(pv, 1f - pv) * 0.5f);
         float joint = 1f - sstep(0.0f, 0.022f, dseam);
-        float bevel = sstep(0.015f, 0.05f, dseam);
+        float bevel = sstep(0.01f, 0.035f, dseam);
         float big = fbm(u, v, 4, 5, seed);
         float fine = fbm(u, v, 40, 3, seed + 3);
         Noise.worley2(u * 5f, v * 5f, 5, seed + 5, worley);
@@ -482,22 +481,23 @@ public final class TextureGen {
     private void paintRegolith(Layers L, int i, float u, float v) {
         int seed = 907;
         float warp = fbm(u, v, 4, 3, seed);
-        float ripple = 0.5f + 0.5f * (float) Math.sin((u * 10f + warp * 0.8f + v * 2f) * 6.2831853f);
+        float ripple = 0.5f + 0.5f * (float) Math.sin((u * 6f + warp * 1.6f + v * 1.5f) * 6.2831853f);
+        ripple *= ripple;
         float dunes = fbm(u, v, 4, 4, seed + 3) * 0.5f + 0.5f;
         float grit = fbm(u, v, 64, 3, seed + 5);
         Noise.worley2(u * 18f, v * 18f, 18, seed + 7, worley);
-        float pebble = (1f - sstep(0.05f, 0.16f, worley.f1)) * sstep(0.55f, 0.8f, worley.cellHash);
+        float pebble = (1f - sstep(0.04f, 0.12f, worley.f1)) * sstep(0.68f, 0.86f, worley.cellHash);
         Noise.worley2(u * 5f, v * 5f, 5, seed + 9, worley);
         float rock = (1f - sstep(0.08f, 0.2f, worley.f1)) * sstep(0.6f, 0.85f, worley.cellHash);
-        float h = 0.5f + dunes * 0.16f + ripple * 0.045f + grit * 0.04f + pebble * 0.14f + rock * 0.3f;
+        float h = 0.5f + dunes * 0.14f + ripple * 0.02f + grit * 0.035f + pebble * 0.1f + rock * 0.24f;
         L.h[i] = h;
         float base = 0.4f + dunes * 0.1f + grit * 0.04f;
         float r = base + 0.12f + ripple * 0.02f;
         float g = base + 0.065f + ripple * 0.015f;
         float b = base + 0.005f;
-        r = mix(r, 0.2f, pebble * 0.8f);
-        g = mix(g, 0.19f, pebble * 0.8f);
-        b = mix(b, 0.19f, pebble * 0.8f);
+        r = mix(r, 0.28f, pebble * 0.6f);
+        g = mix(g, 0.25f, pebble * 0.6f);
+        b = mix(b, 0.23f, pebble * 0.6f);
         r = mix(r, 0.33f, rock * 0.8f);
         g = mix(g, 0.25f, rock * 0.8f);
         b = mix(b, 0.17f, rock * 0.8f);

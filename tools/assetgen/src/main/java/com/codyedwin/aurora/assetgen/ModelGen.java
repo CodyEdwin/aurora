@@ -56,12 +56,12 @@ public final class ModelGen {
         M_MONOLITH = addMat(glb, "monolith", 0.03f, 0.035f, 0.045f, 0.2f, 0.25f, 0.05f, 0.7f, 0.9f, 2.0f);
         M_BARK = addMat(glb, "alien_bark", 0.16f, 0.18f, 0.12f, 0.0f, 0.85f, 0, 0, 0, 1f);
         // Emissive-only support materials (no textures needed; flat PBR factors).
-        M_GLOW = addMat(glb, "engine_glow", 0.1f, 0.7f, 0.95f, 0.2f, 0.3f, 0.08f, 0.7f, 1.0f, 6.0f);
-        M_THRUSTER = addMat(glb, "thruster_orange", 1.0f, 0.42f, 0.1f, 0.1f, 0.4f, 1.0f, 0.36f, 0.06f, 6.0f);
-        M_RED = addMat(glb, "warn_red", 0.9f, 0.1f, 0.08f, 0.2f, 0.4f, 1.0f, 0.1f, 0.06f, 4.0f);
-        M_SCREEN = addMat(glb, "screen_glow", 0.1f, 0.8f, 0.75f, 0.1f, 0.2f, 0.06f, 0.75f, 0.7f, 3.0f);
+        M_GLOW = addMat(glb, "engine_glow", 0.05f, 0.4f, 0.6f, 0.2f, 0.3f, 0.06f, 0.55f, 0.9f, 1.5f);
+        M_THRUSTER = addMat(glb, "thruster_orange", 1.0f, 0.42f, 0.1f, 0.1f, 0.4f, 1.0f, 0.36f, 0.06f, 2.0f);
+        M_RED = addMat(glb, "warn_red", 0.9f, 0.1f, 0.08f, 0.2f, 0.4f, 1.0f, 0.1f, 0.06f, 2.0f);
+        M_SCREEN = addMat(glb, "screen_glow", 0.1f, 0.6f, 0.55f, 0.1f, 0.2f, 0.05f, 0.6f, 0.55f, 1.3f);
         M_GLASS = addMat(glb, "visor_glass", 0.02f, 0.045f, 0.08f, 0.9f, 0.06f, 0, 0, 0, 1f);
-        M_LAMP = addMat(glb, "lamp_warm", 1.0f, 0.8f, 0.55f, 0.1f, 0.3f, 1.0f, 0.72f, 0.42f, 5.0f);
+        M_LAMP = addMat(glb, "lamp_warm", 1.0f, 0.8f, 0.55f, 0.1f, 0.3f, 1.0f, 0.68f, 0.38f, 1.6f);
         M_FRAME = addMat(glb, "frame_metal", 0.2f, 0.21f, 0.24f, 0.85f, 0.4f, 0, 0, 0, 1f);
         return glb;
     }
@@ -229,24 +229,23 @@ public final class ModelGen {
     }
 
     private void solarArray(Geo g) {
-        g.boxAt(0, 0.15f, 0, 3.2f, 0.3f, 2.2f, M_CONCRETE);
-        g.strut(-1.2f, 0.3f, 0.6f, -1.2f, 2.1f, 0.6f, 0.1f, 0.08f, 8, M_FRAME);
-        g.strut(1.2f, 0.3f, 0.6f, 1.2f, 2.1f, 0.6f, 0.1f, 0.08f, 8, M_FRAME);
-        g.strut(-1.2f, 0.3f, -0.6f, -1.2f, 1.5f, -0.6f, 0.1f, 0.08f, 8, M_FRAME);
-        g.strut(1.2f, 0.3f, -0.6f, 1.2f, 1.5f, -0.6f, 0.1f, 0.08f, 8, M_FRAME);
+        g.boxAt(0, 0.2f, 0, 3.6f, 0.4f, 2.4f, M_CONCRETE);
+        g.boxAt(0, 0.75f, 0, 1.0f, 0.8f, 0.9f, M_DARK);
+        g.boxAt(0.51f, 0.78f, 0, 0.06f, 0.4f, 0.5f, M_SCREEN);
+        g.cylYAt(0, 0.4f, 0, 0.32f, 0.32f, 1.2f, 12, M_PAINT, true, true);
+        g.strut(-1.4f, 1.25f, 0f, -1.4f, 2.35f, 0f, 0.12f, 0.1f, 8, M_FRAME);
+        g.strut(1.4f, 1.25f, 0f, 1.4f, 2.35f, 0f, 0.12f, 0.1f, 8, M_FRAME);
         g.push();
-        g.translate(0, 2.0f, 0);
-        g.rotateX(-34);
-        g.box(4.4f, 0.1f, 3.1f, M_DARK);
-        g.boxAt(0, 0.07f, 0, 4.1f, 0.05f, 2.8f, M_SOLAR);
-        g.boxAt(0, 0.095f, 1.5f, 4.4f, 0.06f, 0.08f, M_FRAME);
-        g.boxAt(0, 0.095f, -1.5f, 4.4f, 0.06f, 0.08f, M_FRAME);
-        g.boxAt(0, 0.095f, 0, 0.06f, 0.07f, 3.1f, M_FRAME);
-        g.boxAt(2.15f, 0.095f, 0, 0.06f, 0.07f, 3.1f, M_FRAME);
-        g.boxAt(-2.15f, 0.095f, 0, 0.06f, 0.07f, 3.1f, M_FRAME);
+        g.translate(0, 2.55f, 0);
+        g.rotateX(-32);
+        g.box(4.7f, 0.16f, 3.3f, M_DARK);
+        g.boxAt(0, 0.1f, 0, 4.3f, 0.06f, 2.9f, M_SOLAR);
+        g.boxAt(0, 0.13f, 1.62f, 4.7f, 0.09f, 0.1f, M_FRAME);
+        g.boxAt(0, 0.13f, -1.62f, 4.7f, 0.09f, 0.1f, M_FRAME);
+        g.boxAt(0, 0.13f, 0, 0.08f, 0.1f, 3.3f, M_FRAME);
+        g.boxAt(2.32f, 0.13f, 0, 0.08f, 0.1f, 3.3f, M_FRAME);
+        g.boxAt(-2.32f, 0.13f, 0, 0.08f, 0.1f, 3.3f, M_FRAME);
         g.pop();
-        g.boxAt(1.5f, 0.5f, 0.9f, 0.5f, 0.5f, 0.35f, M_INTERIOR);
-        g.boxAt(1.5f, 0.55f, 1.09f, 0.3f, 0.2f, 0.03f, M_SCREEN);
     }
 
     private void cargoContainer(Geo g) {
@@ -488,17 +487,20 @@ public final class ModelGen {
             g.boxAt(sx * 1.52f, 1.3f, 2.4f, 0.06f, 0.5f, 3.6f, M_DARK);
             g.boxAt(sx * 1.0f, 2.72f, 1.4f, 0.5f, 0.14f, 1.2f, M_DECK);
         }
-        // Rear engine block and main engines.
-        g.boxAt(0, 1.8f, 5.0f, 4.6f, 1.7f, 2.4f, M_DARK);
-        g.boxAt(0, 2.75f, 4.7f, 2.6f, 0.2f, 1.8f, M_HULL);
+        // Rear engine block and main engines (white hull cladding with amber accents).
+        g.boxAt(0, 1.8f, 5.0f, 4.6f, 1.7f, 2.4f, M_HULL);
+        g.boxAt(0, 2.72f, 4.7f, 2.8f, 0.22f, 1.9f, M_PAINT);
+        g.boxAt(0, 1.25f, 6.25f, 4.4f, 0.4f, 0.2f, M_HAZARD);
         for (int sx = -1; sx <= 1; sx += 2) {
+            g.boxAt(sx * 1.35f, 1.9f, 6.22f, 0.6f, 0.9f, 0.08f, M_DARK);
             g.push();
             g.translate(sx * 1.75f, 1.9f, 5.6f);
             g.rotateX(90); // cylinder extends toward +Z
-            g.cylY(0.95f, 0.82f, 3.8f, 16, M_DARK, false, true);
-            g.cylYAt(0, 3.25f, 0, 0.86f, 0.9f, 0.4f, 16, M_FRAME, true, true);
+            g.cylY(0.95f, 0.82f, 3.8f, 16, M_HULL, false, true);
+            g.cylYAt(0, 1.2f, 0, 0.98f, 0.98f, 0.42f, 16, M_PAINT, false, false);
+            g.cylYAt(0, 2.3f, 0, 0.9f, 0.9f, 0.3f, 16, M_DARK, false, false);
+            g.cylYAt(0, 3.25f, 0, 0.86f, 0.9f, 0.4f, 16, M_DARK, true, true);
             g.cylYAt(0, 3.68f, 0, 0.72f, 0.72f, 0.12f, 16, M_GLOW, true, true);
-            g.cylYAt(0, 1.2f, 0, 0.99f, 0.99f, 0.3f, 16, M_PAINT, false, false);
             g.pop();
         }
         // Swept wings with orange accents and winglets.

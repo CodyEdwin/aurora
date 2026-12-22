@@ -19,6 +19,13 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
+## Current status (v0.1.0)
+- Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, game harness + vista renderer,
+  android APK packaging, tools/assetgen, tools/glslcheck, tools/qc. See docs/ROADMAP.md for the gap analysis.
+- Playable gameplay, UI, audio, orbit scene and networking are designed in docs/GAMEPLAY.md but NOT yet implemented;
+  `engine:gameplay`, `engine:ui`, `engine:audio` are scaffolds. Put new engine code in the owning `engine:*` module,
+  never in `game`, and new gameplay content only through `WorldLayout`/data so physics, rendering and netcode agree.
+
 ## Verification
 - `./gradlew test` — unit + simulation tests.
 - `./gradlew :tools:glslcheck:run` — real EGL/GLES 3.0 shader compilation of every shader pair.

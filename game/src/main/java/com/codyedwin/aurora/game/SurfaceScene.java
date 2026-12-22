@@ -1,0 +1,146 @@
+package com.codyedwin.aurora.game;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.codyedwin.aurora.core.math.Noise;
+import com.codyedwin.aurora.core.math.Rng;
+import com.codyedwin.aurora.physics.CollisionWorld;
+import com.codyedwin.aurora.render.RenderScene;
+import com.codyedwin.aurora.world.GrassField;
+import com.codyedwin.aurora.world.TerrainField;
+import com.codyedwin.aurora.world.TerrainStreamer;
+import com.codyedwin.aurora.world.WorldLayout;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Renders Vesper Frontier: streams terrain chunks, draws placed props, grass, the cobalt lake,
+ * flickering lights (nearest to the camera) and ambient particles (embers + dust motes).
+ */
+public final class SurfaceScene {
+    public final TerrainField terrain;
+    public final WorldLayout layout;
+    public final CollisionWorld collision;
+    public final TerrainStreamer streamer;
+    public final GrassField grass;
+    private final Matrix4 tmp = new Matrix4();
+    private final List<WorldLayout.LightSpec> sorted = new ArrayList<>();
+    private float time;
+    public String onlyModel = null;
+    public boolean drawGrass = true;
+    public boolean drawAmbientParticles = true;
+    public float grassRadius = 38f;
+
+    public SurfaceScene(int seed, CollisionWorld externalCollision) {
+        this.terrain = new TerrainField(seed);
+        this.collision = externalCollision != null ? externalCollision : new CollisionWorld(terrain::height);
+        this.layout = new WorldLayout(terrain);
+        layout.buildColliders(this.collision);
+        this.streamer = new TerrainStreamer(terrain);
+        this.grass = new GrassField(terrain);
+    }
+
+    public void populate(Content content, RenderScene scene, float dt) {
+        time += dt;
+        float camX = scene.camera.position.x;
+        float camY = scene.camera.position.y;
+        float camZ = scene.camera.position.z;
+        streamer.update(camX, camZ, scene);
+
+        // Props.
+        for (WorldLayout.Prop p : layout.props) {
+            if (onlyModel != null && !p.model.equals(onlyModel)) {
+                continue;
+            }
+            tmp.idt().translate(p.x, p.y, p.z).rotate(com.badlogic.gdx.math.Vector3.Y, p.yaw).scl(p.scale);
+            scene.draw(content.model(p.model), tmp);
+        }
+
+        // Grass.
+        if (drawGrass) {
+            grass.setRenderRadius(grassRadius);
+            grass.populate(scene, content.grassQuad, content.grassAtlasRef, camX, camY, camZ);
+        }
+
+        // Cobalt lake surface.
+        RenderScene.WaterDraw w = new RenderScene.WaterDraw();
+        w.transform.idt().translate(TerrainField.LAKE_X, TerrainField.WATER_LEVEL, TerrainField.LAKE_Z).scl(360f, 1f, 360f);
+        w.deepR = 0.015f;
+        w.deepG = 0.075f;
+        w.deepB = 0.11f;
+        w.absorption = 0.42f;
+        w.waveStrength = 0.32f;
+        scene.water.add(w);
+
+        // Nearest lights (up to the shader budget) with subtle flicker.
+        sorted.clear();
+        sorted.addAll(layout.lights);
+        sorted.sort(Comparator.comparingDouble(l -> {
+            float dx = l.x - camX, dy = l.y - camY, dz = l.z - camZ;
+            return dx * dx + dy * dy + dz * dz;
+        }));
+        int lightBudget = Math.min(sorted.size(), Math.min(scene.pointLights.size() + 18, 20));
+        for (int i = 0; i < lightBudget; i++) {
+            WorldLayout.LightSpec l = sorted.get(i);
+            float dx = l.x - camX, dz = l.z - camZ;
+            if (dx * dx + dz * dz > 150f * 150f) {
+                break;
+            }
+            float flicker = 1f;
+            if (l.flicker) {
+                float phase = l.x * 0.37f + l.z * 0.23f;
+                flicker = 0.82f + 0.12f * (float) Math.sin(time * 9.3f + phase) + 0.07f * (float) Math.sin(time * 23.1f + phase * 2.3f);
+            }
+            scene.pointLights.add(new RenderScene.PointLight().set(l.x, l.y, l.z, l.r, l.g, l.b, l.intensity * flicker, l.range));
+        }
+
+        if (drawAmbientParticles) {
+            addEmbers(scene, camX, camY, camZ);
+            addDust(scene, camX, camY, camZ);
+        }
+    }
+
+    private void addEmbers(RenderScene scene, float camX, float camY, float camZ) {
+        RenderScene.ParticleBatch add = scene.particles(true);
+        for (int li = 0; li < Math.min(sorted.size(), 8); li++) {
+            WorldLayout.LightSpec l = sorted.get(li);
+            float dx = l.x - camX, dz = l.z - camZ;
+            if (dx * dx + dz * dz > 70f * 70f) {
+                continue;
+            }
+            for (int i = 0; i < 10; i++) {
+                float seed = li * 31f + i * 7.7f;
+                float cycle = 2.6f + (i % 4) * 0.6f;
+                float age = ((time + seed * 0.37f) % cycle) / cycle;
+                float ang = seed + age * 3.2f;
+                float rad = 0.15f + age * 0.7f + (i % 3) * 0.12f;
+                float x = l.x + (float) Math.cos(ang) * rad;
+                float z = l.z + (float) Math.sin(ang) * rad;
+                float y = l.y - 0.15f + age * 2.3f;
+                float fade = (1f - age) * Math.min(1f, age * 8f);
+                add.add(x, y, z, 0.085f * (0.6f + 0.6f * fade), l.r * 2.6f, l.g * 1.9f, l.b * 1.2f, 0.85f * fade, 1f, 1f, seed, 0f);
+            }
+        }
+    }
+
+    private void addDust(RenderScene scene, float camX, float camY, float camZ) {
+        RenderScene.ParticleBatch alpha = scene.particles(false);
+        for (int i = 0; i < 26; i++) {
+            Rng rnd = new Rng(5000 + i);
+            float bx = rnd.range(-11f, 11f);
+            float by = rnd.range(-4f, 6f);
+            float bz = rnd.range(-11f, 11f);
+            float drift = time * rnd.range(0.08f, 0.22f);
+            float x = camX + ((bx + drift) % 22f + 22f) % 22f - 11f;
+            float y = camY + by + (float) Math.sin(time * 0.4f + i) * 0.4f;
+            float z = camZ + ((bz - drift * 0.6f) % 22f + 22f) % 22f - 11f;
+            float tw = 0.55f + 0.45f * (float) Math.sin(time * 1.3f + i * 2.1f);
+            alpha.add(x, y, z, 0.06f + (i % 4) * 0.02f, 1.25f, 1.0f, 0.72f, 0.32f * tw, 1f, 0f, i * 1.3f, 0.4f);
+        }
+    }
+
+    /** Pulsing cyan motes around the monolith ring and crystal clusters (called by gameplay ambience if desired). */
+    public float noiseAt(float x, float z, int seed) {
+        return Noise.fbm2(x, z, 3, 2f, 0.5f, seed);
+    }
+}

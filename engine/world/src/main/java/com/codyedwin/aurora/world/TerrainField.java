@@ -208,11 +208,15 @@ public final class TerrainField {
         regolith = Math.max(regolith * (outpost * 1.0f) + Easing.smoothstep(WATER_LEVEL + 1.6f, WATER_LEVEL + 0.1f, h) * 0.8f, outpost * 0.9f);
         regolith = Math.max(regolith, (1f - dawnBiome) * 0.22f * (1f - flats * 0.3f));
 
+        regolith = Math.max(regolith, 0.02f);
+        grass = Math.max(grass, 0f);
+        rock = Math.max(rock, 0f);
+        cobalt = Math.max(cobalt, 0f);
         float sum = regolith + grass + rock + cobalt;
-        out[0] = Math.max(regolith, 0.02f) / Math.max(sum, 0.02f);
-        out[1] = Math.max(grass, 0f) / Math.max(sum, 0.02f);
-        out[2] = Math.max(rock, 0f) / Math.max(sum, 0.02f);
-        out[3] = Math.max(cobalt, 0f) / Math.max(sum, 0.02f);
+        out[0] = regolith / sum;
+        out[1] = grass / sum;
+        out[2] = rock / sum;
+        out[3] = cobalt / sum;
     }
 
     /** Convenience: grass coverage 0..1 at a point (used for foliage scattering). */

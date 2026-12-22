@@ -29,13 +29,13 @@ public final class QualitySettings {
     public int maxSpotLights = 12;
 
     // Post look tuning.
-    public float bloomIntensity = 0.09f;
-    public float bloomThreshold = 1.05f;
+    public float bloomIntensity = 0.055f;
+    public float bloomThreshold = 1.15f;
     public float bloomKnee = 0.6f;
-    public float shaftsIntensity = 0.55f;
-    public float saturation = 1.08f;
-    public float contrast = 1.06f;
-    public float temperature = 0.12f;
+    public float shaftsIntensity = 0.35f;
+    public float saturation = 1.12f;
+    public float contrast = 1.09f;
+    public float temperature = 0.1f;
     public float tint = 0.0f;
     public float vignetteStrength = 0.32f;
     public float grainStrength = 0.022f;

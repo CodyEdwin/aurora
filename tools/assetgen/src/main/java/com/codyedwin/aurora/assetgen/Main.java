@@ -31,6 +31,15 @@ public final class Main {
         if (only.isEmpty() || only.equals("models")) {
             new ModelGen(out).generateAll(force);
         }
+        if (only.isEmpty() || only.equals("ui")) {
+            if (force || !java.nio.file.Files.exists(out.resolve("generated/ui/ui_font.png"))) {
+                FontAndFoliageGen.generateFont(out, FontAndFoliageGen.FONT_REGULAR, "ui_font");
+                FontAndFoliageGen.generateFont(out, FontAndFoliageGen.FONT_BOLD, "ui_font_bold");
+            }
+            if (force || !java.nio.file.Files.exists(out.resolve("generated/textures/grass_blades.png"))) {
+                FontAndFoliageGen.generateGrassCard(out);
+            }
+        }
         System.out.println("[assetgen] done in " + (System.currentTimeMillis() - start) + " ms -> " + out.toAbsolutePath());
     }
 }

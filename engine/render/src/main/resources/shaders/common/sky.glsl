@@ -154,12 +154,12 @@ vec3 skyRadiance(vec3 dir, bool withBodies, bool withClouds) {
     float sunCos = max(dot(dir, uSunDir), 0.0);
     vec3 col = mix(uHorizonColor, uZenithColor, pow(up, 0.45));
     col += uSunsetColor * exp(-up * 5.5) * pow(sunCos, 2.2) * 0.9;
-    col += uSunDiscColor * (pow(sunCos, 5.0) * 0.04 + pow(sunCos, 36.0) * 0.15 + pow(sunCos, 600.0) * 0.85);
+    col += uSunDiscColor * (pow(sunCos, 6.0) * 0.022 + pow(sunCos, 40.0) * 0.12 + pow(sunCos, 600.0) * 0.8);
     // Solar disc (only above the horizon).
     float disc = smoothstep(0.99962, 0.99988, sunCos);
     col += uSunDiscColor * disc * 26.0 * smoothstep(-0.035, 0.01, dir.y);
     // Horizon haze band.
-    col = mix(col, uHorizonColor * 1.08 + uSunsetColor * pow(sunCos, 3.0) * 0.4, exp(-up * 22.0) * 0.55);
+    col = mix(col, uHorizonColor * 1.04 + uSunsetColor * pow(sunCos, 3.0) * 0.35, exp(-up * 26.0) * 0.34);
     if (dir.y < 0.0) {
         col = mix(col, uGroundColor, smoothstep(0.0, -0.06, dir.y));
     }

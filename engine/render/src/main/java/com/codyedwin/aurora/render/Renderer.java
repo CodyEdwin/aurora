@@ -99,7 +99,6 @@ public final class Renderer implements Disposable {
     private final float[] waterData = new float[8 * 20];
     private GpuMesh particleQuad;
     private int particleCapacity = 256;
-    private GpuMesh grassQuad;
 
     private int exposureIndex;
     private boolean firstExposureFrame = true;
@@ -121,6 +120,7 @@ public final class Renderer implements Disposable {
     private final float[] tmpFloats = new float[24 * 4];
     private final float[] tmpFloats2 = new float[12 * 4];
     private final float[] tmpFloats3 = new float[12 * 4];
+    private final float[] tmpPointColors = new float[24 * 4];
     private final float[] cascadeFloatArray = new float[4 * 16];
 
     public Renderer(int backWidth, int backHeight, QualitySettings quality) {
@@ -186,10 +186,6 @@ public final class Renderer implements Disposable {
                 new float[] {-0.5f, -0.5f, 0, 0, 0, 0.5f, -0.5f, 0, 1, 0, 0.5f, 0.5f, 0, 1, 1, -0.5f, 0.5f, 0, 0, 1},
                 new int[] {0, 1, 2, 0, 2, 3}, 4);
         particleQuad.setInstances(VertexLayout.builder().add(4, 4).add(5, 4).add(6, 4).build(), new float[particleCapacity * 12], particleCapacity);
-        // Foliage card: x in [-0.5, 0.5], y in [0, 1].
-        grassQuad = new GpuMesh(VertexLayout.builder().add(0, 3).add(1, 2).build(),
-                new float[] {-0.5f, 0f, 0f, 0f, 1f, 0.5f, 0f, 0f, 1f, 1f, 0.5f, 1f, 0f, 1f, 0f, -0.5f, 1f, 0f, 0f, 0f},
-                new int[] {0, 1, 2, 0, 2, 3}, 4);
     }
 
     private void createEnvironmentTargets() {
@@ -491,8 +487,10 @@ public final class Renderer implements Disposable {
         p.setUniformf("uGasGiantLight", env.sunDir.dot(ggRight), env.sunDir.dot(ggUp), -env.sunDir.dot(env.gasGiantDir));
         p.setUniformf("uGasGiantRadius", bodies ? env.gasGiantRadius : 0f);
         float day = env.dayFactor;
-        p.setUniformf("uGasGiantColorA", 0.92f * env.sunDiscColor.x * 0.4f + 0.35f * day, 0.74f * env.sunDiscColor.y * 0.4f + 0.28f * day, 0.55f * env.sunDiscColor.z * 0.4f + 0.22f * day);
-        p.setUniformf("uGasGiantColorB", 0.48f * env.sunDiscColor.x * 0.4f + 0.2f * day, 0.3f * env.sunDiscColor.y * 0.4f + 0.15f * day, 0.22f * env.sunDiscColor.z * 0.4f + 0.13f * day);
+        float invSun = 1f / Math.max(env.sunIntensity, 0.001f);
+        float sr = env.sunDiscColor.x * invSun, sg = env.sunDiscColor.y * invSun, sb = env.sunDiscColor.z * invSun;
+        p.setUniformf("uGasGiantColorA", 0.92f * sr * (0.35f + 0.65f * day), 0.66f * sg * (0.35f + 0.65f * day), 0.46f * sb * (0.35f + 0.65f * day));
+        p.setUniformf("uGasGiantColorB", 0.5f * sr * (0.35f + 0.65f * day), 0.3f * sg * (0.35f + 0.65f * day), 0.24f * sb * (0.35f + 0.65f * day));
         // Ring plane normal: tilted so the rings arc diagonally across the sky.
         Vector3 ringNormal = gasRingNormal.set(ggUp).scl(0.72f).add(tmpA.set(ggRight).scl(0.58f)).add(tmpA.set(env.gasGiantDir).scl(0.2f)).nor();
         p.setUniformf("uRingNormal", ringNormal);
@@ -597,6 +595,10 @@ public final class Renderer implements Disposable {
             gl.glViewport(0, 0, shadowResolution, shadowResolution);
             gl.glDepthMask(true);
             gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+            int fboStatus = gl.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+            if (fboStatus != GL30.GL_FRAMEBUFFER_COMPLETE && System.getProperty("starfall.debugshadow") != null) {
+                Gdx.app.error("AuroraShadow", "shadow FBO incomplete: 0x" + Integer.toHexString(fboStatus) + " cascade " + c);
+            }
             staticProg.bind();
             staticProg.setUniformMatrix("uViewProj", cascadeMatrices[c]);
             for (RenderScene.StaticBatch batch : scene.staticBatches) {
@@ -745,8 +747,10 @@ public final class Renderer implements Disposable {
                 if (b.count == 0) {
                     continue;
                 }
-                if (b.mesh == grassQuad) {
-                    ensureGrassCapacity(b.count);
+                if (b.count > b.meshCapacity) {
+                    int cap = Math.max(b.count, Math.max(256, b.meshCapacity * 2));
+                    b.mesh.setInstances(VertexLayout.builder().add(4, 4).add(5, 4).add(6, 4).build(), new float[cap * 12], cap);
+                    b.meshCapacity = cap;
                 }
                 b.mesh.updateInstances(b.data, b.count);
                 gl.glActiveTexture(GL20.GL_TEXTURE0);
@@ -757,16 +761,6 @@ public final class Renderer implements Disposable {
             RenderState.cull(GL20.GL_BACK);
         }
         gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
-    }
-
-    private int grassCapacity = 64;
-
-    private void ensureGrassCapacity(int count) {
-        if (count <= grassCapacity) {
-            return;
-        }
-        grassCapacity = Math.max(count, grassCapacity * 2);
-        grassQuad.setInstances(VertexLayout.builder().add(4, 4).add(5, 4).add(6, 4).build(), new float[grassCapacity * 12], grassCapacity);
     }
 
     private void bindMaterial(ShaderProgram p, Material m) {
@@ -914,6 +908,7 @@ public final class Renderer implements Disposable {
         light.setUniformf("uEnvIntensity", env.envIntensity);
         light.setUniformf("uEnvMaxMip", envPrefilterLevels - 1f);
         light.setUniformf("uSsaoStrength", quality.ssao ? 1f : 0f);
+        light.setUniformf("uDebugShadow", "1".equals(System.getProperty("starfall.debugshadow")) ? 1f : 0f);
         bindSkyUniforms(light, env);
         bindFogUniforms(light, env);
         // Shadows.
@@ -942,15 +937,15 @@ public final class Renderer implements Disposable {
             tmpFloats[o + 1] = l.position.y;
             tmpFloats[o + 2] = l.position.z;
             tmpFloats[o + 3] = l.range;
-            tmpFloats2[o] = l.r * l.intensity;
-            tmpFloats2[o + 1] = l.g * l.intensity;
-            tmpFloats2[o + 2] = l.b * l.intensity;
-            tmpFloats2[o + 3] = 1f;
+            tmpPointColors[o] = l.r * l.intensity;
+            tmpPointColors[o + 1] = l.g * l.intensity;
+            tmpPointColors[o + 2] = l.b * l.intensity;
+            tmpPointColors[o + 3] = 1f;
         }
         light.setUniformi("uPointLightCount", pc);
         if (pc > 0) {
             light.setUniform4fv("uPointPosRange", tmpFloats, 0, pc * 4);
-            light.setUniform4fv("uPointColor", tmpFloats2, 0, pc * 4);
+            light.setUniform4fv("uPointColor", tmpPointColors, 0, pc * 4);
         }
         int sc = Math.min(scene.spotLights.size(), Math.min(quality.maxSpotLights, RenderScene.MAX_SPOT_LIGHTS));
         for (int i = 0; i < sc; i++) {
@@ -1313,7 +1308,6 @@ public final class Renderer implements Disposable {
         fsTriangle.dispose();
         waterQuad.dispose();
         particleQuad.dispose();
-        grassQuad.dispose();
         shaders.dispose();
         materialLibrary.dispose();
     }

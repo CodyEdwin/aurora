@@ -27,6 +27,7 @@ android {
         main {
             manifest.srcFile 'src/main/AndroidManifest.xml'
             assets.srcDirs = [rootProject.file('assets'), rootProject.file('engine/render/src/main/resources')]
+            jniLibs.srcDirs += [layout.buildDirectory.dir('generated/jniLibs')]
         }
     }
 
@@ -54,9 +55,48 @@ configurations.all {
     }
 }
 
+configurations {
+    gdxNativesArm64
+    gdxNativesArmV7
+}
+
 dependencies {
     implementation project(':game')
     implementation "com.badlogicgames.gdx:gdx-backend-android:${gdxVersion}"
+    gdxNativesArm64 "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-arm64-v8a"
+    gdxNativesArmV7 "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-armeabi-v7a"
+}
+
+// Extracts libgdx.so from the LibGDX AAR-style native jars into jniLibs so AGP packages them.
+def syncGdxNatives = tasks.register('syncGdxNatives') {
+    def outRoot = layout.buildDirectory.dir('generated/jniLibs')
+    dependsOn configurations.gdxNativesArm64, configurations.gdxNativesArmV7
+    doLast {
+        def copy = { conf, abi ->
+            conf.singleFile.with { jarFile ->
+                def zf = new java.util.zip.ZipFile(jarFile)
+                try {
+                    zf.entries().each { entry ->
+                        if (entry.name.endsWith('.so')) {
+                            def target = new File(outRoot.get().asFile, abi + '/' + new File(entry.name).name)
+                            target.parentFile.mkdirs()
+                            zf.getInputStream(entry).withCloseable { input ->
+                                target.withOutputStream { out -> out << input }
+                            }
+                        }
+                    }
+                } finally {
+                    zf.close()
+                }
+            }
+        }
+        copy(configurations.gdxNativesArm64, 'arm64-v8a')
+        copy(configurations.gdxNativesArmV7, 'armeabi-v7a')
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn syncGdxNatives
 }
 
 tasks.configureEach { task ->

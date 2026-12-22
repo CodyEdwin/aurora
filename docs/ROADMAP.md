@@ -1,0 +1,37 @@
+# Roadmap & Gap Analysis — Aurora Engine / Starfall: Helios Reach
+
+## What v0.1.0 is
+A working Android-first LibGDX engine + procedural open-world vertical slice built by one autonomous agent in one
+session: modern deferred HDR renderer (verified on real GLES 3.0 + desktop GL), deterministic 896 m world with five
+distinct regions and hero landmarks, 22 generated GLB models + 15 PBR material sets, physics, tests, screenshot/QC
+harness and a packaged APK. It is a **foundation**, not a finished game.
+
+## Honest gap analysis vs Starfield / Creation Engine 2
+| Dimension | Starfield-class target | Aurora v0.1.0 | Gap closure plan |
+| --- | --- | --- | --- |
+| Renderer architecture | Hybrid deferred/forward+, temporal AA, SSR, volumetrics, hardware RT options, aggressive GPU culling | Deferred HDR PBR, CSM, SSAO, IBL, bloom, auto-exposure, ACES, FXAA, sun shafts, fog | Add clustered light culling (or Forward+), TAA, SSR, volumetric fog/clouds, GPU culling, Vulkan backend later |
+| Content & art | Hand-crafted AAA assets, scanned materials, motion-captured animation, bespoke lighting per location | 100% procedural textures/models, 22 GLB props, 1 skinned enemy rig (6 clips) | Blender-authored / CC0 scanned PBR sets, skinned humanoid + weapon animation sets, set-dressing passes, art direction bibles |
+| World scale | 1,000+ procgen planets with hand-built POIs, fully streaming, ground-to-orbit | One 896 m region with 5 named areas, 64 m streamed chunks, meshes rebuilt on demand | Chunk disk cache/async build, planet-scale procgen + POI system, LOD impostors, region streaming, land-to-orbit transition |
+| Gameplay | Full FPS/RPG/space sim, modular ships, outposts, crafting, companions, questlines | Design in `docs/GAMEPLAY.md`; physics + world data ready; no gameplay code yet | Milestone 1: player/weapons/enemies/scanner/quests/HUD (see GAMEPLAY.md) |
+| Multiplayer | Co-op/instancing at platform scale | Netty + relay + lobby design documented, not implemented | Milestone 2: `engine:net` + `tools:relay` + lobby UI, loopback tests |
+| Android | Multi-year device tuning, ETC2/ASTC textures, thermal management | APK builds with GLES 3.0, arm64-v8a + armeabi-v7a natives, KBM-ready manifest | Device profiling, ASTC/ETC2 texture pipeline, render-scale/adaptive quality, thermal throttling heuristics, touch UI |
+| Audio | Licensed music, FMOD/Wwise-quality mix | none yet | Procedural SFX synthesis first, then licensed/CC0 sound + music |
+| Tooling | Full editor, hot reload, profiling suite | Headless harness, QC, GLES validator, assetgen CLI, deterministic world | RenderDoc/debug overlays, in-game console, asset hot-reload watcher |
+
+## Milestones
+- **v0.1.0 (this release)** — engine core, assets, renderer, world "Vesper Frontier", physics, harness, gallery, Android APK, docs.
+- **v0.2.0 — First playable surface loop**: player controller + capsule collision, VK-7 rifle, scanner, mining cutter,
+  Sentinel/Wisp AI, HUD, title/pause/inventory, quests, save/load; touch overlay + Android mouse capture.
+- **v0.3.0 — Vesper Orbit**: Aurora-7 flight/combat, planet horizon, relay station, raider AI, land/launch transitions.
+- **v0.4.0 — Multiplayer**: `engine:net` (Netty), `tools:relay`, LAN discovery, passphrase lobby, host/join/direct
+  connect, co-op surface + orbit, loopback integration tests.
+- **v0.5.0 — Art & performance pass**: authored/CC0 PBR asset packs, TAA, clustered lights, volumetric fog, mobile
+  texture compression, device benchmarks.
+
+## Known limitations of v0.1.0
+- Screenshots on this machine come from Mesa **llvmpipe software rendering** (no GPU); frame time ~1.6 s at 1280×720 is
+  not representative of Android hardware.
+- `Vistas` framing is tuned by eye on software renders; a few compositions (e.g., wreck foreground) are darker than desired.
+- The renderer is split across a few large files (`Renderer.java` orchestrates all passes); extracting `ShadowSystem`,
+  `EnvironmentBaker` and `PostStack` is planned refactoring.
+- `android` launcher disables audio (audio module scaffold only) and has no touch overlay yet.
