@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.badlogic.gdx.math.Vector3;
 import com.codyedwin.aurora.gameplay.input.GameAction;
 import com.codyedwin.aurora.gameplay.input.InputState;
+import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipModule;
 import org.junit.jupiter.api.Test;
 
 class OrbitSimulationTest {
@@ -48,10 +50,12 @@ class OrbitSimulationTest {
         InputState in = new InputState();
         in.lookDeltaX = (float) Math.toRadians(40);
         sim.update(1f / 60f, in);
-        assertEquals(40f, sim.yawDeg, 1e-3f);
+        float expectedYaw = 40f * sim.turnRate / 102f;
+        assertEquals(expectedYaw, sim.yawDeg, 1e-3f);
         Vector3 turned = sim.forward(new Vector3());
-        assertEquals((float) Math.sin(Math.toRadians(40)), turned.x, 0.02f);
-        assertEquals(-(float) Math.cos(Math.toRadians(40)), turned.z, 0.02f);
+        double yr = Math.toRadians(expectedYaw);
+        assertEquals((float) Math.sin(yr), turned.x, 0.02f);
+        assertEquals(-(float) Math.cos(yr), turned.z, 0.02f);
         in.endFrame();
         in.lookDeltaY = (float) Math.toRadians(500);
         sim.update(1f / 60f, in);
@@ -133,14 +137,18 @@ class OrbitSimulationTest {
         InputState in = new InputState();
         sim.update(1f / 60f, in);
         in.endFrame();
-        assertEquals(53f, sim.shield, 0.01f);
-        assertEquals(100f, sim.hull, 0.01f);
+        assertEquals(sim.maxShield - 7f, sim.shield, 0.01f);
+        assertEquals(sim.maxHull, sim.hull, 0.01f);
         boolean sawHit = sim.events().stream().anyMatch(e -> e.type == OrbitEvent.Type.PLAYER_HIT);
         assertTrue(sawHit);
-        sim.damage(60f);
+        // Shield absorbs damage first, then hull takes the remainder.
+        float shieldLeft = sim.shield;
+        sim.damage(shieldLeft);
         assertEquals(0f, sim.shield, 1e-4f);
-        assertEquals(93f, sim.hull, 1e-3f);
-        sim.damage(500f);
+        assertEquals(sim.maxHull, sim.hull, 1e-3f);
+        sim.damage(30f);
+        assertEquals(sim.maxHull - 30f, sim.hull, 1e-3f);
+        sim.damage(9999f);
         assertFalse(sim.alive);
         sim.update(1f / 60f, new InputState());
         assertFalse(sim.alive);
@@ -175,6 +183,74 @@ class OrbitSimulationTest {
         assertTrue(dist >= a.radius + 4.4f, "pushed out: " + dist);
         assertTrue(sim.shield < 60f);
         assertTrue(sim.events().stream().anyMatch(e -> e.type == OrbitEvent.Type.HIT_ASTEROID));
+    }
+
+    @Test
+    void blueprintStatsDriveSpeedHullShieldWeaponsAndShieldRegen() {
+        OrbitSimulation starter = new OrbitSimulation(31);
+        assertEquals("Aurora-7", starter.shipName);
+        assertTrue(starter.maxSpeed > 90f);
+        assertTrue(starter.cannons == 1);
+        // Heavy armour: more mass, no extra thrust -> slower but much tougher.
+        ShipBlueprint heavy = ShipBlueprint.starterShip();
+        heavy.name = "Bulwark";
+        heavy.place(0, 1, 0, ShipModule.HULL, null, true);
+        heavy.place(0, -1, 0, ShipModule.HULL, null, true);
+        heavy.place(1, 0, 1, ShipModule.HULL, null, true);
+        heavy.place(-1, 0, 1, ShipModule.SHIELD, null, true);
+        heavy.place(0, 0, -2, ShipModule.POWER, null, true);
+        heavy.place(1, 0, 2, ShipModule.ENGINE, null, true);
+        OrbitSimulation tank = new OrbitSimulation(31, heavy);
+        assertEquals("Bulwark", tank.shipName);
+        assertTrue(tank.maxHull > starter.maxHull + 60f, "hull " + tank.maxHull + " vs " + starter.maxHull);
+        assertTrue(tank.maxShield > starter.maxShield, "shield " + tank.maxShield + " vs " + starter.maxShield);
+        // Extra engines on a light frame -> faster than the starter.
+        ShipBlueprint racer = ShipBlueprint.starterShip();
+        racer.name = "Dart";
+        racer.remove(0, 0, 1, null, true);
+        racer.remove(0, 0, -1, null, true);
+        racer.remove(1, 0, 0, null, true);
+        racer.remove(-1, 0, 0, null, true);
+        racer.remove(1, 0, -1, null, true);
+        racer.place(0, 0, 1, ShipModule.ENGINE, null, true);
+        racer.place(0, 0, -1, ShipModule.POWER, null, true);
+        // The starter engine at (0,0,2) plus the new one at (0,0,1) give twin thrust.
+        assertTrue(racer.isValid(), racer.validate().toString());
+        OrbitSimulation fast = new OrbitSimulation(31, racer);
+        assertEquals("Dart", fast.shipName);
+        assertTrue(fast.maxSpeed > starter.maxSpeed, "fast " + fast.maxSpeed + " vs " + starter.maxSpeed);
+        assertTrue(fast.turnRate > tank.turnRate);
+        // Unarmed ship cannot fire; extra cannons increase per-shot output.
+        ShipBlueprint unarmed = ShipBlueprint.starterShip();
+        unarmed.remove(1, 0, -1, null, true);
+        assertTrue(unarmed.isValid());
+        OrbitSimulation noGun = new OrbitSimulation(31, unarmed);
+        assertEquals(0, noGun.cannons);
+        InputState in = new InputState();
+        in.press(GameAction.FIRE);
+        in.hold(GameAction.FIRE);
+        step(noGun, in, 0.5f);
+        assertEquals(0, noGun.shotsFired);
+        assertTrue(noGun.events().stream().noneMatch(e -> e.type == OrbitEvent.Type.SHOT));
+        ShipBlueprint twin = ShipBlueprint.starterShip();
+        twin.place(-1, 0, -1, ShipModule.CANNON, null, true);
+        twin.place(2, 0, 0, ShipModule.POWER, null, true);
+        assertTrue(twin.isValid(), twin.validate().toString());
+        OrbitSimulation twoGuns = new OrbitSimulation(31, twin);
+        assertEquals(2, twoGuns.cannons);
+        assertTrue(twoGuns.shotDamage > starter.shotDamage, "two cannons fold damage into stats");
+        // Shield regenerates after 4 s without taking damage.
+        OrbitSimulation regen = new OrbitSimulation(31);
+        for (OrbitSimulation.Raider rd : regen.raiders) {
+            rd.state = 2;
+            rd.respawnTimer = 999f;
+        }
+        regen.damage(15f);
+        float afterHit = regen.shield;
+        step(regen, new InputState(), 3.5f);
+        assertTrue(regen.shield <= afterHit + 0.01f, "no regen inside the 4 s delay");
+        step(regen, new InputState(), 1.5f);
+        assertTrue(regen.shield > afterHit, "shield regen after delay");
     }
 
     @Test

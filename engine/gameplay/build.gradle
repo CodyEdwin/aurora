@@ -6,5 +6,6 @@ dependencies {
     api project(':engine:physics')
     api project(':engine:audio')
     api project(':engine:world')
+    api project(':engine:sandbox')
     api "com.badlogicgames.gdx:gdx:${gdxVersion}"
 }

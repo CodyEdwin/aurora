@@ -5,6 +5,7 @@ import com.codyedwin.aurora.core.math.Easing;
 import com.codyedwin.aurora.core.math.Rng;
 import com.codyedwin.aurora.gameplay.input.GameAction;
 import com.codyedwin.aurora.gameplay.input.InputState;
+import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,13 +21,8 @@ import java.util.List;
  */
 public final class OrbitSimulation {
     public static final float ARENA_RADIUS = 1400f;
-    public static final float MIN_SPEED = 60f;
-    public static final float MAX_SPEED = 280f;
-    public static final float BOOST_MULT = 1.8f;
-    public static final float FIRE_COOLDOWN = 0.14f;
     public static final float FIRE_RANGE = 600f;
     public static final float AIM_COS = 0.985f; // ~10 degree assist cone
-    public static final float SHOT_DAMAGE = 14f;
     public static final float DOCK_RADIUS = 55f;
     public static final float PLANET_RADIUS = 2400f;
     public static final Vector3 PLANET_CENTER = new Vector3(0f, -2560f, 0f);
@@ -51,7 +47,12 @@ public final class OrbitSimulation {
         public float phase;
     }
 
-    // ---- ship state ----
+    // ---- ship state (limits derived from the built ShipBlueprint) ----
+    public final ShipBlueprint blueprint;
+    public final String shipName;
+    public final float minSpeed, maxSpeed, boostMult, turnRate;
+    public final float maxHull, maxShield, shieldRegen, shotDamage, fireCooldownTime;
+    public final int cannons;
     public final Vector3 position = new Vector3();
     public final Vector3 velocity = new Vector3();
     public float yawDeg, pitchDeg, rollDeg;
@@ -59,10 +60,10 @@ public final class OrbitSimulation {
     public float speed;
     public float boostEnergy = 100f;
     public boolean boosting;
-    public float hull = 100f, maxHull = 100f;
-    public float shield = 60f, maxShield = 60f;
+    public float hull, shield;
     public float fireCooldown;
     public float hitCooldown;
+    public float damageTimer;
     public int kills;
     public int shotsFired;
     public boolean alive = true;
@@ -76,8 +77,28 @@ public final class OrbitSimulation {
     private final long seed;
     private final Vector3 tmp = new Vector3();
 
+    /** Defaults to the free starter ship (Aurora-7) so tests and demos work without a shipyard. */
     public OrbitSimulation(long seed) {
+        this(seed, ShipBlueprint.starterShip());
+    }
+
+    /** Flies a player-built ship: blueprint stats define speed, hull, shield, weapons and handling. */
+    public OrbitSimulation(long seed, ShipBlueprint blueprint) {
         this.seed = seed;
+        ShipBlueprint source = blueprint != null && blueprint.moduleCount() > 0 ? blueprint : ShipBlueprint.starterShip();
+        this.blueprint = ShipBlueprint.deserialize(source.serialize());
+        this.shipName = this.blueprint.name;
+        ShipBlueprint.Stats st = this.blueprint.stats();
+        this.maxSpeed = st.maxSpeed;
+        this.minSpeed = Math.max(40f, st.maxSpeed * 0.28f);
+        this.boostMult = st.boostMult;
+        this.turnRate = st.turnRate;
+        this.maxHull = st.hull;
+        this.maxShield = st.shield;
+        this.shieldRegen = st.shieldRegen;
+        this.shotDamage = st.weaponDamage;
+        this.cannons = st.cannons;
+        this.fireCooldownTime = st.weaponRate > 0f ? Math.max(0.07f, 1f / st.weaponRate) : 0f;
         buildField();
         reset();
     }
@@ -111,13 +132,14 @@ public final class OrbitSimulation {
         pitchDeg = 0f;
         rollDeg = 0f;
         throttle = 0.35f;
-        speed = MIN_SPEED + throttle * (MAX_SPEED - MIN_SPEED);
+        speed = minSpeed + throttle * (maxSpeed - minSpeed);
         boostEnergy = 100f;
         boosting = false;
         hull = maxHull;
         shield = maxShield;
         fireCooldown = 0f;
         hitCooldown = 0f;
+        damageTimer = 0f;
         kills = 0;
         shotsFired = 0;
         alive = true;
@@ -172,12 +194,18 @@ public final class OrbitSimulation {
             return;
         }
         time += dt;
-        // ---- steering ----
-        yawDeg += (float) Math.toDegrees(in.lookDeltaX);
-        pitchDeg = Easing.clamp(pitchDeg + (float) Math.toDegrees(in.lookDeltaY), -70f, 70f);
+        // ---- steering (heavier ships turn slower via blueprint turnRate) ----
+        float steer = turnRate / 102f;
+        yawDeg += (float) Math.toDegrees(in.lookDeltaX) * steer;
+        pitchDeg = Easing.clamp(pitchDeg + (float) Math.toDegrees(in.lookDeltaY) * steer, -70f, 70f);
         float rollAxis = (in.isHeld(GameAction.MOVE_RIGHT) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_LEFT) ? 1f : 0f);
-        rollDeg += rollAxis * 95f * dt;
+        rollDeg += rollAxis * 95f * steer * dt;
         rollDeg = Easing.damp(rollDeg, rollAxis * 38f, 4f, dt);
+        // ---- shield regeneration after 4 s without damage ----
+        damageTimer += dt;
+        if (damageTimer > 4f && shield < maxShield && shieldRegen > 0f) {
+            shield = Math.min(maxShield, shield + shieldRegen * dt);
+        }
         // ---- throttle + boost ----
         float thrAxis = (in.isHeld(GameAction.MOVE_FORWARD) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_BACK) ? 1f : 0f);
         throttle = Easing.clamp(throttle + thrAxis * 0.85f * dt, 0f, 1f);
@@ -187,7 +215,7 @@ public final class OrbitSimulation {
         } else {
             boostEnergy = Math.min(100f, boostEnergy + 13f * dt);
         }
-        float targetSpeed = (MIN_SPEED + throttle * (MAX_SPEED - MIN_SPEED)) * (boosting ? BOOST_MULT : 1f);
+        float targetSpeed = (minSpeed + throttle * (maxSpeed - minSpeed)) * (boosting ? boostMult : 1f);
         speed = Easing.damp(speed, targetSpeed, boosting ? 3.5f : 2.2f, dt);
         forward(tmp);
         velocity.set(tmp).scl(speed);
@@ -196,7 +224,7 @@ public final class OrbitSimulation {
         float r = position.len();
         if (r > ARENA_RADIUS) {
             position.scl(ARENA_RADIUS / r);
-            speed = Math.min(speed, MIN_SPEED);
+            speed = Math.min(speed, minSpeed);
         }
         // ---- asteroid collisions ----
         fireCooldown = Math.max(0f, fireCooldown - dt);
@@ -219,8 +247,8 @@ public final class OrbitSimulation {
             }
         }
         // ---- weapons ----
-        if (in.isHeld(GameAction.FIRE) && fireCooldown <= 0f) {
-            fireCooldown = FIRE_COOLDOWN;
+        if (cannons > 0 && in.isHeld(GameAction.FIRE) && fireCooldown <= 0f) {
+            fireCooldown = fireCooldownTime;
             fireCannons();
         }
         // ---- raiders ----
@@ -263,7 +291,8 @@ public final class OrbitSimulation {
             }
         }
         if (best != null) {
-            best.hp -= SHOT_DAMAGE;
+            // Additional cannons are folded into stats.damage by ShipBlueprint; apply per-shot damage.
+            best.hp -= shotDamage * (1f + Math.max(0, cannons - 1) * 0.25f) / Math.max(1, cannons);
             OrbitEvent hit = OrbitEvent.at(OrbitEvent.Type.HIT_RAIDER, best.position.x, best.position.y, best.position.z);
             hit.a = best.id;
             emit(hit);
@@ -352,6 +381,7 @@ public final class OrbitSimulation {
         if (amount <= 0f || !alive) {
             return;
         }
+        damageTimer = 0f;
         float left = amount;
         if (shield > 0f) {
             float absorbed = Math.min(shield, left);
