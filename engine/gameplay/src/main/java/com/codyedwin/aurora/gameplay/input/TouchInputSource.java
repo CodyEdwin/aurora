@@ -38,11 +38,15 @@ public final class TouchInputSource implements InputSource {
     private final Stick stick = new Stick();
     private final Map<Integer, Integer> pointerRole = new java.util.HashMap<>();
     private final Map<Integer, Button> pointerButton = new java.util.HashMap<>();
+    /** Buttons tapped since the last poll: guarantees a press edge even for sub-frame taps. */
+    private final java.util.EnumSet<GameAction> latchedPresses = java.util.EnumSet.noneOf(GameAction.class);
     private int stickPointer = -1;
     private int lookPointer = -1;
     private float lookLastX, lookLastY;
     private float stickX, stickY;
     private float lookSensitivityRadPerPx = (float) Math.toRadians(0.085);
+    /** User look-sensitivity multiplier (pause menu: 0.5x .. 2.0x). */
+    private float lookSensitivity = 1f;
     private float width = 1280f, height = 720f, uiScale = 1f;
     private boolean visible;
 
@@ -110,6 +114,15 @@ public final class TouchInputSource implements InputSource {
         this.visible = visible;
     }
 
+    /** Multiplies touch look drag sensitivity (1.0 = default). Clamped to 0.25..4.0. */
+    public void setLookSensitivity(float multiplier) {
+        this.lookSensitivity = Math.max(0.25f, Math.min(4f, multiplier));
+    }
+
+    public float lookSensitivity() {
+        return lookSensitivity;
+    }
+
     public float width() {
         return width;
     }
@@ -139,6 +152,7 @@ public final class TouchInputSource implements InputSource {
             if (!b.down) {
                 b.down = true;
             }
+            latchedPresses.add(b.action);
             return true;
         }
         if (x < width * 0.42f && stickPointer < 0) {
@@ -182,8 +196,11 @@ public final class TouchInputSource implements InputSource {
             stickX = dx / max;
             stickY = -dy / max; // screen Y grows downward; forward is up
         } else if (role == ROLE_LOOK) {
-            pendingLookX += (x - lookLastX) * lookSensitivityRadPerPx;
-            pendingLookY += (y - lookLastY) * lookSensitivityRadPerPx;
+            // Screen Y grows downward, but InputState.lookDeltaY is positive upward (same convention
+            // as mouse look), so a finger dragged up must produce a positive pitch delta.
+            float scale = lookSensitivityRadPerPx * lookSensitivity;
+            pendingLookX += (x - lookLastX) * scale;
+            pendingLookY -= (y - lookLastY) * scale;
             lookLastX = x;
             lookLastY = y;
         }
@@ -226,6 +243,7 @@ public final class TouchInputSource implements InputSource {
         stickY = 0f;
         pendingLookX = 0f;
         pendingLookY = 0f;
+        latchedPresses.clear();
     }
 
     private float pendingLookX, pendingLookY;
@@ -235,7 +253,7 @@ public final class TouchInputSource implements InputSource {
         if (!visible) {
             return;
         }
-        boolean anyTouch = stick.active || lookPointer >= 0 || !pointerRole.isEmpty();
+        boolean anyTouch = stick.active || lookPointer >= 0 || !pointerRole.isEmpty() || !latchedPresses.isEmpty();
         state.setMove(stick.active ? stickX : 0f, stick.active ? stickY : 0f);
         if (pendingLookX != 0f || pendingLookY != 0f) {
             state.addLook(pendingLookX, pendingLookY);
@@ -243,7 +261,8 @@ public final class TouchInputSource implements InputSource {
             pendingLookY = 0f;
         }
         for (Button b : buttons) {
-            if (b.down) {
+            // A tap may go down and up inside one frame; the latch makes it a one-frame press.
+            if (b.down || latchedPresses.contains(b.action)) {
                 if (!state.isHeld(b.action)) {
                     state.press(b.action);
                 } else {
@@ -253,6 +272,7 @@ public final class TouchInputSource implements InputSource {
                 state.release(b.action);
             }
         }
+        latchedPresses.clear();
         if (anyTouch) {
             state.usingTouch = true;
             state.usingMouse = false;

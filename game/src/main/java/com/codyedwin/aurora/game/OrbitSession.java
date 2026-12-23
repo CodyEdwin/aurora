@@ -102,6 +102,8 @@ public final class OrbitSession implements Disposable {
     private boolean interiorMode;
     /** v1.0: nearest unopened loot container inside the walked ship, or null. */
     private ShipLoot.ContainerKind nearLoot;
+    /** User look-sensitivity multiplier for interior touch-drag look (1.0 = default). */
+    private float touchLookSensitivity = 1f;
     private boolean wasAboardOther;
     private float interiorPublishTimer;
     private SharedOrbitLink.LocalState localState;
@@ -495,7 +497,13 @@ public final class OrbitSession implements Disposable {
         if (!interiorMode) {
             return;
         }
-        walker.update(0f, 0f, 0f, dxPixels * 0.0036f, -dyPixels * 0.0036f, false);
+        float gain = 0.0036f * touchLookSensitivity;
+        walker.update(0f, 0f, 0f, dxPixels * gain, -dyPixels * gain, false);
+    }
+
+    /** Applies the pause-menu look sensitivity to interior touch-drag look. */
+    public void setTouchLookSensitivity(float multiplier) {
+        this.touchLookSensitivity = Math.max(0.25f, Math.min(4f, multiplier));
     }
 
     private void leaveAboardShip() {

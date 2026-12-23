@@ -39,10 +39,10 @@ public final class SandboxScreens {
         return index >= 0 && index < MAIN_ITEMS.length && (index != MAIN_CONTINUE || hasSave);
     }
 
-    /** Hit test for the main menu items (matches {@link #drawMainMenu} geometry). */
+    /** Hit test for the main menu items (matches {@link #drawMainMenu} geometry exactly). */
     public static int mainItemAt(float mx, float my, float w, float h, float s) {
-        float x0 = Screens.menuItemX(w, s);
-        float bw = Screens.menuItemW(s);
+        float x0 = MAIN_MENU_X * s;
+        float bw = MAIN_MENU_W * s;
         float bh = MAIN_MENU_ITEM_H * s;
         for (int i = 0; i < MAIN_ITEMS.length; i++) {
             float y = menuItemY(i, MAIN_ITEMS.length, h, s, MAIN_MENU_CENTER_Y);
@@ -55,6 +55,9 @@ public final class SandboxScreens {
 
     public static final float MAIN_MENU_CENTER_Y = 180f;
     public static final float MAIN_MENU_ITEM_H = 40f;
+    /** Left-column menu geometry (shared by drawing and hit-testing — they once drifted apart). */
+    public static final float MAIN_MENU_X = 64f;
+    public static final float MAIN_MENU_W = 390f;
 
     /** Main menu over the live title vista: brand block, sandbox menu and feature cards. */
     public static void drawMainMenu(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s, int selection,
@@ -80,9 +83,9 @@ public final class SandboxScreens {
                 hy + 50f * s, 0.33f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 1f);
         // Menu list (centred vertically around a fixed anchor below the brand block).
         for (int i = 0; i < MAIN_ITEMS.length; i++) {
-            float ix = x;
+            float ix = MAIN_MENU_X * s;
             float iy = menuItemY(i, MAIN_ITEMS.length, h, s, MAIN_MENU_CENTER_Y);
-            float bw = 390f * s;
+            float bw = MAIN_MENU_W * s;
             float bh = MAIN_MENU_ITEM_H * s;
             boolean sel = i == selection;
             b.rect(ix, iy, bw, bh, sel ? Palette.ACCENT[0] : Palette.PANEL[0], sel ? Palette.ACCENT[1] : Palette.PANEL[1],
@@ -125,7 +128,7 @@ public final class SandboxScreens {
         font.drawCentered(b, footer == null || footer.isEmpty()
                 ? "W/S or Mouse to select  |  Enter / Click to confirm  |  Android touch supported"
                 : footer, w * 0.5f, pulseY, 0.28f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
-        font.drawRight(b, "AURORA ENGINE v0.7.0", w - 26f * s, 20f * s, 0.3f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawRight(b, "AURORA ENGINE " + Screens.ENGINE_VERSION, w - 26f * s, 20f * s, 0.3f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
     }
 
     /** Host lobby: big join code, relay/direct details, world settings and live roster. */

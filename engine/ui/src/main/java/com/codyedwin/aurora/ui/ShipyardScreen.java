@@ -88,6 +88,11 @@ public final class ShipyardScreen {
         return Math.max(140f * s, h - bayY(h, s) - 88f * s);
     }
 
+    /** Header CLOSE button (top-right): a visible touch way out of STARBASE SHIPWORKS. */
+    public static float[] closeButtonRect(float w, float h, float s) {
+        return new float[] {w - 122f * s, 10f * s, 92f * s, 30f * s};
+    }
+
     /** {x, y, w, h} of the INSTALL button at the bottom of the details panel. */
     public static float[] installButtonRect(float w, float h, float s) {
         return new float[] {detailX(s) + 16f * s, panelY() * s + panelH(h, s) - 16f * s - 46f * s,
@@ -113,13 +118,22 @@ public final class ShipyardScreen {
         return -1;
     }
 
-    /** Tab stops: pointer click resolves either a system row or the INSTALL button. */
+    /** Pointer hit ids for {@link #systemOrInstallAt}. */
+    public static final int HIT_NONE = -1;
+    public static final int HIT_INSTALL = 100;
+    public static final int HIT_CLOSE = 101;
+
+    /** Tab stops: pointer click resolves the CLOSE button, a system row or the INSTALL button. */
     public static int systemOrInstallAt(float mx, float my, float w, float h, float s) {
+        float[] close = closeButtonRect(w, h, s);
+        if (mx >= close[0] && mx <= close[0] + close[2] && my >= close[1] && my <= close[1] + close[3]) {
+            return HIT_CLOSE;
+        }
         int row = systemAt(mx, my, w, h, s);
         if (row >= 0) {
             return row;
         }
-        return installButtonAt(mx, my, w, h, s) ? 100 : -1;
+        return installButtonAt(mx, my, w, h, s) ? HIT_INSTALL : HIT_NONE;
     }
 
     // ------------------------------------------------------------------ flavour copy
@@ -233,6 +247,13 @@ public final class ShipyardScreen {
 
         // ---- header ----
         bold.draw(b, "STARBASE SHIPWORKS", px, 12f * s, 0.5f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
+        float[] cb = closeButtonRect(w, h, s);
+        boolean closeHover = hasPointer && mx >= cb[0] && mx <= cb[0] + cb[2] && my >= cb[1] && my <= cb[1] + cb[3];
+        b.rect(cb[0], cb[1], cb[2], cb[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.9f);
+        b.frame(cb[0], cb[1], cb[2], cb[3], closeHover ? 1.8f : 1.2f, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2],
+                closeHover ? 0.95f : 0.7f);
+        bold.drawCentered(b, "CLOSE [B]", cb[0] + cb[2] * 0.5f, cb[1] + (cb[3] - bold.cellH * 0.2f * s) * 0.5f, 0.2f * s,
+                Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.95f);
         String flightLine;
         float[] flightCol;
         if (!coreOnline) {

@@ -14,19 +14,34 @@ import java.util.Map;
  * mouse/touch selection uses identical geometry to what is drawn.
  */
 public final class Screens {
-    public static final String[] PAUSE_ITEMS = {"RESUME", "GRAPHICS", "SAVE GAME", "QUIT TO TITLE"};
-    public static final int PAUSE_RESUME = 0, PAUSE_GRAPHICS = 1, PAUSE_SAVE = 2, PAUSE_QUIT = 3;
+    /** Displayed engine version label (keep in sync with the Gradle version on release bumps). */
+    public static final String ENGINE_VERSION = "v1.0.1";
+    public static final String[] PAUSE_ITEMS = {"RESUME", "GRAPHICS", "LOOK SENSITIVITY", "SAVE GAME", "QUIT TO TITLE"};
+    public static final int PAUSE_RESUME = 0, PAUSE_GRAPHICS = 1, PAUSE_LOOK = 2, PAUSE_SAVE = 3, PAUSE_QUIT = 4;
 
-    /** Builds the visible pause-menu labels with the live graphics preset filled in. */
-    public static String[] pauseItemLabels(String graphicsPreset) {
+    /** Builds the visible pause-menu labels with the live graphics preset and look sensitivity filled in. */
+    public static String[] pauseItemLabels(String graphicsPreset, float lookSensitivity) {
         String[] labels = PAUSE_ITEMS.clone();
         labels[PAUSE_GRAPHICS] = "GRAPHICS: " + graphicsPreset;
+        labels[PAUSE_LOOK] = "LOOK SENSITIVITY: " + formatLookSensitivity(lookSensitivity);
         return labels;
     }
 
+    /** Two-decimal-free sensitivity label, e.g. "1.0x", "0.75x". */
+    public static String formatLookSensitivity(float sensitivity) {
+        if (Math.abs(sensitivity - Math.round(sensitivity)) < 0.001f) {
+            return String.format(java.util.Locale.ROOT, "%.1fx", sensitivity);
+        }
+        return String.format(java.util.Locale.ROOT, "%.2fx", sensitivity);
+    }
+
     /** Label for one pause-menu row (used by draw + tests). */
-    public static String pauseItemLabel(int index, String graphicsPreset) {
-        return index == PAUSE_GRAPHICS ? "GRAPHICS: " + graphicsPreset : PAUSE_ITEMS[index];
+    public static String pauseItemLabel(int index, String graphicsPreset, float lookSensitivity) {
+        return switch (index) {
+            case PAUSE_GRAPHICS -> "GRAPHICS: " + graphicsPreset;
+            case PAUSE_LOOK -> "LOOK SENSITIVITY: " + formatLookSensitivity(lookSensitivity);
+            default -> PAUSE_ITEMS[index];
+        };
     }
 
     private Screens() {
@@ -47,9 +62,11 @@ public final class Screens {
     }
 
     public static float menuItemY(int index, int count, float h, float s) {
-        float total = count * 74f * s;
-        float start = h * 0.5f - total * 0.5f + 40f * s;
-        return start + index * 74f * s;
+        // Five-row menus (the pause menu) use a tighter pitch so the rows clear the footer hints.
+        float spacing = count > 4 ? 62f : 74f;
+        float total = count * spacing * s;
+        float start = h * 0.5f - total * 0.5f + (count > 4 ? 8f : 40f) * s;
+        return start + index * spacing * s;
     }
 
     /** Returns the menu index under a pointer position, or -1. */
@@ -130,19 +147,20 @@ public final class Screens {
         }
         font.draw(b, "Pause menu: GRAPHICS cycles quality live (MOBILE / LOW / MEDIUM / HIGH / ULTRA)", x + 2f * s, h * 0.68f + 126f * s,
                 0.305f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.75f);
-        font.drawRight(b, "AURORA ENGINE v0.7.0", w - 26f * s, 22f * s, 0.32f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawRight(b, "AURORA ENGINE " + ENGINE_VERSION, w - 26f * s, 22f * s, 0.32f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
     }
 
     // ------------------------------------------------------------------ pause
 
-    public static void drawPause(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s, int selection, String graphicsPreset) {
+    public static void drawPause(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s, int selection,
+                                 String graphicsPreset, float lookSensitivity) {
         b.rect(0f, 0f, w, h, 0.01f, 0.02f, 0.035f, 0.62f);
         float pw = 560f * s;
         float ph = 500f * s;
         panel(b, w * 0.5f - pw * 0.5f, h * 0.5f - ph * 0.5f, pw, ph, 0.72f);
         bold.drawCentered(b, "PAUSED", w * 0.5f, h * 0.5f - ph * 0.5f + 24f * s, 0.72f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
-        drawMenuList(b, bold, w, h, s, pauseItemLabels(graphicsPreset), selection);
-        font.drawCentered(b, "GRAPHICS: Enter / Click to cycle  |  Left / Right to step presets", w * 0.5f, h * 0.5f + ph * 0.5f - 58f * s,
+        drawMenuList(b, bold, w, h, s, pauseItemLabels(graphicsPreset, lookSensitivity), selection);
+        font.drawCentered(b, "GRAPHICS: Enter / Click cycles  |  LOOK: Left / Right or click cycles", w * 0.5f, h * 0.5f + ph * 0.5f - 58f * s,
                 0.27f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.78f);
         font.drawCentered(b, "W / S  or  Mouse  |  Enter / Click to select  |  Esc to resume", w * 0.5f, h * 0.5f + ph * 0.5f - 30f * s,
                 0.3f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);

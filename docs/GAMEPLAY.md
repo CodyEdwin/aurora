@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v1.0.0)
+# Starfall: Helios Reach — Gameplay (v1.0.1)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -32,12 +32,18 @@ unit tests, the scripted screenshot harness and the live game.
 - Fire `LMB` · charged shot `F` (4 rounds, 88 dmg, 1.25 s cooldown) · reload `R` · interact `E` · scanner hold `Q`
 - Inventory `Tab` · pause `Esc`/Back · menus: `W/S`/hover + `Enter`/click
 - Pause menu → `GRAPHICS: <preset>`: `Enter`/click cycles MOBILE → LOW → MEDIUM → HIGH → ULTRA live; `Left`/`Right`
-  step presets. Android boots on `MOBILE`; desktop on `HIGH`. Adaptive resolution (PerformanceGovernor) then trims
+  step presets. `LOOK SENSITIVITY: <0.5x..2.0x>` (`Enter`/click cycles, `Left`/`Right` steps) scales mouse look,
+  on-foot touch drag look, orbit stick steering and interior drag look; saved as `look_sensitivity` in `starfall` prefs.
+  On Android the pause menu opens from the on-screen `II` button or the system Back gesture. Android boots on `MOBILE`; desktop on `HIGH`. Adaptive resolution (PerformanceGovernor) then trims
   render scale within the preset to hold 42 fps (Android) / 55 fps (desktop) without touching the preset.
 - Android hardware mouse (v0.2.2): pointer capture turns mouse motion into relative look (Y inverted so mouse-up
   looks up), LMB/RMB fire/ADS while captured, WASD release clears movement immediately; if pointer capture is
   unavailable the uncaptured cursor still drives look via hover-position deltas.
-- Touch overlay: virtual stick, drag-look, FIRE/ADS/JUMP/RELOAD/DASH/USE/SCAN/pause; auto-shows for finger input.
+- Touch overlay: visible from the first frame on Android — floating left stick, drag the right side to look (drag up
+  looks up), FIRE/ADS/JUMP/RELOAD/DASH/USE/SCAN buttons and a pause (II) button; all fingers are tracked
+  independently (steer, look and fire at once). Career / Field Fabricator / STARBASE SHIPWORKS / STAR MAP / FIELD GUIDE
+  have tappable CLOSE buttons, and Android Back is caught and acts like Esc. `-Dstarfall.touchPreview=true` renders
+  the touch HUD on desktop for QA.
 
 ## Player (`PlayerController`)
 Walk 5.4 m/s, sprint 8.2 m/s, crouch 2.9 m/s (eye 1.68 → 1.02 m, capsule 1.8 → 1.15 m), ADS speed ×0.62, gravity 22,

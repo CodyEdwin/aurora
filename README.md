@@ -39,8 +39,15 @@ Host a shared world, invite friends with a join code, mine resources, build modu
 >   multi-crew gunner seats, reactor power allocation, backgrounds/traits, credits & market, contract boards,
 >   factions & questlines, contraband scans + Shielded Cargo Hold, crew stations, use-based skills and colonist
 >   outpost tiers, plus relay/LAN/direct P2P host-authoritative multiplayer.
-> - **By the numbers:** 185 JUnit tests, 25/25 GLES shader checks, 44-image deterministic gallery, version 1.0.0 /
->   versionCode 11.
+> - **By the numbers:** 187 JUnit tests, 25/25 GLES shader checks, 44-image deterministic gallery, version 1.0.1 /
+>   versionCode 12.
+> - **v1.0.1 touch patch:** on-foot touch look direction fixed (drag up = look up), on-foot touch stick/buttons visible
+>   from the first frame on Android (sandbox HUD draws the shared overlay), all multi-touch pointers forwarded, the
+>   on-screen `II` pause button works, Android Back stays in-game, the sandbox HUD rearranges around the touch
+>   controls, Career / Field Fabricator / STARBASE SHIPWORKS gained tappable CLOSE buttons, the main menu hit-test now
+>   matches the visible left-column buttons (all six rows tappable), touching the screen no longer counts as holding
+>   the mouse trigger (stuck VK-7 fire fixed), the pause menu gained a persisted LOOK SENSITIVITY setting
+>   (0.5x–2.0x), and the engine version label is correct. See CHANGELOG.md.
 > - **Roadmap:** [docs/ROADMAP.md](docs/ROADMAP.md) — v1.0.0 A Living Universe shipped; community & polish horizon
 >   (relay server browser, room passwords/TLS, snapshot deltas, authored assets, TAA, clustered lights, ASTC, moddable
 >   data files, per-rig extractor selection, NPC traffic AI) is recorded under "What v1.0.0 is" and v1.0.0+.
@@ -102,13 +109,15 @@ lists hosts automatically via UDP LAN discovery; direct `ip:port` remains availa
 | Field Fabricator | `W/S` select recipe · `A/D` / `Tab` switch tab · `Enter` / click CRAFT · `P` / click PLACE structure · `C`/`Esc` close |
 | STARBASE SHIPWORKS | `W/S` select system · `1-9`/`0` jump to system (includes SHIELDED CARGO) · `Enter` / click INSTALL · `C` open crafting · `B`/`Esc` close |
 | Vesper / Frontier Orbit | mouse steer · `W/S` throttle · `A/D` roll · `Shift` boost · `LMB` pulse cannons · `X` / touch MINE ship mining laser at belt asteroids · `M` / tappable STAR MAP (systems, planets & moons, scan/survey, route, PLOT & JUMP) · `V` toggle first-person cockpit / chase view · `F` leave/return to pilot seat (walk interiors) · in the interior walk to a glowing container and press `E` / tap the prompt to search it · `E` dock at beacon / open ship dock panel / land on current planet · `1-4` select reactor channel · `Tab` cycle · `[`/`]` or `Left/Right` adjust pips · dock panel `B` board/come aboard, `T` trade, `C` commandeer, `I` invite crew, `L` leave ship · `Esc` return to surface · `F1` Field Guide · `K/N/T/J/U` open Career overlay (FLEET tab switches owned hulls) (Android: stick + FIRE/BOOST/DOCK/THR ±/ROLL + MINE buttons, tappable CHASE/COCKPIT, INTERIOR, STAR MAP, CAREER, GUIDE buttons) |
-| Pause menu | Resume / `GRAPHICS: <preset>` live cycle (`Enter`/click, `Left/Right`) / Save snapshot / Quit to title |
+| Pause menu | Resume / `GRAPHICS: <preset>` live cycle / `LOOK SENSITIVITY: <0.5x–2.0x>` (`Enter`/click cycles, `Left/Right` steps) / Save snapshot / Quit to title · Android: `II` button or Back opens it |
 | Lobbies | Host: `C` creative↔survival · `R` new code · `L` load `saves/sandbox_slot1.txt` · `Enter` start · `Esc` back. Join: type code, `W/S` LAN list, `Enter` join. Direct: `Tab` field, `Enter` connect |
 
-Android touch: the on-foot stick/buttons auto-appear for fingers, with CRAFT, SHIPWORKS, COLLECT and CAREER buttons top-left;
-the Field Fabricator and STARBASE SHIPWORKS screens are fully tappable; in orbit the flight overlay (left stick +
-FIRE, BOOST, DOCK, THR ±, ROLL L/R, MINE) is shown by default plus tappable CHASE/COCKPIT, INTERIOR and STAR MAP
-buttons. Hardware keyboard + mouse remain primary.
+Android touch: the on-foot overlay is visible from the start — left floating stick, drag the right side to look (drag
+up = look up), FIRE / ADS / JUMP / RELOAD / DASH / USE / SCAN buttons and the II pause button top-right — plus CRAFT,
+SHIPWORKS, COLLECT, CAREER and GUIDE buttons top-left. Career, Field Fabricator, STARBASE SHIPWORKS, STAR MAP and FIELD
+GUIDE all have tappable CLOSE buttons; Android Back is caught and behaves like Esc (pause/close/back). In orbit the
+flight overlay (left stick + FIRE, BOOST, DOCK, THR ±, ROLL L/R, MINE) is shown by default plus tappable
+CHASE/COCKPIT, INTERIOR, STAR MAP, CAREER and GUIDE buttons. Hardware keyboard + mouse remain primary.
 
 ## What is implemented
 
@@ -126,9 +135,9 @@ buttons. Hardware keyboard + mouse remain primary.
 | **Crafting UI, Shipworks & Orbit (`game`)** | `CraftingScreen` (FIELD FABRICATOR tabs/cards/detail/CRAFT/PLACE) with `StarfallGame` state `CRAFTING`, E-gather interaction + HUD prompt/markers/SUPPLIES, Android CRAFT/SHIPWORKS/COLLECT buttons; `ShipyardScreen` rewritten as simple **STARBASE SHIPWORKS** (10 system cards incl. v0.9 Shielded Cargo, flavour/effects/kit have-need, INSTALL, live HANGAR VIEW bay, FLIGHT READY header, locked onboarding); structures + gather nodes rendered in `SurfaceSession.populateSandbox`; `OrbitScene`/`OrbitSession`/`OrbitHud`/`OrbitSimulation` shared orbit; parked ships hover above the pad |
 | **A Living Universe 1.0 (`engine:sandbox`, `engine:ui`, `game`)** | `FieldGuide` (4 chapters, 13 derived steps, lifetime counters in optional `V\|` row, legacy derivation), `FieldGuideScreen` overlay (checklist, objective card, 12-row controls sheet, keyboard/mouse/touch), HUD next-objective cards + GUIDE buttons + completion toast; `SandboxWorld.ownedShips`/`switchShipBlockReason`/`switchShip`/`ship:<id>` + `CareerScreen` **FLEET** tab (6 tabs) + orbit relaunch; moon rows/dossiers in `StarMapScreen` (`bodyAt`/`beltRowIndex`/`rowIndexFor`, compacting heights) with landable moon jumps/surfaces/outposts; `ShipLoot` deterministic containers + host-validated `loot:<containerId>` + optional `L\|` row + `InteriorScene` opened/unopened rendering + interior prompt (E/tap) + `LocalState.lootableShip/looted` replication |
 | **UI (`engine:ui`)** | `SandboxScreens` (main menu with CONTINUE SANDBOX, host/join/direct lobbies with host `L` load), `CraftingScreen`, rewritten `ShipyardScreen` (10 system cards + bay geometry helpers), `StarMapScreen` (v0.8 catalog/route modal with v1.0 moon rows), `CareerScreen` (v0.9 Background/Contracts/Crew/Market/Career overlay + v1.0 FLEET tab), `FieldGuideScreen` (v1.0 onboarding overlay), `SandboxHud` (roster, code, chat, SUPPLIES, gather prompt/markers per planet, COLLECT + CAREER + GUIDE buttons, next-objective card, outpost summary, toolgun, remote tags), `OrbitHud` (+ remote name tags, `drawTouch` with MINE, STAR MAP + CAREER + GUIDE buttons, next-objective card in chase/cockpit, career line, destination/cargo/jump lines, mining/dock/power/interior overlays), plus v0.2 HUD/screens and on-foot touch overlay |
-| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, on-foot + orbit touch overlays (incl. MINE/STAR MAP/CAREER/GUIDE/COLLECT, tappable interior search prompt); APK `versionName 1.0.0` `versionCode 11` |
+| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, caught Back key = Esc (pause/close/back), wakelock, audio, on-foot + orbit touch overlays (visible from the first frame, multi-touch stick + look + action buttons, II pause, MINE/STAR MAP/CAREER/GUIDE/COLLECT, tappable interior search prompt, CLOSE buttons on every full-screen overlay); APK `versionName 1.0.1` `versionCode 12` |
 | **Assets** | 100% procedural via `tools:assetgen`: 15 seamless PBR material sets (regolith tile V-seam fixed in v0.4.0, guarded by `TextureGenSeamTest`), 34 GLB models (22 world/ship + 11 shipyard modules incl. `ship_grav` and `ship_shield_cargo` + planet_vesper), grass card, font atlases |
-| **Verification** | 185 JUnit tests (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 59 incl. FieldGuide/Fleet/Loot/moon coverage, ui 18 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen geometry at 3 resolutions, world 8, game 14 incl. Career/Fleet/Loot local-host + relay e2e), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + 44-image gallery QC), MOBILE QC, APK verify, real-device ADB/AuroraPerf verification |
+| **Verification** | 187 JUnit tests (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 59 incl. FieldGuide/Fleet/Loot/moon coverage, ui 20 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen/OverlayClose and main-menu geometry at 3 resolutions, world 8, game 14 incl. Career/Fleet/Loot local-host + relay e2e), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + 44-image gallery QC), MOBILE QC, APK verify, real-device ADB/AuroraPerf verification |
 
 ## Honest scope
 

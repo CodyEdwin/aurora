@@ -1096,6 +1096,14 @@ public final class SurfaceSession implements Disposable {
         hud.render(ui, font, fontBold, sim, uiW, uiH, s, sim.time, sim.player.yawDeg + sim.player.recoilYaw * 0.55f, projector, touch, showTouch);
     }
 
+    /**
+     * Draws only the on-foot touch overlay (stick, look/action buttons) between {@link #beginUi}/
+     * {@link #endUi}; the sandbox HUD shares these controls with its own text layer.
+     */
+    public void drawTouchOverlay(boolean showTouch) {
+        hud.drawTouchOnly(ui, font, uiH / 720f, touch, showTouch);
+    }
+
     /** Captures the current rendered scene for the HUD's world-marker projection. */
     public void bindProjection(RenderScene scene) {
         this.lastScene = scene;

@@ -81,6 +81,15 @@ public final class OrbitTouchInput implements InputSource {
     private boolean visible;
     /** Interior walking: the stick drives walk movement instead of flight look. */
     private boolean walkMode;
+    /** User look-sensitivity multiplier applied to analog steering (1.0 = default). */
+    private float steerSensitivity = 1f;
+    /** Controls tapped since the last poll (sub-frame taps still produce a press edge). */
+    private final java.util.EnumSet<Control> latchedPresses = java.util.EnumSet.noneOf(Control.class);
+
+    /** Multiplies analog steering sensitivity (1.0 = default). Clamped to 0.25..4.0. */
+    public void setSteerSensitivity(float multiplier) {
+        this.steerSensitivity = Math.max(0.25f, Math.min(4f, multiplier));
+    }
 
     public OrbitTouchInput() {
         for (Control c : Control.values()) {
@@ -182,6 +191,7 @@ public final class OrbitTouchInput implements InputSource {
             pointerRole.put(pointer, ROLE_BUTTON);
             pointerButton.put(pointer, b);
             b.down = true;
+            latchedPresses.add(b.control);
             return true;
         }
         if (x < width * STICK_ZONE && stickPointer < 0) {
@@ -262,10 +272,11 @@ public final class OrbitTouchInput implements InputSource {
         stick.y = stick.homeY;
         stick.axisX = 0f;
         stick.axisY = 0f;
+        latchedPresses.clear();
     }
 
     private boolean isDown(Control c) {
-        return byControl.get(c).down;
+        return byControl.get(c).down || latchedPresses.contains(c);
     }
 
     @Override
@@ -280,7 +291,8 @@ public final class OrbitTouchInput implements InputSource {
         } else if (stick.active && (stick.axisX != 0f || stick.axisY != 0f)) {
             // Analog steering: full deflection turns at the designed rad/s; OrbitSimulation scales
             // by the ship's turn rate, exactly like mouse look deltas.
-            state.addLook(stick.axisX * STEER_YAW_RAD_PER_SEC * step, stick.axisY * STEER_PITCH_RAD_PER_SEC * step);
+            state.addLook(stick.axisX * STEER_YAW_RAD_PER_SEC * step * steerSensitivity,
+                    stick.axisY * STEER_PITCH_RAD_PER_SEC * step * steerSensitivity);
         }
         // Throttle, roll, fire, boost and dock are held actions; pressing edges are generated on the
         // first poll after touch-down so INTERACT (dock) fires once per tap.
@@ -292,7 +304,9 @@ public final class OrbitTouchInput implements InputSource {
         apply(state, GameAction.MOVE_LEFT, isDown(Control.ROLL_L));
         apply(state, GameAction.MOVE_RIGHT, isDown(Control.ROLL_R));
         apply(state, GameAction.ALT_FIRE, isDown(Control.MINE));
-        if (stick.active || !pointerRole.isEmpty()) {
+        boolean tapped = !latchedPresses.isEmpty();
+        latchedPresses.clear();
+        if (stick.active || !pointerRole.isEmpty() || tapped) {
             state.usingTouch = true;
             state.usingMouse = false;
         }

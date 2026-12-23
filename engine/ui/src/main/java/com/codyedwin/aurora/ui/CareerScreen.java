@@ -37,6 +37,7 @@ public final class CareerScreen {
     public static final String[] TAB_LABELS = {"BACKGROUND", "CONTRACTS", "CREW", "MARKET", "CAREER", "FLEET"};
 
     public static final int HIT_NONE = -1;
+    public static final int HIT_CLOSE = 90;        // header CLOSE button (touch friendly)
     public static final int HIT_ROW_BASE = 0;      // 0..39 list row index
     public static final int HIT_ACTION_BASE = 100; // 100 + row*10 + index (row 0 bottom, 1 above)
     public static final int MAX_ROWS = 40;
@@ -50,6 +51,12 @@ public final class CareerScreen {
         float pw = Math.max(640f * s, Math.min(w - 24f * s, 1260f * s));
         float ph = Math.max(420f * s, Math.min(h - 16f * s, 700f * s));
         return new float[] {(w - pw) * 0.5f, (h - ph) * 0.5f, pw, ph};
+    }
+
+    /** Header CLOSE button (top-right): gives touch players a visible way out of the overlay. */
+    public static float[] closeButtonRect(float w, float h, float s) {
+        float[] p = panelRect(w, h, s);
+        return new float[] {p[0] + p[2] - 106f * s, p[1] + 10f * s, 92f * s, 28f * s};
     }
 
     public static float[] tabRect(int index, float w, float h, float s) {
@@ -259,6 +266,9 @@ public final class CareerScreen {
 
     /** Hit test for list rows and action buttons (tabs are resolved separately via {@link #tabAt}). */
     public static int hitTest(float mx, float my, float w, float h, float s, SandboxWorld world, int playerId, int tab) {
+        if (inRect(mx, my, closeButtonRect(w, h, s))) {
+            return HIT_CLOSE;
+        }
         int rows = rowCount(world, playerId, tab);
         for (int i = 0; i < rows && i < MAX_ROWS; i++) {
             if (inRect(mx, my, rowRect(tab, i, w, h, s))) {
@@ -376,9 +386,18 @@ public final class CareerScreen {
         bold.draw(b, header, p[0] + 18f * s, p[1] + 10f * s, 0.42f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
         String wallet = String.format(Locale.ROOT, "CR %d  |  %s  |  SURVEY DATA %d  |  WAGES %d cr/min",
                 c.credits, c.backgroundChosen ? c.background.displayName : "UNCHOSEN", c.surveyData, c.wagesDue());
-        font.drawRight(b, wallet, p[0] + p[2] - 18f * s, p[1] + 18f * s, 0.24f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
-        font.drawRight(b, "TAB / A-D switch  |  W-S select  |  ESC close", p[0] + p[2] - 18f * s, p[1] + 38f * s, 0.19f * s,
+        float headerRight = p[0] + p[2] - 124f * s;
+        font.drawRight(b, wallet, headerRight, p[1] + 18f * s, 0.24f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
+        font.drawRight(b, "TAB / A-D switch  |  W-S select  |  ESC close", headerRight, p[1] + 38f * s, 0.19f * s,
                 Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        // Tappable CLOSE button (top-right) so touch players never need the system Back key.
+        float[] cb = closeButtonRect(w, h, s);
+        boolean closeHover = hasPointer && inRect(mx, my, cb);
+        b.rect(cb[0], cb[1], cb[2], cb[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.9f);
+        b.frame(cb[0], cb[1], cb[2], cb[3], closeHover ? 1.8f : 1.2f, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2],
+                closeHover ? 0.95f : 0.7f);
+        bold.drawCentered(b, "CLOSE [ESC]", cb[0] + cb[2] * 0.5f, cb[1] + (cb[3] - bold.cellH * 0.2f * s) * 0.5f, 0.2f * s,
+                Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.95f);
 
         // Tabs.
         for (int i = 0; i < TAB_COUNT; i++) {

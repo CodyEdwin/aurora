@@ -19,6 +19,15 @@ public final class GdxInputSource implements InputSource {
     private MouseDeltaProvider mouseDeltaProvider;
     private boolean enabled = true;
     private boolean lookActive = true;
+    /**
+     * Android's LibGDX backend reports every active touch pointer as mouse button LEFT through
+     * {@code Input.isButtonPressed} (touch pointers are stored in the same {@code touched[]/button[]}
+     * tables). When true, mouse buttons come exclusively from the injected hardware-mouse provider
+     * so touching the screen never counts as holding the trigger.
+     */
+    private boolean touchPointersReportMouseButtons;
+    /** User look-sensitivity multiplier applied to mouse look (1.0 = default). */
+    private float lookSensitivity = 1f;
     private final float[] deltaScratch = new float[2];
 
     public GdxInputSource(InputBindings bindings, float sensitivityDegPerPixel) {
@@ -29,6 +38,19 @@ public final class GdxInputSource implements InputSource {
     /** Android (or tests) can inject raw relative mouse motion here. */
     public void setMouseDeltaProvider(MouseDeltaProvider provider) {
         this.mouseDeltaProvider = provider;
+    }
+
+    /**
+     * Enables the Android backend fix: ignore {@code Input.isButtonPressed} for mouse buttons
+     * (touch pointers are reported there as LEFT) and read buttons from the hardware-mouse provider.
+     */
+    public void setTouchPointersReportMouseButtons(boolean value) {
+        this.touchPointersReportMouseButtons = value;
+    }
+
+    /** Multiplies mouse look sensitivity (1.0 = default). Clamped to 0.25..4.0. */
+    public void setLookSensitivity(float multiplier) {
+        this.lookSensitivity = Math.max(0.25f, Math.min(4f, multiplier));
     }
 
     public void setSensitivityDegPerPixel(float value) {
@@ -74,7 +96,9 @@ public final class GdxInputSource implements InputSource {
             if (button < 0) {
                 continue;
             }
-            boolean down = input.isButtonPressed(button) || (hwButtons != null && hwButtons.isPressed(button));
+            boolean down = touchPointersReportMouseButtons
+                    ? (hwButtons != null && hwButtons.isPressed(button))
+                    : (input.isButtonPressed(button) || (hwButtons != null && hwButtons.isPressed(button)));
             applyButton(state, action, down);
         }
         // --- analog movement axes ---
@@ -109,7 +133,7 @@ public final class GdxInputSource implements InputSource {
         }
         if (lookActive && (dxPx != 0f || dyPx != 0f)) {
             state.usingMouse = true;
-            float scale = (float) Math.toRadians(sensitivityDegPerPixel);
+            float scale = (float) Math.toRadians(sensitivityDegPerPixel) * lookSensitivity;
             // Screen/mouse dy is positive downward (Android AXIS_RELATIVE_Y, GLFW cursor delta);
             // InputState.lookDeltaY is positive upward, so invert Y here.
             state.addLook(dxPx * scale, -dyPx * scale);

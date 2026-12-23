@@ -23,6 +23,7 @@ import com.codyedwin.aurora.gameplay.input.InputSource;
 import com.codyedwin.aurora.gameplay.input.InputState;
 import com.codyedwin.aurora.gameplay.input.MouseButtons;
 import com.codyedwin.aurora.gameplay.input.MouseDeltaProvider;
+import com.codyedwin.aurora.gameplay.input.OrbitTouchInput;
 import com.codyedwin.aurora.gameplay.input.TouchInputSource;
 import com.codyedwin.aurora.gameplay.input.VirtualInputSource;
 import com.codyedwin.aurora.gameplay.player.PlayerController;
@@ -70,15 +71,37 @@ class GameplayTest {
         assertTrue(touch.touchDown(1, 100f, 600f));
         float r = touch.stick().radius;
         touch.touchDragged(1, 100f + r, 600f - r * 0.5f);
-        // Right side look drag.
+        // Right side look drag: dragging up (screen Y decreases) must look up (positive delta) and
+        // dragging right must turn right — the same convention as mouse look.
         assertTrue(touch.touchDown(2, 700f, 300f));
-        touch.touchDragged(2, 800f, 310f);
+        touch.touchDragged(2, 800f, 290f);
         state.endFrame();
         touch.poll(state, 0.016f);
         assertTrue(state.moveX > 0.85f && state.moveY > 0.4f);
         assertEquals(1f, (float) Math.sqrt(state.moveX * state.moveX + state.moveY * state.moveY), 1e-3f);
         assertTrue(state.lookDeltaX > 0.1f);
-        assertTrue(state.lookDeltaY > 0.01f);
+        assertTrue(state.lookDeltaY > 0.01f, "drag up looks up");
+        assertTrue(state.usingTouch);
+        // Dragging the same finger down looks down (negative pitch delta), not up.
+        state.endFrame();
+        touch.touchDragged(2, 800f, 310f);
+        touch.poll(state, 0.016f);
+        assertTrue(state.lookDeltaY < -0.01f, "drag down looks down");
+        assertEquals(0f, state.lookDeltaX, 1e-5f, "pure vertical drag only pitches");
+        // Overlay visibility: poll is inert while hidden (releases nothing into a fresh frame) and
+        // resumes reporting the still-held stick as soon as it is shown.
+        touch.setVisible(false);
+        state.reset();
+        state.endFrame();
+        touch.poll(state, 0.016f);
+        assertEquals(0f, state.moveX, 1e-5f);
+        assertFalse(state.isHeld(GameAction.FIRE));
+        assertFalse(state.usingTouch);
+        touch.setVisible(true);
+        assertTrue(touch.isVisible(), "overlay can start visible on Android");
+        state.endFrame();
+        touch.poll(state, 0.016f);
+        assertTrue(state.moveX > 0.8f, "already-held stick keeps steering once visible");
         assertTrue(state.usingTouch);
         // Fire button press.
         TouchInputSource.Button fire = null;
@@ -97,6 +120,50 @@ class GameplayTest {
         touch.poll(state, 0.016f);
         assertTrue(state.wasReleased(GameAction.FIRE));
         assertEquals(0f, state.moveX, 1e-4f);
+
+        // Look sensitivity setting scales touch drag deltas (0.5x .. 2.0x, clamped to 0.25..4).
+        TouchInputSource base = new TouchInputSource();
+        base.layout(1280f, 720f, 1f);
+        InputState bs = new InputState();
+        base.touchDown(1, 700f, 300f);
+        base.touchDragged(1, 760f, 300f);
+        base.poll(bs, 0.016f);
+        float normal = bs.lookDeltaX;
+        assertTrue(normal > 0f);
+        TouchInputSource fast = new TouchInputSource();
+        fast.layout(1280f, 720f, 1f);
+        fast.setLookSensitivity(2f);
+        InputState fs = new InputState();
+        fast.touchDown(1, 700f, 300f);
+        fast.touchDragged(1, 760f, 300f);
+        fast.poll(fs, 0.016f);
+        assertEquals(normal * 2f, fs.lookDeltaX, 1e-5f);
+        assertEquals(0f, fs.lookDeltaY, 1e-5f, "pure horizontal drag only yaws");
+        fast.setLookSensitivity(0.5f);
+        assertEquals(0.5f, fast.lookSensitivity(), 1e-5f);
+        fast.setLookSensitivity(99f);
+        assertEquals(4f, fast.lookSensitivity(), 1e-5f);
+        fast.setLookSensitivity(-3f);
+        assertEquals(0.25f, fast.lookSensitivity(), 1e-5f);
+
+        // A sub-frame tap (down + up between two polls) still produces a one-frame press edge.
+        TouchInputSource tapper = new TouchInputSource();
+        tapper.layout(1280f, 720f, 1f);
+        InputState tapState = new InputState();
+        TouchInputSource.Button tapFire = null;
+        for (TouchInputSource.Button b : tapper.buttons()) {
+            if (b.action == GameAction.FIRE) tapFire = b;
+        }
+        assertNotNull(tapFire);
+        assertTrue(tapper.touchDown(1, tapFire.cx, tapFire.cy));
+        tapper.touchUp(1);
+        tapper.poll(tapState, 0.016f);
+        assertTrue(tapState.wasPressed(GameAction.FIRE), "sub-frame tap fires once");
+        assertTrue(tapState.isHeld(GameAction.FIRE));
+        tapState.endFrame();
+        tapper.poll(tapState, 0.016f);
+        assertFalse(tapState.isHeld(GameAction.FIRE), "latched tap releases on the next poll");
+        assertTrue(tapState.wasReleased(GameAction.FIRE));
     }
 
     @Test
@@ -154,11 +221,12 @@ class GameplayTest {
     void gdxInputSourceClearsAxesOnReleaseAndReadsCapturedMouse() {
         Input old = Gdx.input;
         Set<Integer> keys = new HashSet<>();
+        boolean[] pointerButtons = {false};
         Input fake = (Input) Proxy.newProxyInstance(Input.class.getClassLoader(), new Class<?>[] {Input.class},
                 (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "isKeyPressed": return keys.contains((Integer) args[0]);
-                        case "isButtonPressed": return false;
+                        case "isButtonPressed": return pointerButtons[0];
                         case "isCursorCatched": return false;
                         case "getDeltaX", "getDeltaY": return 0;
                         default:
@@ -236,6 +304,59 @@ class GameplayTest {
             state.endFrame();
             src.poll(state, 1f / 60f);
             assertEquals(1f, state.moveY, 1e-4f);
+
+            // Look sensitivity scales relative mouse look too.
+            src.setLookSensitivity(2f);
+            mouse.dx = 20f;
+            mouse.dy = -10f;
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            float fastDx = state.lookDeltaX;
+            assertTrue(fastDx > 0f);
+            src.setLookSensitivity(1f);
+            mouse.dx = 20f;
+            mouse.dy = -10f;
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertEquals(fastDx * 0.5f, state.lookDeltaX, 1e-5f);
+
+            // Android backend fix: LibGDX reports touch pointers as Input.isButtonPressed(LEFT).
+            // With touchPointersReportMouseButtons enabled only the hardware-mouse provider may fire.
+            pointerButtons[0] = true;
+            mouse.buttons[Input.Buttons.LEFT] = false;
+            src.setTouchPointersReportMouseButtons(true);
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertFalse(state.isHeld(GameAction.FIRE), "touch pointers must never count as mouse FIRE");
+            mouse.buttons[Input.Buttons.LEFT] = true;
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertTrue(state.isHeld(GameAction.FIRE), "real hardware-mouse button still fires");
+            mouse.buttons[Input.Buttons.LEFT] = false;
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertTrue(state.wasReleased(GameAction.FIRE));
+            // Desktop-like mode still reads Input.isButtonPressed directly.
+            src.setTouchPointersReportMouseButtons(false);
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertTrue(state.isHeld(GameAction.FIRE));
+            pointerButtons[0] = false;
+            src.setTouchPointersReportMouseButtons(true);
+            state.endFrame();
+            src.poll(state, 1f / 60f);
+            assertTrue(state.wasReleased(GameAction.FIRE));
+
+            // Interior/orbit touch steering sensitivity is applied through the orbit touch source.
+            OrbitTouchInput orbitTouch = new OrbitTouchInput();
+            orbitTouch.layout(1280f, 720f, 1f);
+            orbitTouch.setVisible(true);
+            OrbitTouchInput.Button fireButton = orbitTouch.button(OrbitTouchInput.Control.FIRE);
+            orbitTouch.touchDown(1, fireButton.cx, fireButton.cy);
+            InputState fastOrbit = new InputState();
+            orbitTouch.setSteerSensitivity(2f);
+            orbitTouch.poll(fastOrbit, 0.016f);
+            assertTrue(fastOrbit.isHeld(GameAction.FIRE));
         } finally {
             Gdx.input = old;
         }

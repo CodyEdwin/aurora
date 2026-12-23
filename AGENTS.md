@@ -19,7 +19,22 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v1.0.0)
+## Current status (v1.0.1)
+- v1.0.1 touch fix patch: `TouchInputSource` look Y sign corrected (positive `lookDeltaY` = up, matching mouse);
+  `session.touch` visible by default on Android (`showPlatformTouchOverlay` at create/enterSandboxGameplay/startNewGame);
+  sandbox HUD draws the touch overlay via `SurfaceSession.drawTouchOverlay`/`Hud.drawTouchOnly`; `GameInputProcessor.
+  touchDown` forwards every pointer in PLAYING (multi-touch stick + look + buttons); `GameAction.PAUSE` edge opens
+  PAUSED; `Gdx.input.setCatchKey(Input.Keys.BACK, true)` keeps Android Back in-game; tappable CLOSE buttons on
+  CareerScreen (`HIT_CLOSE = 90`), CraftingScreen (`HIT_CLOSE = 102`) and ShipyardScreen (`HIT_CLOSE = 101`);
+  compact touch HUD layout in `SandboxHud.render` when `showTouchButtons`; `-Dstarfall.touchPreview=true` desktop
+  touch QA flag. 187 tests (new `OverlayCloseTest`, updated `GameplayTest` look/mouse-button/look-sensitivity assertions, `UiLogicTest`
+  main-menu hit tests). v1.0.1 also fixes `SandboxScreens.mainItemAt` to match the drawn left-column menu
+  (`MAIN_MENU_X/W`), makes `GdxInputSource` ignore LibGDX Android touch-as-LEFT mouse buttons (`setTouchPointersReportMouseButtons`)
+  with `Launcher` forwarding uncaptured hardware-mouse buttons, adds pause-menu LOOK SENSITIVITY (`LOOK_SENS_STEPS`,
+  prefs `look_sensitivity`, scales `TouchInputSource`/`GdxInputSource`/`OrbitTouchInput`/`OrbitSession.addTouchLook`),
+  sub-frame button tap latching in both touch sources, and `Screens.ENGINE_VERSION = "v1.0.1"` (keep in sync with
+  Gradle version). Pause menu now has 5 rows (RESUME / GRAPHICS / LOOK SENSITIVITY / SAVE GAME / QUIT TO TITLE);
+  `Screens.menuItemY` uses 62px pitch for count>4 so it fits the panel.
 - v1.0.0 A Living Universe: `engine:sandbox` `FieldGuide` (4 chapters, 13 derived steps, lifetime counters
   `Player.gathered/launched/mined/jumped/traded/commandeered`, optional `V|player|g|l|m|j|t|c` snapshot row, legacy
   derivation in `applyLegacyGuideDefaults`); fleet `ownedShips`/`switchShipBlockReason`/`switchShip` (`ship:<id>`, in-orbit
@@ -126,9 +141,9 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   planet_surface|outpost_v2|background_select|career|career_skills|crew|market|contraband_scan|colonist_outpost|
   field_guide|fleet|interior_loot|star_map_moon --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 185 (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 59
-  incl. FieldGuide/Fleet/Loot/moon coverage, ui 18 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen geometry at
-  3 resolutions, world 8, game 14 incl. Career/Fleet/Loot local-host + relay e2e). Run `./gradlew test` (includes real
+- Unit tests: 187 (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 59
+  incl. FieldGuide/Fleet/Loot/moon coverage, ui 20 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen/OverlayClose
+  geometry and main-menu hit geometry at 3 resolutions, world 8, game 14 incl. Career/Fleet/Loot local-host + relay e2e). Run `./gradlew test` (includes real
   TCP loopback Netty tests in engine:net + game and `TextureGenSeamTest`).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the

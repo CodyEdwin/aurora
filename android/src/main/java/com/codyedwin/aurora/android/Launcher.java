@@ -235,8 +235,18 @@ public class Launcher extends AndroidApplication {
                     hasHover = false;
                     return false;
                 }
-                if (mouseSource && (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE
-                        || action == MotionEvent.ACTION_SCROLL)) {
+                if (mouseSource && (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE)) {
+                    // Uncaptured hardware-mouse clicks (pointer capture unavailable) still drive
+                    // the mouse-button layer; touch pointers never reach this mouse-source branch.
+                    int b = toLibGdxButton(event.getActionButton());
+                    if (b >= 0) {
+                        mouseDelta.setButton(b, action == MotionEvent.ACTION_BUTTON_PRESS);
+                    }
+                    syncButtons(event.getButtonState());
+                    MouseDeltaProviders.markMouseActivity();
+                    return true;
+                }
+                if (mouseSource && action == MotionEvent.ACTION_SCROLL) {
                     MouseDeltaProviders.markMouseActivity();
                 }
                 return false;

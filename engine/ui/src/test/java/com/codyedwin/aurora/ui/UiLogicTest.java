@@ -47,15 +47,15 @@ class UiLogicTest {
         float y1 = Screens.menuItemY(1, count, h, s);
         assertTrue(y1 - y0 >= Screens.menuItemH(s));
         assertFalse(Screens.menuItemW(s) <= 0f);
-        assertEquals(4, count);
+        assertEquals(5, count, "pause menu includes the look-sensitivity row");
     }
 
     @Test
     void sandboxMainMenuAndShipyardGridGeometryAreConsistent() {
         float w = 1280f, h = 720f, s = 1f;
-        // Main menu items hit-test through the shared overlay geometry helper.
+        // Main menu items hit-test on the visible left-column buttons (mainItemAt matches drawMainMenu).
         for (int i = 0; i < SandboxScreens.MAIN_ITEMS.length; i++) {
-            float cx = Screens.menuItemX(w, s) + 60f;
+            float cx = SandboxScreens.MAIN_MENU_X * s + 60f * s;
             float cy = SandboxScreens.menuItemY(i, SandboxScreens.MAIN_ITEMS.length, h, s, SandboxScreens.MAIN_MENU_CENTER_Y) + 20f * s;
             assertEquals(i, SandboxScreens.mainItemAt(cx, cy, w, h, s));
         }
@@ -420,20 +420,58 @@ class UiLogicTest {
 
     @Test
     void pauseGraphicsItemShowsLivePresetAndKeepsStableIndices() {
-        assertEquals("RESUME", Screens.pauseItemLabel(Screens.PAUSE_RESUME, "MOBILE"));
-        assertEquals("GRAPHICS: MOBILE", Screens.pauseItemLabel(Screens.PAUSE_GRAPHICS, "MOBILE"));
-        assertEquals("SAVE GAME", Screens.pauseItemLabel(Screens.PAUSE_SAVE, "MOBILE"));
-        assertEquals("QUIT TO TITLE", Screens.pauseItemLabel(Screens.PAUSE_QUIT, "MOBILE"));
-        String[] labels = Screens.pauseItemLabels("ULTRA");
-        assertEquals(4, labels.length);
+        assertEquals("RESUME", Screens.pauseItemLabel(Screens.PAUSE_RESUME, "MOBILE", 1f));
+        assertEquals("GRAPHICS: MOBILE", Screens.pauseItemLabel(Screens.PAUSE_GRAPHICS, "MOBILE", 1f));
+        assertEquals("LOOK SENSITIVITY: 1.0x", Screens.pauseItemLabel(Screens.PAUSE_LOOK, "MOBILE", 1f));
+        assertEquals("LOOK SENSITIVITY: 0.75x", Screens.pauseItemLabel(Screens.PAUSE_LOOK, "MOBILE", 0.75f));
+        assertEquals("LOOK SENSITIVITY: 2.0x", Screens.pauseItemLabel(Screens.PAUSE_LOOK, "MOBILE", 2f));
+        assertEquals("SAVE GAME", Screens.pauseItemLabel(Screens.PAUSE_SAVE, "MOBILE", 1f));
+        assertEquals("QUIT TO TITLE", Screens.pauseItemLabel(Screens.PAUSE_QUIT, "MOBILE", 1f));
+        String[] labels = Screens.pauseItemLabels("ULTRA", 1.25f);
+        assertEquals(5, labels.length);
         assertEquals("GRAPHICS: ULTRA", labels[Screens.PAUSE_GRAPHICS]);
+        assertEquals("LOOK SENSITIVITY: 1.25x", labels[Screens.PAUSE_LOOK]);
         // The static constant is not mutated by label building.
         assertEquals("GRAPHICS", Screens.PAUSE_ITEMS[Screens.PAUSE_GRAPHICS]);
-        // Every pause item remains clickable with the 4-item layout.
+        assertEquals("LOOK SENSITIVITY", Screens.PAUSE_ITEMS[Screens.PAUSE_LOOK]);
+        // Every pause item remains clickable with the 5-item layout, and its row stays inside the panel.
+        float panelTop = 360f - 250f, panelBottom = 360f + 250f;
         for (int i = 0; i < labels.length; i++) {
             float cx = Screens.menuItemX(1280f, 1f) + Screens.menuItemW(1f) * 0.5f;
-            float cy = Screens.menuItemY(i, labels.length, 720f, 1f) + Screens.menuItemH(1f) * 0.5f;
+            float y = Screens.menuItemY(i, labels.length, 720f, 1f);
+            float cy = y + Screens.menuItemH(1f) * 0.5f;
             assertEquals(i, Screens.menuItemAt(cx, cy, 1280f, 720f, 1f, labels.length));
+            assertTrue(y >= panelTop, "pause row " + i + " inside panel top");
+            assertTrue(y + Screens.menuItemH(1f) <= panelBottom - 74f, "pause row " + i + " clears the footer hints");
+            assertTrue(labels[i] != null && !labels[i].isBlank());
+        }
+        // All sensitivity labels are formatted cleanly across the preset steps.
+        for (float step : new float[] {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f}) {
+            assertTrue(Screens.formatLookSensitivity(step).endsWith("x"));
+            assertFalse(Screens.formatLookSensitivity(step).contains("0x1"));
+        }
+    }
+
+    @Test
+    void mainMenuHitTestingMatchesTheVisibleLeftColumnButtons() {
+        float[][] resolutions = {{1280f, 720f, 1f}, {1604f, 720f, 1f}, {1920f, 1080f, 1.5f}};
+        for (float[] res : resolutions) {
+            float w = res[0], h = res[1], s = res[2];
+            String tag = (int) w + "x" + (int) h;
+            float cx = (SandboxScreens.MAIN_MENU_X + SandboxScreens.MAIN_MENU_W * 0.5f) * s;
+            for (int i = 0; i < SandboxScreens.MAIN_ITEMS.length; i++) {
+                float y = SandboxScreens.menuItemY(i, SandboxScreens.MAIN_ITEMS.length, h, s, SandboxScreens.MAIN_MENU_CENTER_Y);
+                assertEquals(i, SandboxScreens.mainItemAt(cx, y + 20f * s, w, h, s), tag + " center of visible item " + i);
+                assertEquals(i, SandboxScreens.mainItemAt(SandboxScreens.MAIN_MENU_X * s + 6f * s, y + 6f * s, w, h, s),
+                        tag + " left edge of visible item " + i);
+                // The old centred hit-test column (used to mismatch the drawn buttons) must not steal taps.
+                assertEquals(-1, SandboxScreens.mainItemAt(w * 0.5f, y + 20f * s, w, h, s), tag + " no ghost hit box at screen centre");
+            }
+            assertEquals(-1, SandboxScreens.mainItemAt(4f, 4f, w, h, s), tag + " outside menu");
+            assertEquals(-1, SandboxScreens.mainItemAt((SandboxScreens.MAIN_MENU_X + SandboxScreens.MAIN_MENU_W + 20f) * s,
+                    360f * s, w, h, s), tag + " right of the menu column");
+            // The feature card on the right is not clickable as a menu row.
+            assertEquals(-1, SandboxScreens.mainItemAt(w - 120f * s, 300f * s, w, h, s), tag + " feature card is not a menu hit");
         }
     }
 }

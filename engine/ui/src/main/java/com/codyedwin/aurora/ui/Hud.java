@@ -93,10 +93,18 @@ public final class Hud {
         if (sim.scannerBlend > 0.02f) {
             drawScannerOverlay(b, font, bold, sim, w, h, s, projector);
         }
+        drawTouchOnly(b, font, s, touch, showTouch);
+        drawKeyHints(b, font, w, h, s);
+    }
+
+    /**
+     * Draws only the touch stick + action buttons (used by both the legacy HUD and the sandbox
+     * HUD, which has its own text layer but shares the same on-foot touch controls).
+     */
+    public void drawTouchOnly(UiBatch b, FontAtlas font, float s, TouchInputSource touch, boolean showTouch) {
         if (showTouch && touch != null && touch.isVisible()) {
             drawTouchOverlay(b, font, touch, s);
         }
-        drawKeyHints(b, font, w, h, s);
     }
 
     private void drawDamageAndScannerTint(UiBatch b, SurfaceSimulation sim, float w, float h, float s) {

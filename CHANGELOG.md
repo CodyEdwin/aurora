@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.0.1 — 2026-12-23
+### Fixed
+- **On-foot touch look no longer inverted:** `TouchInputSource` now converts screen-Y touch deltas to the
+  `InputState` convention (positive `lookDeltaY` = look up, same as mouse look). Dragging up looks up and dragging
+  down looks down in the sandbox, legacy single-player and every on-foot scene; covered by updated `GameplayTest`
+  assertions (and the correct vertical direction is verified alongside horizontal turn).
+- **Touch controls visible from the moment you land on Android:** the on-foot overlay (left virtual stick +
+  FIRE / ADS / JUMP / RELOAD / DASH / USE / SCAN / II buttons) was only shown after the first touch arrived in the
+  legacy HUD and was not drawn at all by the sandbox HUD. `session.touch` is now visible by default on Android and
+  the sandbox HUD draws the shared touch overlay explicitly (`Hud.drawTouchOnly`, `SurfaceSession.drawTouchOverlay`).
+- **Multi-touch on foot:** `GameInputProcessor.touchDown` previously forwarded only pointer 0 to the touch source,
+  so a second finger (look while holding the stick, or firing while steering) was ignored. All pointers are now
+  forwarded once touch is active.
+- **Touch `II` pause button now pauses:** the on-screen pause button produced `GameAction.PAUSE` but nothing consumed
+  it. `pollInputAndStep` now opens the pause menu on a PAUSE edge (keyboard Esc/Back keeps its existing path), and
+  Android Back is caught (`Gdx.input.setCatchKey(BACK, true)`) so it closes overlays / pauses instead of leaving the
+  activity.
+- **Sandbox HUD no longer collides with the touch controls:** when the touch overlay is active, vitals sit above the
+  stick, the credits/career line moves under the next-objective card, the toolgun/SUPPLIES block moves to a compact
+  top-right stack, the crew roster shifts left of the pause button and the bottom hint describes the touch controls.
+- **Sub-frame taps register:** `TouchInputSource` and `OrbitTouchInput` latch a button press on touch-down, so a
+  very quick tap that goes down and up inside one frame still produces its one-frame press edge (FIRE, PAUSE, USE,
+  MINE, etc.) and then releases cleanly on the next poll.
+- **Touch-closeable full-screen overlays:** Career/FLEET (`CLOSE [ESC]`), Field Fabricator (`CLOSE [C]`) and
+  STARBASE SHIPWORKS (`CLOSE [B]`) now have tappable header CLOSE buttons, joining STAR MAP and FIELD GUIDE. Touch
+  players no longer need the system Back key to leave these screens. Header wallet/hints were shifted left to make
+  room; geometry is covered by `OverlayCloseTest` at 1280×720, 1604×720 and 1920×1080.
+- **Main menu taps hit the buttons you see:** `SandboxScreens.mainItemAt` used the legacy centred `Screens.
+  menuItemX/W` geometry while `drawMainMenu` draws its six rows in the left column at x=64..454, so tapping the
+  visible buttons did nothing (only a ghost column in the middle of the screen selected items). Both now share
+  `MAIN_MENU_X/MAIN_MENU_W` constants, so every title-menu row (Continue, Single-Player Sandbox, Host, Join, Direct,
+  Quit) is tappable/clickable and hover-highlighted where drawn; covered by `UiLogicTest.mainMenuHitTesting...`.
+- **Touch no longer fires the VK-7 (stuck automatic fire):** LibGDX's Android backend reports every active touch
+  pointer as mouse button `LEFT` through `Input.isButtonPressed`, so touching the stick or dragging to look made the
+  hardware input source press FIRE continuously. `GdxInputSource` now has a touch-device mode (enabled by
+  `StarfallGame` on Android) that reads mouse buttons only from the injected hardware-mouse provider, while
+  `Launcher` forwards uncaptured hardware-mouse button press/release events into that provider too. The gun now fires
+  only when the FIRE button (or a real mouse button) is held and stops as soon as it is released.
+- **Pause menu LOOK SENSITIVITY setting:** a new pause-menu row cycles 0.5x / 0.75x / 1.0x / 1.25x / 1.5x / 2.0x
+  (`Enter`/click/tap cycles forward, `Left`/`Right` steps either way); the value is saved as `look_sensitivity` in the
+  `starfall` preferences and scales on-foot touch drag look, hardware mouse look, orbit analog stick steering and
+  interior touch-drag look immediately. The pause panel uses a five-row layout so everything fits at 1280×720,
+  1604×720 and 1920×1080.
+- **Version label fixed:** the title/main-menu corner read a hardcoded `AURORA ENGINE v0.7.0`; it now uses
+  `Screens.ENGINE_VERSION = "v1.0.1"`.
+- **Headless touch QA hook:** `-Dstarfall.touchPreview=true` forces the Android touch overlays and compact touch HUD
+  layout on desktop so the touch UI can be rendered/QC'd without a device. Verified on the moto g play 2026: fresh
+  sandbox start → background select (tappable card, CHOOSE THIS PATH, CLOSE) → on-foot HUD with stick/buttons/vitals
+  and the gather objective; drag up looked up and drag down looked down; stale-header bug fixed.
+
 ## 1.0.0 — 2026-12-23
 ### Added
 - **Field Guide / First Flight onboarding (`FieldGuide`, `FieldGuideScreen`):**

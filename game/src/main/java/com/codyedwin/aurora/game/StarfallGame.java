@@ -147,6 +147,9 @@ public class StarfallGame extends ApplicationAdapter {
     private final OrbitTouchInput orbitTouch = new OrbitTouchInput();
     /** Remembered chase/cockpit preference for new orbit sessions. */
     private boolean cockpitPreferred;
+    /** Pause-menu look sensitivity multiplier (persisted as "look_sensitivity" in starfall prefs). */
+    private float lookSensitivity = 1f;
+    private static final float[] LOOK_SENS_STEPS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
     private final SandboxHud sandboxHud = new SandboxHud();
     private int mainSelection;
     private boolean hostCreative;
@@ -245,6 +248,19 @@ public class StarfallGame extends ApplicationAdapter {
         return Gdx.app != null && Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Android;
     }
 
+    /**
+     * Dev/harness helper: -Dstarfall.touchPreview=true forces the Android touch overlays and touch
+     * HUD layout on desktop so the on-foot/orbit touch UI can be rendered and QC'd headlessly.
+     */
+    private static boolean touchPreview() {
+        return "1".equals(System.getProperty("starfall.touchPreview")) || "true".equals(System.getProperty("starfall.touchPreview"));
+    }
+
+    /** Shows the on-foot touch overlay from the start on Android (and in touchPreview harnesses). */
+    private void showPlatformTouchOverlay() {
+        session.touch.setVisible(isAndroid() || touchPreview());
+    }
+
     @Override
     public void create() {
         shotPath = System.getProperty("starfall.shot", "");
@@ -253,8 +269,10 @@ public class StarfallGame extends ApplicationAdapter {
         scriptName = System.getProperty("starfall.script", "");
         try {
             cockpitPreferred = Gdx.app.getPreferences("starfall").getBoolean("orbit_cockpit", false);
+            lookSensitivity = clampLookSensitivity(Gdx.app.getPreferences("starfall").getFloat("look_sensitivity", 1f));
         } catch (RuntimeException ignored) {
             cockpitPreferred = false;
+            lookSensitivity = 1f;
         }
         if (isAndroid()) {
             // Mobile GPUs: cap presentation at 60 Hz so uncapped frames do not burn battery/heat.
@@ -294,11 +312,22 @@ public class StarfallGame extends ApplicationAdapter {
         session = new SurfaceSession(renderer, content, audio);
         bindings = new InputBindings();
         hardwareInput = new GdxInputSource(bindings, 0.115f);
+        // LibGDX's Android backend reports touch pointers as mouse button LEFT; only trust the
+        // injected hardware-mouse provider there so touching the screen never fires the gun.
+        hardwareInput.setTouchPointersReportMouseButtons(isAndroid());
         if (MouseDeltaProviders.androidProvider() != null) {
             hardwareInput.setMouseDeltaProvider(MouseDeltaProviders.androidProvider());
         }
         input = new CompositeInputSource(hardwareInput, session.touch);
+        showPlatformTouchOverlay();
+        applyLookSensitivity();
         Gdx.input.setInputProcessor(new GameInputProcessor());
+        try {
+            // Keep the Android system Back gesture inside the game: it drives the same
+            // pause/close/back behaviour as Esc instead of exiting the activity mid-session.
+            Gdx.input.setCatchKey(Input.Keys.BACK, true);
+        } catch (RuntimeException ignored) {
+        }
 
         if (!scriptName.isEmpty() && contains(SCRIPTS, scriptName)) {
             scriptMode = true;
@@ -480,6 +509,8 @@ public class StarfallGame extends ApplicationAdapter {
         state = State.PLAYING;
         stateTime = 0f;
         touchChosen = false;
+        session.touch.cancelAll();
+        showPlatformTouchOverlay();
         chatTyping = false;
         chatBuffer = "";
         toolMode = 0;
@@ -665,6 +696,48 @@ public class StarfallGame extends ApplicationAdapter {
         audio.play(SoundId.UI_CLICK, 0.5f, cockpitPreferred ? 1.12f : 0.92f);
     }
 
+    private static float clampLookSensitivity(float value) {
+        if (!Float.isFinite(value)) {
+            return 1f;
+        }
+        return Math.max(LOOK_SENS_STEPS[0], Math.min(LOOK_SENS_STEPS[LOOK_SENS_STEPS.length - 1], value));
+    }
+
+    /** Pushes the current look-sensitivity multiplier into every look source (mouse, touch, orbit). */
+    private void applyLookSensitivity() {
+        if (hardwareInput != null) {
+            hardwareInput.setLookSensitivity(lookSensitivity);
+        }
+        if (session != null) {
+            session.touch.setLookSensitivity(lookSensitivity);
+        }
+        orbitTouch.setSteerSensitivity(lookSensitivity);
+        if (orbitSession != null) {
+            orbitSession.setTouchLookSensitivity(lookSensitivity);
+        }
+    }
+
+    /** Cycles the look-sensitivity presets (pause menu row; +1/-1 direction), persists and applies. */
+    private void cycleLookSensitivity(int dir) {
+        int best = 0;
+        float bestDiff = Float.MAX_VALUE;
+        for (int i = 0; i < LOOK_SENS_STEPS.length; i++) {
+            float diff = Math.abs(LOOK_SENS_STEPS[i] - lookSensitivity);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = i;
+            }
+        }
+        int next = ((best + (dir < 0 ? -1 : 1)) % LOOK_SENS_STEPS.length + LOOK_SENS_STEPS.length) % LOOK_SENS_STEPS.length;
+        lookSensitivity = LOOK_SENS_STEPS[next];
+        applyLookSensitivity();
+        try {
+            Gdx.app.getPreferences("starfall").putFloat("look_sensitivity", lookSensitivity).flush();
+        } catch (RuntimeException ignored) {
+        }
+        audio.play(SoundId.UI_CLICK, 0.5f, 0.94f + 0.03f * next);
+    }
+
     /** Launches into orbit with the local player's built ship (or the starter Aurora-7). */
     private void launchOrbit() {
         if (orbitSession != null) {
@@ -688,6 +761,7 @@ public class StarfallGame extends ApplicationAdapter {
         }
         orbitSession = new OrbitSession(renderer, content, audio, bp, code, link);
         orbitSession.setCockpitView(cockpitPreferred);
+        orbitSession.setTouchLookSensitivity(lookSensitivity);
         orbitShipId = sandboxSession != null ? sandboxSession.localActiveShipId() : 0;
         orbitTouch.cancelAll();
         orbitTouch.setWalkMode(false);
@@ -717,6 +791,7 @@ public class StarfallGame extends ApplicationAdapter {
         orbitSession.dispose();
         orbitSession = new OrbitSession(renderer, content, audio, bp, code, sandboxSession);
         orbitSession.setCockpitView(keepCockpit);
+        orbitSession.setTouchLookSensitivity(lookSensitivity);
         float[] pose = new float[7];
         if (sandboxSession.localShipPose(pose)) {
             orbitSession.placeShip(pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6]);
@@ -977,7 +1052,10 @@ public class StarfallGame extends ApplicationAdapter {
         float h = Gdx.graphics.getBackBufferHeight();
         float s = h / 720f;
         int hit = CraftingScreen.hitTest(pointerX, pointerY, w, h, s, craftList().size());
-        if (hit == CraftingScreen.HIT_CRAFT) {
+        if (hit == CraftingScreen.HIT_CLOSE) {
+            click();
+            closeCrafting();
+        } else if (hit == CraftingScreen.HIT_CRAFT) {
             craftingCraft();
         } else if (hit == CraftingScreen.HIT_PLACE) {
             craftingPlace();
@@ -1071,7 +1149,10 @@ public class StarfallGame extends ApplicationAdapter {
         float h = Gdx.graphics.getBackBufferHeight();
         float s = h / 720f;
         int hit = ShipyardScreen.systemOrInstallAt(pointerX, pointerY, w, h, s);
-        if (hit == 100) {
+        if (hit == ShipyardScreen.HIT_CLOSE) {
+            click();
+            closeShipyard();
+        } else if (hit == ShipyardScreen.HIT_INSTALL) {
             shipyardInstall();
         } else if (hit >= 0) {
             if (hit != shipyardSelected) {
@@ -1872,6 +1953,8 @@ public class StarfallGame extends ApplicationAdapter {
         state = State.PLAYING;
         stateTime = 0f;
         touchChosen = false;
+        session.touch.cancelAll();
+        showPlatformTouchOverlay();
         statusMessage = "Deployed at Helios Outpost";
         statusMessageAge = 0f;
         session.hud.addFeed("Helios Outpost - relay offline", Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2]);
@@ -1956,6 +2039,7 @@ public class StarfallGame extends ApplicationAdapter {
         switch (index) {
             case Screens.PAUSE_RESUME -> setState(State.PLAYING);
             case Screens.PAUSE_GRAPHICS -> cycleGraphics(1);
+            case Screens.PAUSE_LOOK -> cycleLookSensitivity(1);
             case Screens.PAUSE_SAVE -> {
                 if (sandboxActive && sandboxSession != null && sandboxSession.world != null) {
                     try {
@@ -2484,10 +2568,14 @@ public class StarfallGame extends ApplicationAdapter {
                     hover();
                     return true;
                 }
-                if (pauseSelection == Screens.PAUSE_GRAPHICS
+                if ((pauseSelection == Screens.PAUSE_GRAPHICS || pauseSelection == Screens.PAUSE_LOOK)
                         && (keycode == Input.Keys.LEFT || keycode == Input.Keys.A || keycode == Input.Keys.RIGHT || keycode == Input.Keys.D)) {
                     boolean back = keycode == Input.Keys.LEFT || keycode == Input.Keys.A;
-                    cycleGraphics(back ? -1 : 1);
+                    if (pauseSelection == Screens.PAUSE_GRAPHICS) {
+                        cycleGraphics(back ? -1 : 1);
+                    } else {
+                        cycleLookSensitivity(back ? -1 : 1);
+                    }
                     return true;
                 }
                 if (keycode == Input.Keys.ENTER || keycode == Input.Keys.SPACE) {
@@ -2576,44 +2664,47 @@ public class StarfallGame extends ApplicationAdapter {
                 }
                 return true;
             }
-            if (isAndroid() && pointer == 0 && !MouseDeltaProviders.mouseActiveWithin(0.6) && !(Gdx.input.isButtonPressed(Input.Buttons.LEFT) && desktopCursorCaptured)) {
-                if (!hardwareMouseRecentlyUsed()) {
-                    touchChosen = true;
-                    if (state == State.PLAYING) {
-                        if (sandboxActive && sandboxSession != null) {
-                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.craftTouchRect(w, h, s))) {
-                                click();
-                                hideSoftKeyboard();
-                                openCrafting();
-                                return true;
-                            }
-                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.shipTouchRect(w, h, s))) {
-                                click();
-                                hideSoftKeyboard();
-                                openShipyard();
-                                return true;
-                            }
-                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.collectTouchRect(w, h, s))) {
-                                click();
-                                collectBaseAction();
-                                return true;
-                            }
-                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.careerTouchRect(w, h, s))) {
-                                click();
-                                hideSoftKeyboard();
-                                openCareer(CareerScreen.TAB_CONTRACTS);
-                                return true;
-                            }
-                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.guideTouchRect(w, h, s))) {
-                                click();
-                                hideSoftKeyboard();
-                                openGuide();
-                                return true;
-                            }
+            // On-foot touch: the very first finger may be ignored briefly while a hardware mouse is
+            // active, but once touch is chosen every pointer (stick + look + action buttons) must be
+            // forwarded so multi-touch works.
+            boolean onFootTouch = isAndroid() && !(Gdx.input.isButtonPressed(Input.Buttons.LEFT) && desktopCursorCaptured)
+                    && (touchChosen || pointer > 0 || (!MouseDeltaProviders.mouseActiveWithin(0.6) && !hardwareMouseRecentlyUsed()));
+            if (onFootTouch) {
+                touchChosen = true;
+                if (state == State.PLAYING) {
+                    if (sandboxActive && sandboxSession != null) {
+                        if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.craftTouchRect(w, h, s))) {
+                            click();
+                            hideSoftKeyboard();
+                            openCrafting();
+                            return true;
                         }
-                        session.touch.touchDown(pointer, screenX, screenY);
-                        return true;
+                        if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.shipTouchRect(w, h, s))) {
+                            click();
+                            hideSoftKeyboard();
+                            openShipyard();
+                            return true;
+                        }
+                        if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.collectTouchRect(w, h, s))) {
+                            click();
+                            collectBaseAction();
+                            return true;
+                        }
+                        if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.careerTouchRect(w, h, s))) {
+                            click();
+                            hideSoftKeyboard();
+                            openCareer(CareerScreen.TAB_CONTRACTS);
+                            return true;
+                        }
+                        if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.guideTouchRect(w, h, s))) {
+                            click();
+                            hideSoftKeyboard();
+                            openGuide();
+                            return true;
+                        }
                     }
+                    session.touch.touchDown(pointer, screenX, screenY);
+                    return true;
                 }
             }
             switch (state) {
@@ -3026,7 +3117,7 @@ public class StarfallGame extends ApplicationAdapter {
             session.drawHud(false);
         } else if (state == State.PAUSED) {
             session.drawHud(false);
-            Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection, graphicsLabel());
+            Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection, graphicsLabel(), lookSensitivity);
         } else if (state == State.INVENTORY) {
             Screens.drawInventory(session.ui(), session.boldFont(), session.font(), w, h, s, session.sim);
         } else if (state == State.DEAD) {
@@ -4110,6 +4201,11 @@ public class StarfallGame extends ApplicationAdapter {
             return;
         }
         int hit = CareerScreen.hitTest(mx, my, w, h, s, sandboxSession.world, sandboxSession.localPlayerId, careerTab);
+        if (hit == CareerScreen.HIT_CLOSE) {
+            click();
+            closeCareer();
+            return;
+        }
         if (hit >= CareerScreen.HIT_ROW_BASE && hit < CareerScreen.HIT_ACTION_BASE) {
             int row = hit - CareerScreen.HIT_ROW_BASE;
             if (row != careerSelected) {
@@ -4167,6 +4263,12 @@ public class StarfallGame extends ApplicationAdapter {
         input.poll(compositeState, dt);
         inputState.usingMouse = compositeState.usingMouse;
         inputState.usingTouch = compositeState.usingTouch;
+        // Touch "II" button (and any other PAUSE edge) opens the pause menu; keyboard Esc/BACK
+        // keeps its own path through GameInputProcessor.onBackOrEscape.
+        if (state == State.PLAYING && !chatTyping && compositeState.wasPressed(GameAction.PAUSE)) {
+            setState(State.PAUSED);
+            return;
+        }
         // Toolgun mode replaces firing: consume the fire press so the VK-7 stays holstered.
         if (sandboxActive && toolMode != 0 && !chatTyping) {
             boolean pressed = compositeState.wasPressed(GameAction.FIRE);
@@ -4284,9 +4386,9 @@ public class StarfallGame extends ApplicationAdapter {
             } else {
                 session.drawHud(false);
             }
-            Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection, graphicsLabel());
+            Screens.drawPause(session.ui(), session.boldFont(), session.font(), w, h, s, pauseSelection, graphicsLabel(), lookSensitivity);
         } else if (state == State.PLAYING) {
-            session.drawHud(touchVisible);
+            session.drawHud(touchVisible || touchPreview());
         } else if (state == State.INVENTORY) {
             Screens.drawInventory(session.ui(), session.boldFont(), session.font(), w, h, s, session.sim);
         } else if (state == State.DEAD) {
@@ -4333,7 +4435,11 @@ public class StarfallGame extends ApplicationAdapter {
                 sandboxSession.localPlayerId, session.sim, code, sandboxSession.isHost, sandboxSession.relayOnline,
                 tool, toast, sandboxSession.chat(), proj, chatTyping, chatBuffer, session.sim.damageFlash,
                 session.sim.player.position.x, session.sim.player.position.z,
-                isAndroid() || inputState.usingTouch || touchChosen);
+                isAndroid() || inputState.usingTouch || touchChosen || touchPreview());
+        // The sandbox HUD has its own text layer, so draw the shared on-foot touch stick/buttons explicitly.
+        if (state == State.PLAYING) {
+            session.drawTouchOverlay(isAndroid() || inputState.usingTouch || touchChosen || touchPreview());
+        }
         if (scanToastTimer > 0f && !scanToast.isEmpty()) {
             CareerScreen.drawScanBanner(session.ui(), session.boldFont(), session.font(), w, h, s, scanToast, scanToastCaught);
         }

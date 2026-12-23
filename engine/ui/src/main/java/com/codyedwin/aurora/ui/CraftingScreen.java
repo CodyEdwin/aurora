@@ -22,6 +22,7 @@ public final class CraftingScreen {
     public static final int HIT_NONE = -1;
     public static final int HIT_CRAFT = 100;
     public static final int HIT_PLACE = 101;
+    public static final int HIT_CLOSE = 102;
     public static final int HIT_TAB_BASE = 200;
 
     private CraftingScreen() {
@@ -35,6 +36,11 @@ public final class CraftingScreen {
 
     public static float panelY() {
         return 72f;
+    }
+
+    /** Header CLOSE button (top-right): a visible touch way out of the Field Fabricator. */
+    public static float[] closeButtonRect(float w, float h, float s) {
+        return new float[] {w - 116f * s, 10f * s, 82f * s, 30f * s};
     }
 
     public static float tabX(int index, float s) {
@@ -129,6 +135,9 @@ public final class CraftingScreen {
     }
 
     public static int hitTest(float mx, float my, float w, float h, float s, int count) {
+        if (inRect(mx, my, closeButtonRect(w, h, s))) {
+            return HIT_CLOSE;
+        }
         int tab = tabAt(mx, my, w, h, s);
         if (tab >= 0) {
             return HIT_TAB_BASE + tab;
@@ -218,12 +227,19 @@ public final class CraftingScreen {
         bold.draw(b, "FIELD FABRICATOR", 34f * s, 12f * s, 0.5f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
         font.draw(b, "Gather raw nodes around the outpost [E], craft one recipe after another, then build.", 36f * s, 48f * s, 0.25f * s,
                 Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.92f);
-        bold.drawRight(b, creative ? "CREATIVE - FREE CRAFTING" : "SURVIVAL - CRAFTED FROM SCRATCH", w - 34f * s, 16f * s, 0.28f * s,
+        bold.drawRight(b, creative ? "CREATIVE - FREE CRAFTING" : "SURVIVAL - CRAFTED FROM SCRATCH", w - 132f * s, 16f * s, 0.28f * s,
                 creative ? Palette.GREEN[0] : Palette.GOLD[0], creative ? Palette.GREEN[1] : Palette.GOLD[1],
                 creative ? Palette.GREEN[2] : Palette.GOLD[2], 0.95f);
         boolean fab = creative || world.hasStructure(com.codyedwin.aurora.sandbox.StructureType.FABRICATOR);
-        font.drawRight(b, fab ? "FIELD FABRICATOR ONLINE" : "FIELD FABRICATOR NOT PLACED", w - 36f * s, 48f * s, 0.24f * s,
+        font.drawRight(b, fab ? "FIELD FABRICATOR ONLINE" : "FIELD FABRICATOR NOT PLACED", w - 132f * s, 48f * s, 0.24f * s,
                 fab ? Palette.GREEN[0] : Palette.AMBER[0], fab ? Palette.GREEN[1] : Palette.AMBER[1], fab ? Palette.GREEN[2] : Palette.AMBER[2], 0.9f);
+        float[] cb = closeButtonRect(w, h, s);
+        boolean closeHover = hasPointer && inRect(mx, my, cb);
+        b.rect(cb[0], cb[1], cb[2], cb[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.9f);
+        b.frame(cb[0], cb[1], cb[2], cb[3], closeHover ? 1.8f : 1.2f, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2],
+                closeHover ? 0.95f : 0.7f);
+        bold.drawCentered(b, "CLOSE [C]", cb[0] + cb[2] * 0.5f, cb[1] + (cb[3] - bold.cellH * 0.2f * s) * 0.5f, 0.2f * s,
+                Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.95f);
 
         // Tabs.
         for (int i = 0; i < TABS.length; i++) {

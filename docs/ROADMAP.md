@@ -79,7 +79,13 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   with bonuses/wages, six use-based skills (ranks 0–4), `CareerScreen` 5-tab overlay + HUD lines/Android/orbit CAREER
   buttons + scan banner, host-authoritative snapshot rows `time=/E|/F|/Y|/Q|/H|` + `B|` tier/owner, 165 tests,
   40-image gallery, glslcheck 25/25, APK 0.9.0 (versionCode 10). Deferrals recorded under "What v0.9.0 is".
-- **v1.0.0 (this release) — A Living Universe (cohesion & onboarding).** Shipped: derived `FieldGuide` (4 chapters,
+- **v1.0.1 (this release) — touch hotfix:** fixed inverted on-foot touch look Y, made on-foot touch controls visible
+  from launch on Android (sandbox HUD draws the shared overlay), multi-touch pointer forwarding, working II pause
+  button, caught Android Back, compact touch HUD layout, tappable CLOSE buttons on Career/Field Fabricator/
+  STARBASE SHIPWORKS, main-menu hit boxes matched to the visible left-column buttons, Android touch no longer counts
+  as holding the mouse trigger (stuck VK-7 fire), pause-menu LOOK SENSITIVITY setting (0.5x–2.0x, persisted), version
+  label fixed, 187 tests, version 1.0.1 (versionCode 12).
+- **v1.0.0 — A Living Universe (cohesion & onboarding).** Shipped: derived `FieldGuide` (4 chapters,
   13 steps, lifetime action counters in optional `V|` rows, legacy derivation), `FieldGuideScreen` overlay
   (F1 + GUIDE buttons on foot/orbit, checklist, objective card, 12-row controls cheat-sheet, hit-tested at three
   resolutions), HUD next-objective cards (surface + chase/cockpit orbit) + completion toast, fleet roster &
@@ -352,7 +358,7 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
   (bounty hunter, smuggler, explorer, trader, pirate, colonist), market/fence, contraband scans + Shielded Cargo,
   crew stations/bonuses/wages, colonist outpost tiers, use-based skills, Career overlay/HUD integration, host-
   authoritative replication, 165 tests, 40-image gallery, APK 0.9.0 (versionCode 10).
-- **v1.0.0 (this release) — A Living Universe**: Field Guide onboarding (4 chapters, 13 derived steps, F1/touch
+- **v1.0.0 — A Living Universe**: Field Guide onboarding (4 chapters, 13 derived steps, F1/touch
   overlay, HUD next-objective cards, completion toast), fleet roster + host-validated `ship:<id>` switching +
   Career FLEET tab, landable moons in the Star Map/jump/surface/outpost pipeline, deterministic searchable interior
   loot containers with host-validated `loot:<id>`, E/tap prompt, opened/unopened rendering, optional `L|` row and

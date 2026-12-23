@@ -130,9 +130,9 @@ public final class SandboxHud {
             font.draw(b, "JOIN CODE", bx + 10f * s, by + 5f * s, 0.2f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
             bold.draw(b, hostCode, bx + 96f * s, by + 9f * s, 0.36f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 1f);
         }
-        // ---- top-right: crew roster ----
+        // ---- top-right: crew roster (shifted left of the touch pause button on Android) ----
         Map<Integer, SandboxWorld.Player> roster = world.players();
-        float rx = w - 26f * s;
+        float rx = w - (showTouchButtons ? 84f * s : 26f * s);
         bold.drawRight(b, "CREW  " + roster.size(), rx, y, 0.36f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
         int shown = 0;
         for (SandboxWorld.Player p : roster.values()) {
@@ -210,9 +210,9 @@ public final class SandboxHud {
             float a = Math.min(1f, vitalsFlash);
             b.rect(0f, 0f, w, h, Palette.RED[0], Palette.RED[1], Palette.RED[2], 0.12f * a);
         }
-        // ---- bottom-left: vitals ----
+        // ---- bottom-left: vitals (lifted above the touch stick on Android) ----
         if (sim != null) {
-            float vx = 26f * s, vy = h - 106f * s;
+            float vx = 26f * s, vy = showTouchButtons ? h - 350f * s : h - 106f * s;
             font.draw(b, "HP", vx, vy, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
             bar(b, vx + 34f * s, vy + 5f * s, 170f * s, 6f * s, sim.stats.health / sim.stats.maxHealth, Palette.GREEN, 0.95f);
             font.draw(b, "SHD", vx, vy + 26f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
@@ -220,18 +220,21 @@ public final class SandboxHud {
             font.draw(b, "EN", vx, vy + 52f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
             bar(b, vx + 34f * s, vy + 57f * s, 170f * s, 6f * s, sim.stats.energy / sim.stats.maxEnergy, Palette.ENERGY, 0.95f);
         }
-        // ---- bottom-right: tool + resource wallet ----
+        // ---- tool + resource wallet (top-right compact on touch, bottom-right on desktop) ----
         SandboxWorld.Player me = world.players().get(localPlayerId);
-        float kx = w - 26f * s;
-        float ky = h - 146f * s;
+        float kx = w - (showTouchButtons ? 84f * s : 26f * s);
+        float ky = showTouchButtons ? 132f * s : h - 146f * s;
         bold.drawRight(b, "TOOLGUN  " + (toolMode == null ? "OFF" : toolMode), kx, ky, 0.3f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
-        font.drawRight(b, "G cycle tool  |  R cycle prop  |  LMB use", kx, ky + 26f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        if (!showTouchButtons) {
+            font.drawRight(b, "G cycle tool  |  R cycle prop  |  LMB use", kx, ky + 26f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        }
         if (me != null) {
-            bold.drawRight(b, "SUPPLIES", kx, ky + 52f * s, 0.24f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
+            float suppliesY = ky + (showTouchButtons ? 24f : 52f) * s;
+            bold.drawRight(b, "SUPPLIES", kx, suppliesY, 0.24f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
             String inv = CraftingScreen.inventorySummary(me, 5);
-            font.drawRight(b, inv, kx, ky + 74f * s, 0.22f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
+            font.drawRight(b, inv, kx, suppliesY + 22f * s, 0.22f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
             if (world.creative) {
-                font.drawRight(b, "CREATIVE MODE", kx, ky + 96f * s, 0.2f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.85f);
+                font.drawRight(b, "CREATIVE MODE", kx, suppliesY + (showTouchButtons ? 42f : 44f) * s, 0.2f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.85f);
             }
             if (planet != null && world.structureCountOnPlanet(StructureType.EXTRACTOR, planet.systemId, planet.id) > 0) {
                 font.drawRight(b, world.outpostSummary(planet.systemId, planet.id), kx, ky - 20f * s, 0.18f * s,
@@ -242,7 +245,12 @@ public final class SandboxHud {
         if (me != null) {
             String career = CareerScreen.hudLine(world, localPlayerId, 74);
             if (!career.isEmpty()) {
-                font.draw(b, career, 26f * s, h - 178f * s, 0.21f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.92f);
+                if (showTouchButtons) {
+                    // Centred under the next-objective card so the touch stick never covers it.
+                    font.drawCentered(b, career, cx, 82f * s, 0.21f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.92f);
+                } else {
+                    font.draw(b, career, 26f * s, h - 178f * s, 0.21f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.92f);
+                }
             }
         }
         // ---- chat lines above the bottom edge ----
@@ -292,8 +300,10 @@ public final class SandboxHud {
                 b.frame(cx - gw * 0.5f, h - 118f * s, gw, 38f * s, 1.4f, gc[0], gc[1], gc[2], 0.7f);
                 bold.drawCentered(b, line, cx, h - 109f * s, 0.32f * s, gc[0], gc[1], gc[2], 1f);
             }
-            font.drawCentered(b, "C CRAFT & BUILD  |  B SHIPWORKS  |  E GATHER / USE / LAUNCH  |  G TOOLGUN  |  ENTER CHAT  |  ESC MENU",
-                    cx, h - 30f * s, 0.23f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.82f);
+            String hint = showTouchButtons
+                    ? "STICK MOVE  |  DRAG RIGHT TO LOOK  |  FIRE / ADS / JUMP / RELOAD / DASH / USE / SCAN  |  CRAFT & SHIPWORKS TOP-LEFT"
+                    : "C CRAFT & BUILD  |  B SHIPWORKS  |  E GATHER / USE / LAUNCH  |  G TOOLGUN  |  ENTER CHAT  |  ESC MENU";
+            font.drawCentered(b, hint, cx, h - 30f * s, 0.23f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.82f);
         }
     }
 
