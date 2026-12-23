@@ -8,6 +8,7 @@ import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.world.GrassField;
 import com.codyedwin.aurora.world.TerrainField;
+import com.codyedwin.aurora.world.TerrainProfile;
 import com.codyedwin.aurora.world.TerrainStreamer;
 import com.codyedwin.aurora.world.WorldLayout;
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ import java.util.List;
  * flickering lights (nearest to the camera) and ambient particles (embers + dust motes).
  */
 public final class SurfaceScene {
+    public final TerrainProfile profile;
     public final TerrainField terrain;
     public final WorldLayout layout;
     public final CollisionWorld collision;
@@ -64,9 +66,29 @@ public final class SurfaceScene {
     }
 
     public SurfaceScene(int seed, CollisionWorld externalCollision) {
+        this.profile = TerrainProfile.VESPER;
         this.terrain = new TerrainField(seed);
         this.collision = externalCollision != null ? externalCollision : new CollisionWorld(terrain::height);
         this.layout = new WorldLayout(terrain);
+        layout.buildColliders(this.collision);
+        this.streamer = new TerrainStreamer(terrain);
+        this.grass = new GrassField(terrain);
+    }
+
+    /** v0.8: builds the procedural surface world described by a seeded {@link TerrainProfile}. */
+    public SurfaceScene(TerrainProfile profile, CollisionWorld externalCollision) {
+        this.profile = profile != null ? profile : TerrainProfile.VESPER;
+        if (this.profile.frontier) {
+            this.terrain = new TerrainField(this.profile.seed, this.profile);
+            this.collision = externalCollision != null ? externalCollision : new CollisionWorld(terrain::height);
+            this.layout = new WorldLayout(terrain, true, this.profile.layoutSeed, this.profile.rawWeights,
+                    this.profile.enemyCount);
+        } else {
+            int seed = this.profile.seed != 0 ? this.profile.seed : 1867;
+            this.terrain = new TerrainField(seed);
+            this.collision = externalCollision != null ? externalCollision : new CollisionWorld(terrain::height);
+            this.layout = new WorldLayout(terrain);
+        }
         layout.buildColliders(this.collision);
         this.streamer = new TerrainStreamer(terrain);
         this.grass = new GrassField(terrain);
@@ -80,6 +102,14 @@ public final class SurfaceScene {
         float camZ = scene.camera.position.z;
         streamer.update(camX, camZ, scene);
         lastStreamerNanos = System.nanoTime() - tStart;
+        if (profile.frontier) {
+            // Seeded frontier biome palette drives the sky/fog atmosphere.
+            scene.environment.surfaceSkyTintR = profile.skyTintR;
+            scene.environment.surfaceSkyTintG = profile.skyTintG;
+            scene.environment.surfaceSkyTintB = profile.skyTintB;
+            scene.environment.fogDensity = 0.0022f * profile.fogBoost;
+            scene.environment.fogMaxOpacity = 0.93f;
+        }
 
         // Props (distance-culled so models with no nearby instance drop out of every pass).
         float propLimitSq = propDrawDistance * propDrawDistance;
@@ -106,15 +136,23 @@ public final class SurfaceScene {
         }
         lastGrassNanos = System.nanoTime() - tGrass;
 
-        // Cobalt lake surface.
-        RenderScene.WaterDraw w = new RenderScene.WaterDraw();
-        w.transform.idt().translate(TerrainField.LAKE_X, TerrainField.WATER_LEVEL, TerrainField.LAKE_Z).scl(360f, 1f, 360f);
-        w.deepR = 0.015f;
-        w.deepG = 0.075f;
-        w.deepB = 0.11f;
-        w.absorption = 0.42f;
-        w.waveStrength = 0.32f;
-        scene.water.add(w);
+        // Liquid surface (authored cobalt lake on Vesper; seeded basin on ocean worlds; none on dry worlds).
+        if (terrain.hasWater && terrain.lakeRadius > 1f) {
+            RenderScene.WaterDraw w = new RenderScene.WaterDraw();
+            w.transform.idt().translate(terrain.lakeCenterX, TerrainField.WATER_LEVEL, terrain.lakeCenterZ).scl(360f, 1f, 360f);
+            if (profile.frontier) {
+                w.deepR = profile.waterR;
+                w.deepG = profile.waterG;
+                w.deepB = profile.waterB;
+            } else {
+                w.deepR = 0.015f;
+                w.deepG = 0.075f;
+                w.deepB = 0.11f;
+            }
+            w.absorption = 0.42f;
+            w.waveStrength = 0.32f;
+            scene.water.add(w);
+        }
 
         // Nearest lights (up to the shader budget) with subtle flicker.
         sorted.clear();
@@ -181,7 +219,10 @@ public final class SurfaceScene {
             float y = camY + by + (float) Math.sin(time * 0.4f + i) * 0.4f;
             float z = camZ + ((bz - drift * 0.6f) % 22f + 22f) % 22f - 11f;
             float tw = 0.55f + 0.45f * (float) Math.sin(time * 1.3f + i * 2.1f);
-            alpha.add(x, y, z, 0.06f + (i % 4) * 0.02f, 1.25f, 1.0f, 0.72f, 0.32f * tw, 1f, 0f, i * 1.3f, 0.4f);
+            float pr = profile.frontier ? 0.55f + profile.accentR * 0.85f : 1.25f;
+            float pg = profile.frontier ? 0.55f + profile.accentG * 0.85f : 1.0f;
+            float pb = profile.frontier ? 0.55f + profile.accentB * 0.85f : 0.72f;
+            alpha.add(x, y, z, 0.06f + (i % 4) * 0.02f, pr, pg, pb, 0.32f * tw, 1f, 0f, i * 1.3f, 0.4f);
         }
     }
 

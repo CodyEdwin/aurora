@@ -1,5 +1,84 @@
 # Changelog
 
+## 0.8.0 — 2026-12-23
+### Added
+- **Procedural Frontier universe (`engine:sandbox`, pure Java):**
+  - `Universe`/`StarSystem`/`Planet`: seeded catalogs derived from the world seed — 3–5 star systems, each with
+    2–5 planets, 1+ moons and a seeded asteroid belt; biome/atmosphere/hazard profiles, gravity/temperature,
+    terrain/accent/sky/ocean palettes, raw-resource bias, scan & survey dossiers and a light-year route graph.
+    Helios/Vesper remains the authored starter system/world (with its exact authored 21-node gather ring).
+  - Deterministic per-planet gather-node rings (`Planet.gatherNodes`, `GatherNode.create/nearest(list)`) with
+    hazard-thinned yields (risky worlds yield less per hand gather) and seeded layout metadata.
+  - Backward-compatible snapshot persistence: optional `U|` universe marker, `P|` location columns, `T|` planet
+    columns, `S|` location/grav/jump/mining columns, `K|` ship cargo, `B|` per-planet outpost storage/buffer/catch-up
+    clock, `D|` asteroid depletion/respawn and frontier `G|` cooldown rows; v0.3–v0.7 snapshots load unchanged with
+    Vesper defaults (covered by round-trip/legacy tests).
+- **Grav-drive travel & Star Map (`M`):**
+  - New `ShipModule.GRAV` + `Item.GRAV_DRIVE_KIT` + Fabricator recipe, procedural `ship_grav.glb` model, auto-layout
+    slots, blueprint `jumpRangeLy` (12 ly for one drive, +4 ly for a second) and `ShipPower.gravRangeMult` (0 pips
+    offline; 2 pips identity; 4 pips +15%) — GRAV allocation gates both charge rate and effective jump range.
+  - Host-authoritative `jump:<systemId>,<planetId>` validation (pilot at helm, GRAV drive, GRAV power, route range,
+    travel cooldown, full grav charge, destination validity) with intra-system (5 s) and inter-system (8 s + 0.5 s/ly)
+    travel time, charge consumption, location update for all aboard, pose reset and snapshot replication.
+  - Pure `StarMapScreen` (engine:ui) + `OrbitHud` STAR MAP button (`M` / tap): lists systems (distance, star class,
+    rank), selected system planets + asteroid belt with biome/atmosphere/hazard/resource/moon summaries, full
+    scan/survey dossier, effective range/charge/cooldown/ETA/block reason and PLOT & JUMP; keyboard (`W/S`, `A/D`,
+    `Enter`/`J`, `Esc`) + mouse/touch selection. Harness script `star_map`.
+  - `OrbitSimulation`/`OrbitScene` destination parameterization: Vesper keeps the exact v0.7 geometry/palette/wing;
+    frontier worlds scale the planet radius/center, tint planet/station/asteroids/space environment and rebuild the
+    raider wing (and station presence) from the planet profile while keeping the shared 34-rock belt grid aligned.
+    Cockpit + chase HUD show destination system/world/biome, cargo, GRAV %, range and CHARGING/JUMP READY/IN TRANSIT;
+    arrival/departure toasts and harness script `jump`.
+- **Multi-planet surface sites:**
+  - `TerrainProfile` + parameterized `TerrainField` (seeded frontier relief/roughness/mountains, optional lake basin,
+    profile-driven splat weights) with Vesper bit-identical; `WorldLayout` frontier mode generates a landing pad,
+    parked ship, seeded outcrops/crystals/flora, survey beacon and seeded Sentinel/Wisp fauna; `SurfaceScene` uses
+    profile water/sky/particle palettes (new `Environment` surface tint); `SurfaceSession.loadPlanet` rebuilds the
+    surface + simulation per planet and disposes old terrain streamers.
+  - `StarfallGame` syncs the on-foot world from host-authoritative player location (landing, launching, continuing a
+    save, co-op travel); per-planet structures/gather cooldowns/outpost storage are planet-scoped; Android on-foot
+    BASE/COLLECT (`V`) button; collision-safe relaunch to that planet's orbit. Harness scripts `planet_surface` and
+    `outpost_v2`.
+- **Asteroid belt mining in orbit (`X` / tappable MINE):**
+  - Shared deterministic 34-asteroid belt per star system (positions match `OrbitSimulation`'s seed-20261 field);
+    host-validated `mine:<asteroidId>` requires Miner module, WPN power, cooldown/rate limit (1.4 s / miner count,
+    min 0.35 s), 260 m range, live asteroid and ship cargo capacity (10 + 20 per Cargo Bay); yields raw ore into
+    both the ship hold and crafting inventory; asteroids deplete after 5 hits and respawn after 45 s; landing
+    unloads the hold; replicated through snapshots. HUD asteroid labels/target bracket, mining beam FX, status toast,
+    cargo/cooldown readouts; harness script `orbit_mining`.
+- **Outposts v2:**
+  - New `Item.EXTRACTOR`/`StructureType.EXTRACTOR` and `Item.CARGO_LINK`/`StructureType.CARGO_LINK` + Fabricator
+    recipes (27 recipes / 10 ship modules total, STARBASE SHIPWORKS 9 cards) rendered with existing procedural models.
+  - Pure host tick (`stepOutposts`) + capped offline catch-up (`catchUpOutposts`, max 8 h): extractors produce the
+    planet's primary raw resource at 1 per 12 s, solar arrays supply 3 power vs 2 per extractor (unpowered extractors
+    idle), product buffers up to 30, Cargo Links route output/buffer into per-planet storage (60 + 40 per Storage
+    Locker); `collect` transfers storage on the surface; persisted per planet; host tick runs while away and
+    `CONTINUE SANDBOX`/host lobby `L` apply file-age catch-up on load. On-foot HUD shows outpost summary + COLLECT [V].
+- **Verification & release:** new unit/simulation tests (Universe determinism/ranges, persistence/legacy snapshots,
+  GRAV/jump gating, asteroid mining/cargo, outpost power/routing/catch-up, frontier terrain/layout, StarMap geometry,
+  OrbitSimulation destination), real Netty relay e2e for shared jumps/outposts, 5 new deterministic harness scripts
+  (33-image gallery), version 0.8.0 / versionCode 9 APK, glslcheck, verify-headless, real-device smoke.
+
+### Changed
+- 24 recipes → 27, 9 ship modules → 10 (Grav Drive), 8 → 9 STARBASE SHIPWORKS cards (layouts retuned to fit 720p);
+  Smelter/Field Fabricator structure placement is now planet-scoped; existing v0.3–v0.7 behavior and saves preserved.
+- `OrbitScene`/`OrbitSimulation` planet drawing, station tint/visibility, raider wing and HUD destination lines are
+  destination-aware while Vesper Orbit remains visually identical.
+- `SandboxSession` host tick also steps outpost production and dirty-syncs snapshots; remote-ship lists are
+  location-scoped so ships in different orbits are not drawn/dockable across planets.
+
+### Deferred (recorded in docs/ROADMAP.md)
+- Moons are cataloged/displayed in the Star Map dossier but cannot be selected as jump destinations yet; asteroid
+  belts are orbit-mining sites rather than landable bodies.
+- Frontier worlds reuse the four Vesper PBR splat textures (tinted by biome sky/water/particulate palettes) rather
+  than bespoke terrain texture sets; ships/fauna are the existing procedural models.
+- Offline catch-up is driven by the local save-file age on `CONTINUE SANDBOX`/host-lobby `L` (relay join clients get
+  the host's live world); no wall-clock timestamp is embedded in snapshots to keep deterministic round-trips.
+- Extractors all produce the planet's primary raw resource; no per-structure resource selection UI, no multi-hop
+  cargo-link network routing, no manual fuel/disable switches beyond GRAV/WPN reactor pips.
+- Credits/economy/contracts/factions/backgrounds remain v0.9.0; other v0.7 deferrals (container loot UI, station
+  collision props, fleet-switch UI, NPC traffic AI, encrypted relay) remain open.
+
 ## 0.7.0 — 2026-12-23
 ### Added
 - **Living Ship — walk-around interiors (`F` / tappable INTERIOR button):**

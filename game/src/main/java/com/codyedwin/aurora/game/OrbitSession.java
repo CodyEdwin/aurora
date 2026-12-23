@@ -18,14 +18,17 @@ import com.codyedwin.aurora.render.Camera;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.sandbox.InteriorWalker;
+import com.codyedwin.aurora.sandbox.Planet;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipInteriorLayout;
+import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.TradeOffer;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.OrbitHud;
 import com.codyedwin.aurora.ui.Palette;
+import com.codyedwin.aurora.ui.StarMapScreen;
 import com.codyedwin.aurora.ui.UiBatch;
 import java.util.ArrayList;
 import java.util.List;
@@ -121,6 +124,22 @@ public final class OrbitSession implements Disposable {
     private final Matrix4 walkShipRot = new Matrix4();
     private final Matrix4 walkLocalRot = new Matrix4();
     private final Vector3 walkDir = new Vector3();
+
+    // ---- v0.8 Procedural Frontier: star map, grav travel, asteroid mining ----
+    private final StarMapScreen.State starMapState = new StarMapScreen.State();
+    private boolean starMapOpen;
+    private final List<SharedOrbitLink.AsteroidView> beltView = new ArrayList<>();
+    private int mineTargetId = -1;
+    private String spotStatus = "";
+    private float spotStatusTimer;
+    private float miningBeamTimer;
+    private int miningBeamId = -1;
+    private float beamFxTimer;
+    private float beltRefreshTimer;
+    private boolean destinationSynced;
+    private boolean spotError;
+    private final InputState neutralInput = new InputState();
+    private final Vector3 beamTmp = new Vector3();
 
     // Smoothed chase-camera state.
     private float camYaw, camPitch, camRoll, camFov = 68f;
@@ -281,6 +300,25 @@ public final class OrbitSession implements Disposable {
 
     /** Accepts a mouse/touch click anywhere on the orbit UI; returns true when consumed. */
     public boolean handleUiClick(float mx, float my, float w, float h, float s) {
+        if (OrbitHud.starMapButtonAt(mx, my, w, h, s)) {
+            toggleStarMap();
+            return true;
+        }
+        if (starMapOpen) {
+            updateStarMapState();
+            int hit = StarMapScreen.hitTest(mx, my, w, h, s, starMapState);
+            if (hit >= StarMapScreen.HIT_SYSTEM_BASE && hit < StarMapScreen.HIT_BODY_BASE) {
+                selectStarMapSystem(hit - StarMapScreen.HIT_SYSTEM_BASE);
+            } else if (hit >= StarMapScreen.HIT_BODY_BASE && hit < StarMapScreen.HIT_BODY_BASE + 16) {
+                selectStarMapPlanet(hit - StarMapScreen.HIT_BODY_BASE);
+            } else if (hit == StarMapScreen.HIT_JUMP) {
+                starMapJump();
+            } else if (hit == StarMapScreen.HIT_CLOSE) {
+                starMapOpen = false;
+                audio.play(SoundId.UI_CLICK, 0.5f, 0.9f);
+            }
+            return true;
+        }
         if (dockPanelOpen) {
             int code = OrbitHud.dockHit(mx, my, w, h, s, dockState);
             if (code != OrbitHud.HIT_NONE) {
@@ -324,6 +362,38 @@ public final class OrbitSession implements Disposable {
 
     /** Keyboard shortcuts routed from the game's input processor while in ORBIT. */
     public boolean handleKey(int keycode) {
+        if (keycode == com.badlogic.gdx.Input.Keys.M) {
+            toggleStarMap();
+            return true;
+        }
+        if (starMapOpen) {
+            switch (keycode) {
+                case com.badlogic.gdx.Input.Keys.UP, com.badlogic.gdx.Input.Keys.W ->
+                        selectStarMapSystem(starMapState.selectedSystem - 1);
+                case com.badlogic.gdx.Input.Keys.DOWN, com.badlogic.gdx.Input.Keys.S ->
+                        selectStarMapSystem(starMapState.selectedSystem + 1);
+                case com.badlogic.gdx.Input.Keys.LEFT, com.badlogic.gdx.Input.Keys.A ->
+                        selectStarMapPlanet(starMapState.selectedPlanet - 1);
+                case com.badlogic.gdx.Input.Keys.RIGHT, com.badlogic.gdx.Input.Keys.D ->
+                        selectStarMapPlanet(starMapState.selectedPlanet + 1);
+                case com.badlogic.gdx.Input.Keys.ENTER, com.badlogic.gdx.Input.Keys.NUMPAD_ENTER, com.badlogic.gdx.Input.Keys.J ->
+                        starMapJump();
+                case com.badlogic.gdx.Input.Keys.ESCAPE, com.badlogic.gdx.Input.Keys.BACK -> {
+                    starMapOpen = false;
+                    audio.play(SoundId.UI_CLICK, 0.5f, 0.9f);
+                }
+                default -> {
+                }
+            }
+            return true;
+        }
+        if (keycode == com.badlogic.gdx.Input.Keys.X) {
+            if (!interiorMode && !isAboardOther()) {
+                requestMineNow();
+                return true;
+            }
+            return false;
+        }
         if (keycode == com.badlogic.gdx.Input.Keys.F) {
             toggleInterior();
             return true;
@@ -547,10 +617,13 @@ public final class OrbitSession implements Disposable {
             link.refreshNpcs(npcViews);
             localState = link.localState();
             syncPowerFromLink(dt);
+            syncFrontierState(dt);
         } else {
             localState = null;
         }
-        updateMode(dt, in);
+        InputState modeIn = starMapOpen ? neutralInput : in;
+        updateMode(dt, modeIn);
+        updateMining(dt, modeIn);
         processEvents();
         updateFx(dt);
         updateCamera(dt);
@@ -568,9 +641,308 @@ public final class OrbitSession implements Disposable {
                 dockStatus = "";
             }
         }
+        if (spotStatusTimer > 0f) {
+            spotStatusTimer -= dt;
+            if (spotStatusTimer <= 0f) {
+                spotStatus = "";
+                spotError = false;
+            }
+        }
+        if (miningBeamTimer > 0f) {
+            miningBeamTimer = Math.max(0f, miningBeamTimer - dt);
+            updateMiningBeamFx(dt);
+        }
         if (gunnerLocalCooldown > 0f) {
             gunnerLocalCooldown = Math.max(0f, gunnerLocalCooldown - dt);
         }
+    }
+
+    private void spot(String text, float seconds) {
+        spotStatus = text == null ? "" : text;
+        spotStatusTimer = seconds;
+    }
+
+    /** Syncs host-authoritative destination/charge/cooldown/cargo and refreshes the shared belt. */
+    private void syncFrontierState(float dt) {
+        if (link == null) {
+            return;
+        }
+        if (localState == null) {
+            return;
+        }
+        beltRefreshTimer -= dt;
+        boolean refreshBelt = beltRefreshTimer <= 0f || beltView.isEmpty();
+        if (localState.planet != null && localState.universe != null) {
+            boolean destChanged = !destinationSynced || localState.systemId != sim.systemId
+                    || localState.planetId != sim.planetId;
+            if (destChanged) {
+                sim.setDestination(localState.universe, localState.systemId, localState.planetId);
+                refreshBelt = true;
+                boolean arrival = destinationSynced;
+                if (arrival) {
+                    placeShip(localState.shipX, localState.shipY, localState.shipZ, localState.shipYawDeg,
+                            localState.shipPitchDeg, localState.shipRollDeg, localState.shipThrottle);
+                    interiorMode = false;
+                    sim.interior = false;
+                    dockPanelOpen = false;
+                    dockPassengerPanel = false;
+                    starMapOpen = false;
+                    snapCamera();
+                    spot("ARRIVED: " + sim.planetName.toUpperCase(Locale.ROOT) + "  |  "
+                            + sim.systemName.toUpperCase(Locale.ROOT) + " SYSTEM", 4f);
+                }
+                destinationSynced = true;
+            }
+            if (destinationSynced) {
+                sim.gravCharge = localState.gravCharge;
+                sim.jumpCooldown = localState.jumpCooldown;
+            }
+        }
+        if (refreshBelt) {
+            beltRefreshTimer = 0.15f;
+            beltView.clear();
+            beltView.addAll(link.asteroids());
+        }
+    }
+
+    // ------------------------------------------------------------------ v0.8 frontier: mining & star map
+
+    /** Selects the nearest live shared-belt asteroid in range and handles mining input. */
+    private void updateMining(float dt, InputState in) {
+        mineTargetId = -1;
+        if (link == null || localState == null || interiorMode || isAboardOther() || starMapOpen || dockPanelOpen) {
+            return;
+        }
+        float best = SandboxWorld.MINE_RANGE * SandboxWorld.MINE_RANGE;
+        for (SharedOrbitLink.AsteroidView a : beltView) {
+            if (a == null || !a.alive) {
+                continue;
+            }
+            float d2 = sim.position.dst2(a.x, a.y, a.z);
+            if (d2 <= best) {
+                best = d2;
+                mineTargetId = a.id;
+            }
+        }
+        boolean wantMine = in.wasPressed(GameAction.ALT_FIRE) || in.wasPressed(GameAction.RELOAD);
+        if (wantMine) {
+            requestMineNow();
+        }
+    }
+
+    /** Sends a mining laser request to the host after local feedback checks. */
+    public boolean requestMineNow() {
+        if (link == null || localState == null) {
+            spot("MINING LINK OFFLINE", 1.6f);
+            spotError = true;
+            return false;
+        }
+        if (!localState.hasMiner) {
+            spot("MINING LASER REQUIRED - install a Miner Kit at STARBASE SHIPWORKS", 2.4f);
+            spotError = true;
+            return false;
+        }
+        if (sim.power != null && !sim.power.weaponsOnline()) {
+            spot("WPN POWER OFFLINE - route reactor power to weapons", 2.2f);
+            spotError = true;
+            return false;
+        }
+        if (localState.miningCooldown > 0f) {
+            spot(String.format(Locale.ROOT, "MINING LASER COOLING %.1fs", localState.miningCooldown), 1.0f);
+            spotError = true;
+            return false;
+        }
+        if (localState.cargoUsed >= localState.cargoCapacity) {
+            spot("CARGO HOLD FULL (" + localState.cargoUsed + "/" + localState.cargoCapacity + ") - land to unload", 2.2f);
+            spotError = true;
+            return false;
+        }
+        if (mineTargetId < 0) {
+            spot("NO ASTEROID IN RANGE (" + Math.round(SandboxWorld.MINE_RANGE) + " m)", 1.4f);
+            spotError = true;
+            return false;
+        }
+        SharedOrbitLink.AsteroidView target = null;
+        for (SharedOrbitLink.AsteroidView a : beltView) {
+            if (a != null && a.id == mineTargetId) {
+                target = a;
+                break;
+            }
+        }
+        link.requestMine(mineTargetId);
+        miningBeamTimer = 0.5f;
+        miningBeamId = mineTargetId;
+        beamFxTimer = 0f;
+        spot("MINING LASER  ->  " + (target != null ? target.resource.toUpperCase(Locale.ROOT) : "ASTEROID")
+                + "  |  HOLD " + localState.cargoUsed + "/" + localState.cargoCapacity, 1.3f);
+        spotError = false;
+        audio.play(SoundId.MINE_BEAM, 0.5f, 1.05f);
+        return true;
+    }
+
+    private void updateMiningBeamFx(float dt) {
+        if (link == null) {
+            return;
+        }
+        SharedOrbitLink.AsteroidView target = null;
+        for (SharedOrbitLink.AsteroidView a : beltView) {
+            if (a != null && a.id == miningBeamId) {
+                target = a;
+                break;
+            }
+        }
+        if (target == null || fx.size() > MAX_FX - 12) {
+            return;
+        }
+        beamFxTimer -= dt;
+        if (beamFxTimer > 0f) {
+            return;
+        }
+        beamFxTimer = 0.045f;
+        OrbitScene.shipTransform(sim, walkPose);
+        beamTmp.set(0f, 0.2f, -1.6f).mul(walkPose);
+        float dx = target.x - beamTmp.x, dy = target.y - beamTmp.y, dz = target.z - beamTmp.z;
+        for (int i = 0; i < 5; i++) {
+            float t = (i + fxRnd.nextFloat()) / 5f;
+            Fx p = newFx();
+            p.x = beamTmp.x + dx * t + fxRnd.nextFloat() * 0.6f - 0.3f;
+            p.y = beamTmp.y + dy * t + fxRnd.nextFloat() * 0.6f - 0.3f;
+            p.z = beamTmp.z + dz * t + fxRnd.nextFloat() * 0.6f - 0.3f;
+            p.vx = (fxRnd.nextFloat() - 0.5f) * 1.6f;
+            p.vy = (fxRnd.nextFloat() - 0.5f) * 1.6f;
+            p.vz = (fxRnd.nextFloat() - 0.5f) * 1.6f;
+            p.life = p.maxLife = 0.16f;
+            p.size = 0.34f + fxRnd.nextFloat() * 0.22f;
+            p.r = 0.35f; p.g = 0.95f; p.b = 1.0f;
+            p.additive = true;
+        }
+    }
+
+    public boolean isStarMapOpen() {
+        return starMapOpen;
+    }
+
+    public StarMapScreen.State starMapState() {
+        updateStarMapState();
+        return starMapState;
+    }
+
+    public void toggleStarMap() {
+        if (starMapOpen) {
+            starMapOpen = false;
+            return;
+        }
+        updateStarMapState();
+        if (starMapState.universe == null) {
+            spot("STAR CHART OFFLINE - join a host world to plot jumps", 2.2f);
+            return;
+        }
+        starMapOpen = true;
+        starMapState.selectedSystem = sim.systemId;
+        starMapState.selectedPlanet = primaryIndexFor(sim.systemId, sim.planetId);
+        starMapState.status = "";
+        starMapState.statusError = false;
+        audio.play(SoundId.UI_CLICK, 0.5f, 1.05f);
+    }
+
+    private int primaryIndexFor(int systemId, int bodyId) {
+        if (localState == null || localState.universe == null) {
+            return 0;
+        }
+        com.codyedwin.aurora.sandbox.StarSystem sys = localState.universe.system(systemId);
+        if (sys == null) {
+            return 0;
+        }
+        Planet pl = sys.body(bodyId);
+        if (pl == null) {
+            return 0;
+        }
+        if (pl.parentPlanetId >= 0) {
+            for (int i = 0; i < sys.planets().size(); i++) {
+                if (sys.planets().get(i).id == pl.parentPlanetId) {
+                    return i;
+                }
+            }
+        }
+        for (int i = 0; i < sys.planets().size(); i++) {
+            if (sys.planets().get(i).id == pl.id) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private void updateStarMapState() {
+        starMapState.universe = localState != null ? localState.universe : null;
+        starMapState.currentSystem = sim.systemId;
+        starMapState.currentPlanet = sim.planetId;
+        starMapState.jumpRangeLy = sim.jumpRangeLy();
+        starMapState.gravCharge = sim.gravCharge;
+        starMapState.jumpCooldown = sim.jumpCooldown;
+        starMapState.hasGrav = sim.blueprint.count(ShipModule.GRAV) > 0;
+        starMapState.gravPips = sim.power != null ? sim.power.pips(ShipPower.Channel.GRAV) : 0;
+    }
+
+    private void selectStarMapSystem(int index) {
+        if (starMapState.universe == null) {
+            return;
+        }
+        int n = starMapState.universe.systems().size();
+        if (n <= 0) {
+            return;
+        }
+        int next = ((index % n) + n) % n;
+        if (next != starMapState.selectedSystem) {
+            starMapState.selectedSystem = next;
+            starMapState.selectedPlanet = 0;
+            starMapState.status = "";
+            starMapState.statusError = false;
+            audio.play(SoundId.UI_HOVER, 0.5f, 1f);
+        }
+    }
+
+    private void selectStarMapPlanet(int index) {
+        updateStarMapState();
+        int n = StarMapScreen.bodyRowCount(starMapState);
+        if (n <= 0) {
+            return;
+        }
+        int next = ((index % n) + n) % n;
+        if (next != starMapState.selectedPlanet) {
+            starMapState.selectedPlanet = next;
+            starMapState.status = "";
+            starMapState.statusError = false;
+            audio.play(SoundId.UI_HOVER, 0.5f, 1f);
+        }
+    }
+
+    /** Submits the selected route to the host after the local Star Map pre-check. */
+    public boolean starMapJump() {
+        updateStarMapState();
+        if (starMapState.universe == null || link == null) {
+            starMapState.status = "STAR CHART OFFLINE";
+            starMapState.statusError = true;
+            return false;
+        }
+        String block = StarMapScreen.jumpBlockReason(starMapState);
+        if (block != null) {
+            starMapState.status = block;
+            starMapState.statusError = true;
+            audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+            return false;
+        }
+        Planet dest = StarMapScreen.selectedPlanet(starMapState);
+        if (dest == null) {
+            return false;
+        }
+        float eta = StarMapScreen.travelSeconds(starMapState);
+        link.requestJump(starMapState.selectedSystem, dest.id);
+        starMapState.status = "JUMP PLOTTED: " + dest.name.toUpperCase(Locale.ROOT);
+        starMapState.statusError = false;
+        spot("GRAV JUMP -> " + dest.name.toUpperCase(Locale.ROOT) + "  |  " + String.format(Locale.ROOT, "%.1fs", eta), 3f);
+        starMapOpen = false;
+        audio.play(SoundId.UI_CLICK, 0.7f, 1.12f);
+        return true;
     }
 
     private static float axisForward(InputState in) {
@@ -1486,6 +1858,7 @@ public final class OrbitSession implements Disposable {
             out[1] = (1f - (ny * 0.5f + 0.5f)) * h;
             return true;
         };
+        updateHudFrontierLines();
         if (touchInput != null) {
             touchInput.setWalkMode(interiorMode);
         }
@@ -1571,13 +1944,81 @@ public final class OrbitSession implements Disposable {
                 ui.line(pt[0], pt[1] + 3f * s, pt[0], pt[1] + 12f * s, 1.5f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.7f);
             }
         }
-        if (touchInput != null && touchInput.isVisible()) {
+        if (touchInput != null && touchInput.isVisible() && !starMapOpen) {
             OrbitHud.drawTouch(ui, font, boldFont, touchInput, w, h, s);
         }
+        drawBeltMarkers(w, h, s, projector);
+        OrbitHud.drawStarMapButton(ui, boldFont, w, h, s, starMapOpen);
         if (dockPanelOpen) {
             updateDockPanelState();
             hud.renderDockPanel(ui, font, boldFont, dockState, w, h, s);
         }
+        if (starMapOpen) {
+            updateStarMapState();
+            StarMapScreen.draw(ui, boldFont, font, starMapState, w, h, s);
+        }
+    }
+
+    /** Projects shared-belt asteroid markers with resource labels and the current [X] MINE target. */
+    private void drawBeltMarkers(float w, float h, float s, OrbitHud.Projector projector) {
+        if (link == null || beltView.isEmpty() || starMapOpen || projector == null) {
+            return;
+        }
+        float[] pt = new float[2];
+        int shown = 0;
+        for (SharedOrbitLink.AsteroidView a : beltView) {
+            if (a == null || !a.alive || shown >= 8) {
+                continue;
+            }
+            float d = sim.position.dst(a.x, a.y, a.z);
+            if (d > SandboxWorld.MINE_RANGE + 70f) {
+                continue;
+            }
+            if (!projector.project(a.x, a.y, a.z, pt)) {
+                continue;
+            }
+            boolean target = a.id == mineTargetId;
+            float[] col = target ? Palette.GOLD : Palette.AMBER;
+            float radius = Math.max(5f * s, Math.min(18f * s, 240f * s / Math.max(40f, d)));
+            ui.frame(pt[0] - radius, pt[1] - radius, radius * 2f, radius * 2f, 1.4f,
+                    col[0], col[1], col[2], target ? 0.95f : 0.5f);
+            String label = (target ? "[X] MINE  " : "") + a.resource.toUpperCase(Locale.ROOT)
+                    + "  " + Math.round(d) + "m";
+            font.drawCentered(ui, label, pt[0], pt[1] + radius + 4f * s, 0.2f * s,
+                    col[0], col[1], col[2], target ? 0.97f : 0.78f);
+            shown++;
+        }
+    }
+
+    /** Refreshes destination / cargo / grav-jump HUD lines from the synced simulation + link state. */
+    private void updateHudFrontierLines() {
+        Planet p = sim.destination;
+        if (sim.isVesperDestination() || p == null) {
+            hud.destinationLine = "VESPER ORBIT  |  HELIOS REACH";
+        } else {
+            hud.destinationLine = (sim.systemName + " / " + sim.planetName + " ORBIT  |  "
+                    + p.biome.label + " " + p.kind.name()).toUpperCase(Locale.ROOT);
+        }
+        if (link != null && localState != null) {
+            String gravPct = Math.round(Math.max(0f, Math.min(1f, sim.gravCharge)) * 100f) + "%";
+            String jumpState;
+            if (sim.jumpCooldown > 0f) {
+                jumpState = String.format(Locale.ROOT, "IN TRANSIT %.1fs", sim.jumpCooldown);
+            } else if (sim.blueprint.count(ShipModule.GRAV) <= 0) {
+                jumpState = "NO GRAV DRIVE";
+            } else if (sim.power != null && sim.power.pips(ShipPower.Channel.GRAV) <= 0) {
+                jumpState = "ROUTE GRAV POWER";
+            } else if (sim.gravCharge >= 0.999f) {
+                jumpState = "JUMP READY [M]";
+            } else {
+                jumpState = "CHARGING";
+            }
+            hud.flightInfoLine = String.format(Locale.ROOT, "CARGO %d/%d  |  GRAV %s  |  %.1f ly  |  %s",
+                    localState.cargoUsed, localState.cargoCapacity, gravPct, sim.jumpRangeLy(), jumpState);
+        } else {
+            hud.flightInfoLine = "";
+        }
+        hud.spotStatus = spotStatusTimer > 0f ? spotStatus : "";
     }
 
     public void endUi() {

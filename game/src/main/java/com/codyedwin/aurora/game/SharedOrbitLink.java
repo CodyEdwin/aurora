@@ -1,10 +1,12 @@
 package com.codyedwin.aurora.game;
 
 import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
+import com.codyedwin.aurora.sandbox.Planet;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.TradeOffer;
+import com.codyedwin.aurora.sandbox.Universe;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,7 +47,15 @@ public interface SharedOrbitLink {
         public float x, z, yawDeg, pitchDeg;
     }
 
-    /** Host-authoritative snapshot of the local player's ship/crew/interior state. */
+    /** One shared asteroid-belt node (host-authoritative remaining/depleted state). */
+    final class AsteroidView {
+        public int id;
+        public float x, y, z, radius;
+        public String resource = "";
+        public boolean alive;
+    }
+
+    /** Host-authoritative snapshot of the local player's ship/crew/interior/location state. */
     final class LocalState {
         public int playerId;
         public int activeShipId;
@@ -53,6 +63,14 @@ public interface SharedOrbitLink {
         public SandboxWorld.Seat seat = SandboxWorld.Seat.NONE;
         public boolean interior;
         public float interiorX, interiorZ, interiorYawDeg, interiorPitchDeg;
+        /** v0.8 Procedural Frontier location, universe catalog and ship resources. */
+        public Universe universe;
+        public Planet planet;
+        public int systemId, planetId;
+        public float gravCharge, jumpCooldown, miningCooldown;
+        public int cargoUsed, cargoCapacity;
+        public boolean hasMiner, hasGrav;
+        public float shipX, shipY, shipZ, shipYawDeg, shipPitchDeg, shipRollDeg, shipThrottle;
         /** True while the local player is aboard their own ship (flying or walking). */
         public boolean aboardOwn = true;
         public String aboardName = "";
@@ -158,5 +176,20 @@ public interface SharedOrbitLink {
 
     default int localPlayerId() {
         return -1;
+    }
+
+    // ---------------------------------------------------------------- v0.8 Procedural Frontier hooks
+
+    /** Shared asteroid belt of the local ship's current star system (host-authoritative). */
+    default List<AsteroidView> asteroids() {
+        return new ArrayList<>();
+    }
+
+    /** Requests a host-validated grav jump to a destination body. */
+    default void requestJump(int systemId, int planetId) {
+    }
+
+    /** Requests a host-validated mining laser shot at a belt asteroid. */
+    default void requestMine(int asteroidId) {
     }
 }

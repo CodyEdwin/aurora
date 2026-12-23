@@ -5,8 +5,11 @@ import com.codyedwin.aurora.core.math.Easing;
 import com.codyedwin.aurora.core.math.Rng;
 import com.codyedwin.aurora.gameplay.input.GameAction;
 import com.codyedwin.aurora.gameplay.input.InputState;
+import com.codyedwin.aurora.sandbox.Planet;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipPower;
+import com.codyedwin.aurora.sandbox.StarSystem;
+import com.codyedwin.aurora.sandbox.Universe;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -59,8 +62,20 @@ public final class OrbitSimulation {
     public final int cannons;
     /** Reactor power allocation for the local ship (balanced default = identity balance). */
     public ShipPower power;
-    /** Grav-drive charge 0..1; fills at the GRAV channel rate and gates v0.8 jumps. */
+    /** Grav-drive charge 0..1; fills at the GRAV channel rate and gates jumps. */
     public float gravCharge;
+    /** v0.8 destination catalog + travel state (defaults to Helios/Vesper so v0.7 behavior is unchanged). */
+    public Planet destination;
+    public int systemId = 0, planetId = 0;
+    public String systemName = "Helios", planetName = "Vesper";
+    public float planetRadius = PLANET_RADIUS;
+    public float planetCenterY = PLANET_CENTER.y;
+    public float planetTintR = 1f, planetTintG = 1f, planetTintB = 1f;
+    public float asteroidTintR = 1f, asteroidTintG = 1f, asteroidTintB = 1f;
+    public float skyTintR = 1f, skyTintG = 1f, skyTintB = 1f;
+    public boolean stationPresent = true;
+    /** Remaining grav-jump travel cooldown (seconds), synced from the host when linked. */
+    public float jumpCooldown;
     /** True while the pilot has left the seat to walk the interior: the ship coasts hands-off. */
     public boolean interior;
     public final Vector3 position = new Vector3();
@@ -149,6 +164,80 @@ public final class OrbitSimulation {
         return gravCharge >= 1f;
     }
 
+    /** v0.8: effective jump range in light-years from the blueprint grav drives and GRAV pips. */
+    public float jumpRangeLy() {
+        return ShipBlueprint.jumpRangeLy(blueprint.stats(), power);
+    }
+
+    public boolean isVesperDestination() {
+        return systemId == 0 && planetId == 0 && (destination == null || destination.id == 0);
+    }
+
+    /**
+     * v0.8: parameterizes the orbit scene/simulation for a destination world. Vesper keeps the
+     * exact v0.7 geometry, palette and four-raider wing; frontier worlds scale the planet,
+     * re-tint the environment/planet/asteroids and rebuild the raider wing from the planet
+     * profile while keeping the shared asteroid-belt grid aligned.
+     */
+    public boolean setDestination(Universe universe, int systemId, int planetId) {
+        if (universe == null) {
+            return false;
+        }
+        Planet p = universe.planet(systemId, planetId);
+        if (p == null) {
+            return false;
+        }
+        StarSystem sys = universe.system(systemId);
+        this.destination = p;
+        this.systemId = systemId;
+        this.planetId = planetId;
+        this.planetName = p.name;
+        this.systemName = sys != null ? sys.name : "Helios";
+        boolean vesper = systemId == 0 && planetId == 0;
+        if (vesper) {
+            planetRadius = PLANET_RADIUS;
+            planetCenterY = PLANET_CENTER.y;
+            planetTintR = planetTintG = planetTintB = 1f;
+            asteroidTintR = asteroidTintG = asteroidTintB = 1f;
+            skyTintR = skyTintG = skyTintB = 1f;
+            stationPresent = true;
+        } else {
+            planetRadius = Math.max(1500f, Math.min(3900f, 1500f + p.radiusKm * 0.28f));
+            planetCenterY = -(planetRadius + 160f);
+            planetTintR = 0.55f + p.terrainR;
+            planetTintG = 0.55f + p.terrainG;
+            planetTintB = 0.55f + p.terrainB;
+            asteroidTintR = 0.62f + p.accentR * 0.55f;
+            asteroidTintG = 0.62f + p.accentG * 0.55f;
+            asteroidTintB = 0.62f + p.accentB * 0.55f;
+            skyTintR = 0.45f + p.skyR * 0.9f;
+            skyTintG = 0.45f + p.skyG * 0.9f;
+            skyTintB = 0.45f + p.skyB * 0.9f;
+            stationPresent = p.hasStation;
+        }
+        int count = vesper ? 4 : Math.max(0, Math.min(4, p.raiderCount));
+        rebuildRaiders(count);
+        return true;
+    }
+
+    private void rebuildRaiders(int count) {
+        raiders.clear();
+        Rng r = new Rng(seed ^ 0x0BB17AL);
+        for (int i = 0; i < count; i++) {
+            Raider rd = new Raider();
+            rd.id = i;
+            float ang = (float) (i * Math.PI * 0.5 + 0.6);
+            float rad = 240f + i * 55f;
+            rd.position.set((float) Math.cos(ang) * rad, 20f + i * 12f, -260f + (float) Math.sin(ang) * rad);
+            rd.yawDeg = 0f;
+            rd.hp = rd.maxHp;
+            rd.state = 0;
+            rd.fireCooldown = 0.8f + r.range(0f, 0.8f);
+            rd.phase = r.range(0f, 6.28f);
+            raiders.add(rd);
+        }
+    }
+
     /** Recomputes effective stats from the current power allocation. */
     private void applyPower() {
         if (power == null) {
@@ -214,23 +303,14 @@ public final class OrbitSimulation {
         dockRequested = false;
         time = 0f;
         gravCharge = 0f;
+        jumpCooldown = 0f;
         interior = false;
         events.clear();
-        raiders.clear();
-        Rng r = new Rng(seed ^ 0x0BB17AL);
-        for (int i = 0; i < 4; i++) {
-            Raider rd = new Raider();
-            rd.id = i;
-            float ang = (float) (i * Math.PI * 0.5 + 0.6);
-            float rad = 240f + i * 55f;
-            rd.position.set((float) Math.cos(ang) * rad, 20f + i * 12f, -260f + (float) Math.sin(ang) * rad);
-            rd.yawDeg = 0f;
-            rd.hp = rd.maxHp;
-            rd.state = 0;
-            rd.fireCooldown = 0.8f + r.range(0f, 0.8f);
-            rd.phase = r.range(0f, 6.28f);
-            raiders.add(rd);
+        int raiderCount = destination != null ? Math.max(0, Math.min(4, destination.raiderCount)) : 4;
+        if (isVesperDestination()) {
+            raiderCount = 4;
         }
+        rebuildRaiders(raiderCount);
         orientVelocity();
     }
 
@@ -277,6 +357,7 @@ public final class OrbitSimulation {
             return;
         }
         time += dt;
+        jumpCooldown = Math.max(0f, jumpCooldown - dt);
         // ---- reactor power effects: grav-drive charge builds at the GRAV channel rate ----
         if (power != null && gravCharge < 1f && power.gravRatePerSec() > 0f) {
             gravCharge = Math.min(1f, gravCharge + power.gravRatePerSec() * dt);

@@ -97,14 +97,105 @@ public final class WorldLayout {
     public final float relayY = TerrainField.OUTPOST_HEIGHT;
     public final float relayZ = 20.2f;
 
+    public final boolean frontier;
+
     public WorldLayout(TerrainField terrain) {
+        this(terrain, false, 1867L, null, 0);
+    }
+
+    /**
+     * v0.8: builds either the authored Vesper Frontier (frontier=false) or a seeded frontier
+     * outpost layout (landing pad + ship + deterministic rocks/crystal outcrops/beacon/enemies).
+     */
+    public WorldLayout(TerrainField terrain, boolean frontier, long seed, float[] rawWeights, int enemyCount) {
         this.terrain = terrain;
-        buildOutpost();
-        buildDawnExpanse();
-        buildCobaltFlats();
-        buildWreck();
-        buildMonolithBasin();
-        addEnemySpawns();
+        this.frontier = frontier;
+        if (!frontier) {
+            buildOutpost();
+            buildDawnExpanse();
+            buildCobaltFlats();
+            buildWreck();
+            buildMonolithBasin();
+            addEnemySpawns();
+        } else {
+            buildFrontierOutpost();
+            buildFrontierScatter(seed, rawWeights, enemyCount);
+        }
+    }
+
+    /** Minimal shared landing site on a frontier world: pad, parked ship, beacons and supplies. */
+    private void buildFrontierOutpost() {
+        float y = TerrainField.OUTPOST_HEIGHT;
+        prop("landing_pad", padX, y - 0.5f, padZ, 0f, true, "landing_pad");
+        prop("starship_aurora", shipX, shipY, shipZ, 0f, true, "ship");
+        interact("ship", "ship", "Board the Aurora-7", shipX + 4.6f, shipY + 1.2f, shipZ + 1.5f, 3.2f);
+        prop("cargo_container", -10.5f, y, 15f, 26f, true, "cargo");
+        prop("cargo_container", 13.5f, y, 15f, 68f, true, "cargo");
+        prop("terminal", relayX, y, relayZ, 196f, true, "terminal");
+        beacon(-8.6f, padZ + 8.6f, y, true);
+        beacon(8.6f, padZ + 8.6f, y, true);
+        beacon(-8.6f, padZ - 8.6f, y, true);
+        beacon(8.6f, padZ - 8.6f, y, true);
+        light(11f, y + 2.4f, 20f, 0.45f, 0.85f, 1.0f, 1.8f, 12f, false);
+    }
+
+    /** Deterministic seeded wilderness around the landing site (crystals, flora, rocks, beacon, fauna). */
+    private void buildFrontierScatter(long seed, float[] rawWeights, int enemyCount) {
+        Rng rnd = new Rng(seed ^ 0x0F207E1E5L);
+        float crystalW = rawWeights != null && rawWeights.length > 1 ? (rawWeights[0] + rawWeights[1]) * 0.5f : 0.5f;
+        float fiberW = rawWeights != null && rawWeights.length > 4 ? rawWeights[4] : 0.5f;
+        int crystals = 0, placed = 0, attempts = 0;
+        while (placed < 30 && attempts++ < 220) {
+            float ang = rnd.range(0f, 6.2831853f);
+            float rad = rnd.range(32f, 220f);
+            float x = (float) Math.cos(ang) * rad;
+            float z = 22f + (float) Math.sin(ang) * rad;
+            if (terrain.outpostDistance(x, z) < 30f || terrain.hasWater(x, z)) {
+                continue;
+            }
+            float[] n = new float[3];
+            terrain.normal(x, z, n);
+            if (n[1] < 0.72f) {
+                continue;
+            }
+            float pick = rnd.nextFloat();
+            float yaw = rnd.range(0f, 360f);
+            if (pick < 0.20f + crystalW * 0.28f && crystals < 10) {
+                prop("crystal_cluster", x, -0.12f, z, yaw, false, "ore");
+                Prop p = props.get(props.size() - 1);
+                oreNodes.add(p);
+                if (crystals < 6) {
+                    interact("ore_frontier_" + crystals, "ore", "Mine crystal ore", p.x, p.y + 0.8f, p.z, 3.2f);
+                }
+                crystals++;
+            } else if (pick < 0.44f + fiberW * 0.24f) {
+                prop("alien_tree", x, -0.1f, z, yaw, false, "tree");
+            } else {
+                prop("rock_formation", x, -0.3f, z, yaw, false, "rock");
+            }
+            placed++;
+        }
+        // Survey beacon on a seeded rim location.
+        float ang = rnd.range(0.2f, 2.8f);
+        float bx = (float) Math.cos(ang) * 96f;
+        float bz = 22f + (float) Math.sin(ang) * 78f;
+        if (terrain.hasWater(bx, bz)) {
+            bx = -bx;
+        }
+        prop("beacon_post", bx, -0.05f, bz, 0f, false, "beacon");
+        light(bx, h(bx, bz) + 2.75f, bz, 0.55f, 0.85f, 1.0f, 2.4f, 14f, true);
+        interact("beacon_frontier", "beacon", "Plant a survey beacon", bx, h(bx, bz) + 1.2f, bz, 2.8f);
+        // Seed-driven fauna (Sentinel/Wisp mix); 0 enemies on peaceful hazard-free low-risk worlds.
+        for (int i = 0; i < Math.max(0, Math.min(6, enemyCount)); i++) {
+            float ea = rnd.range(0f, 6.2831853f);
+            float er = rnd.range(78f, 180f);
+            float ex = (float) Math.cos(ea) * er;
+            float ez = 22f + (float) Math.sin(ea) * er;
+            if (terrain.hasWater(ex, ez)) {
+                ex += 24f;
+            }
+            enemySpawn(i < (enemyCount + 1) / 2 ? "sentinel" : "wisp", ex, ez, rnd.range(0f, 360f));
+        }
     }
 
     // ------------------------------------------------------------------ helpers

@@ -178,5 +178,6 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
   cost/affordability, vessel info, status, close X); `drawInteriorButton` adds the tappable INTERIOR/RETURN/LEAVE
   button below the view toggle. All are texture-quad/vector/font draws over the HDR frame — no shader or render-pass
   changes. `orbit_interior`, `orbit_dock` and `orbit_power` provide deterministic 1280×720 gallery captures.
-- **Deterministic gallery:** 28 images (8 vistas + 20 gameplay/menu/HUD scripts), all checked by `tools/qc/ImgCheck`
+- **Deterministic gallery:** 33 images (8 vistas + 25 gameplay/menu/HUD scripts incl. v0.8 star map, jump, mining,
+  frontier surface and outpost v2), all checked by `tools/qc/ImgCheck`
   (mean luma, tonal spread, saturation, edge density, clip high/low, bright fraction).

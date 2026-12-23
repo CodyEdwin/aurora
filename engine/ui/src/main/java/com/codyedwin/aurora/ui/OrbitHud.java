@@ -38,6 +38,10 @@ public final class OrbitHud {
 
     /** Selected reactor channel while drawing the power widget (0..3). */
     public int selectedPowerChannel = 0;
+    /** v0.8 HUD strings refreshed by OrbitSession each frame (destination, cargo/jump, mine/map status). */
+    public String destinationLine = "VESPER ORBIT  |  HELIOS REACH";
+    public String flightInfoLine = "";
+    public String spotStatus = "";
 
     /** Pointer hit on the power widget: channel 0..3 plus delta (-1/0/+1). */
     public record PowerHit(int channel, int delta) {
@@ -146,6 +150,25 @@ public final class OrbitHud {
         return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
     }
 
+    /** v0.8 STAR MAP button: top-right, directly below the view/interior buttons. */
+    public static float[] starMapButtonRect(float w, float h, float s) {
+        return new float[] {w - 26f * s - VIEW_BTN_W * s, 238f * s, VIEW_BTN_W * s, VIEW_BTN_H * s};
+    }
+
+    public static boolean starMapButtonAt(float mx, float my, float w, float h, float s) {
+        float[] r = starMapButtonRect(w, h, s);
+        return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
+    public static void drawStarMapButton(UiBatch b, FontAtlas bold, float w, float h, float s, boolean open) {
+        float[] r = starMapButtonRect(w, h, s);
+        b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.66f);
+        b.frame(r[0], r[1], r[2], r[3], 1.3f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.7f);
+        bold.drawCentered(b, open ? "CLOSE MAP  [M]" : "STAR MAP  [M]", r[0] + r[2] * 0.5f,
+                r[1] + (r[3] - bold.cellH * 0.23f * s) * 0.5f, 0.23f * s, Palette.ACCENT[0], Palette.ACCENT[1],
+                Palette.ACCENT[2], 0.96f);
+    }
+
     /** Draws the tappable interior/return/leave button with the provided label. */
     public static void drawInteriorButton(UiBatch b, FontAtlas bold, float w, float h, float s, String label) {
         float[] r = interiorButtonRect(w, h, s);
@@ -222,7 +245,7 @@ public final class OrbitHud {
         // ---- top-left ship panel ----
         float x = 26f * s, y = 18f * s;
         bold.draw(b, sim.shipName.toUpperCase(Locale.ROOT), x, y, 0.5f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 1f);
-        font.draw(b, "VESPER ORBIT  |  HELIOS REACH", x, y + 44f * s, 0.27f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.9f);
+        font.draw(b, destinationLine, x, y + 44f * s, 0.27f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.9f);
         float by = y + 86f * s;
         font.draw(b, "HULL", x, by, 0.24f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
         bar(b, x + 56f * s, by + 8f * s, 190f * s, 7f * s, sim.hull / sim.maxHull, sim.hull < sim.maxHull * 0.3f ? Palette.RED : Palette.GREEN, 0.95f);
@@ -311,10 +334,16 @@ public final class OrbitHud {
         if (crewLine != null && !crewLine.isEmpty()) {
             font.draw(b, crewLine, x, y + 184f * s, 0.21f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.95f);
         }
+        if (flightInfoLine != null && !flightInfoLine.isEmpty()) {
+            font.draw(b, flightInfoLine, x + 328f * s, 118f * s, 0.21f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.92f);
+        }
+        if (spotStatus != null && !spotStatus.isEmpty()) {
+            font.drawCentered(b, spotStatus, cx, h - 168f * s, 0.27f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        }
         drawPowerWidget(b, font, bold, sim.power, sim.gravCharge, w, h, s, false, selectedPowerChannel, time);
         // ---- control hints ----
-        font.drawCentered(b, "MOUSE steer  |  W/S throttle  |  A/D roll  |  SHIFT boost  |  LMB fire  |  V view  |  F interior  |  E dock  |  1-4/[ ] power",
-                cx, h - 34f * s, 0.24f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        font.drawCentered(b, "MOUSE steer | W/S throttle | A/D roll | SHIFT boost | LMB fire | X mine | M map | V view | F interior | E dock | 1-4/[ ] power",
+                cx, h - 34f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
         font.drawCentered(b, "ESC leave orbit", cx, h - 58f * s, 0.21f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.7f);
     }
 
@@ -438,7 +467,10 @@ public final class OrbitHud {
         // ---- window overlays: ship tag, score, lobby, reticle, brackets, dock ----
         float wx = cockpitDesignX(330f, w, h), wy = cockpitDesignY(104f, h);
         bold.draw(b, sim.shipName.toUpperCase(Locale.ROOT), wx, wy, 0.34f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.92f);
-        font.draw(b, "VESPER ORBIT  |  HELIOS REACH", wx, wy + 30f * s, 0.21f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.85f);
+        font.draw(b, destinationLine, wx, wy + 30f * s, 0.21f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.85f);
+        if (flightInfoLine != null && !flightInfoLine.isEmpty()) {
+            font.draw(b, flightInfoLine, wx, wy + 52f * s, 0.2f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.9f);
+        }
         float rxText = cockpitDesignX(1270f, w, h);
         bold.drawRight(b, "RAIDERS " + sim.kills, rxText, wy, 0.34f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.96f);
         if (lobbyCode != null && !lobbyCode.isEmpty()) {
@@ -498,11 +530,15 @@ public final class OrbitHud {
         drawViewButton(b, bold, w, h, s, true);
         drawInteriorButton(b, bold, w, h, s, "INTERIOR  [F]");
         if (crewLine != null && !crewLine.isEmpty()) {
-            font.draw(b, crewLine, wx, wy + 52f * s, 0.2f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.95f);
+            font.draw(b, crewLine, wx, wy + 74f * s, 0.2f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.95f);
+        }
+        if (spotStatus != null && !spotStatus.isEmpty()) {
+            font.drawCentered(b, spotStatus, cx, cockpitDesignY(396f, h), 0.27f * s, Palette.ACCENT[0], Palette.ACCENT[1],
+                    Palette.ACCENT[2], 0.95f);
         }
         drawPowerWidget(b, font, bold, sim.power, sim.gravCharge, w, h, s, true, selectedPowerChannel, time);
-        font.drawCentered(b, "MOUSE steer  |  W/S throttle  |  A/D roll  |  SHIFT boost  |  LMB fire  |  V chase  |  F interior  |  E dock  |  1-4/[ ] power",
-                cx, h - 24f * s, 0.21f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawCentered(b, "MOUSE steer | W/S throttle | A/D roll | SHIFT boost | LMB fire | X mine | M map | V chase | F interior | E dock | 1-4/[ ] power",
+                cx, h - 24f * s, 0.2f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
         font.drawCentered(b, "ESC leave orbit", cx, h - 46f * s, 0.19f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.65f);
     }
 

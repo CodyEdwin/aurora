@@ -80,7 +80,7 @@ public final class ModelGen {
                 "alien_tree", "rock_formation", "starship_aurora", "raider_fighter", "vk7_rifle", "sentinel_frame",
                 "wisp_drone", "pathfinder", "relay_station", "asteroid",
                 "ship_cockpit", "ship_hull", "ship_engine", "ship_thruster", "ship_cannon", "ship_shield",
-                "ship_cargo", "ship_miner", "ship_power", "planet_vesper"};
+                "ship_cargo", "ship_miner", "ship_power", "ship_grav", "planet_vesper"};
         for (String name : all) {
             Path f = modelsDir.resolve(name + ".glb");
             if (!force && Files.exists(f) && Files.size(f) > 100) {
@@ -133,6 +133,7 @@ public final class ModelGen {
             case "ship_cargo" -> shipCargo(g);
             case "ship_miner" -> shipMiner(g);
             case "ship_power" -> shipPower(g);
+            case "ship_grav" -> shipGrav(g);
             case "planet_vesper" -> planetVesper(glb, g);
             default -> throw new IllegalArgumentException(name);
         }
@@ -269,6 +270,20 @@ public final class ModelGen {
         g.cylYAt(0, 0.92f, 0, 0.62f, 0.58f, 0.16f, 16, M_HULL, true, true);
         for (int sx = -1; sx <= 1; sx += 2) {
             g.boxAt(sx * 0.95f, 0.1f, 0, 0.12f, 1.0f, 1.2f, M_PAINT);
+        }
+    }
+
+    private void shipGrav(Geo g) {
+        // Fold-space grav drive: dark coil housing with glowing violet rings and a core lens.
+        g.boxAt(0, 0, 0, 1.9f, 1.7f, 1.9f, M_DARK);
+        g.boxAt(0, 0.9f, 0, 1.5f, 0.12f, 1.5f, M_HULL);
+        g.torusYAt(0, 0.38f, 0, 0.74f, 0.15f, 18, 7, M_GLOW);
+        g.torusYAt(0, -0.32f, 0, 0.82f, 0.13f, 18, 7, M_PAINT);
+        g.cylYAt(0, 0.0f, 0, 0.36f, 0.36f, 1.8f, 14, M_FRAME, true, true);
+        g.sphereAt(0, 0.0f, 0, 0.3f, 14, 9, M_GLOW, 0.62f, 0.38f, 1.0f);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            g.boxAt(sx * 0.98f, 0.08f, 0, 0.1f, 1.0f, 1.2f, M_FRAME);
+            g.boxAt(sx * 0.55f, 0.94f, 0, 0.32f, 0.06f, 0.44f, M_SCREEN);
         }
     }
 

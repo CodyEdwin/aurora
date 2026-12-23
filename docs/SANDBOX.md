@@ -1,7 +1,38 @@
-# Survival Crafting, Starbases, STARBASE SHIPWORKS & Living Ship (v0.7.0)
+# Survival Crafting, Starbases, STARBASE SHIPWORKS, Living Ship & Procedural Frontier (v0.8.0)
 
-Starfall's v0.5.0 "From Scratch" milestone turns the sandbox into a **survival crafting and building game** in a
-Starfield universe. You land on Vesper with nothing: scavenge raw resources from hand-gather nodes around Helios
+> **v0.8.0 additions (Procedural Frontier)**
+> - **Universe & Star Map (`M`):** `Universe.fromSeed(world.seed)` builds 3–5 star systems, each with 2–5 planets,
+>   moons, an asteroid belt, biome/atmosphere/hazard/palette/resource profiles and scan/survey dossiers. The Star Map
+>   lists every system, the selected system's planets + belt, dossiers, effective jump range, GRAV charge, cooldown,
+>   ETA and block reason; `W/S` selects system, `A/D` destination, `Enter`/`J` or PLOT & JUMP submits the jump
+>   (`Esc`/`M` closes). Keys, mouse clicks and Android taps share `StarMapScreen` geometry; the HUD STAR MAP button
+>   sits below INTERIOR.
+> - **Grav Drive & jumps:** craft `Grav Drive Kit` in SHIP KITs (Fabricator) and install `GRAV` at STARBASE SHIPWORKS
+>   (needs a second reactor to cover its 12 power draw). One drive gives 12 ly, a second +4 ly; GRAV pips scale charge
+>   rate and range (0 pips offline, 2 = 1.0x, 4 = 1.15x). Host validates `jump:<systemId>,<planetId>`: pilot at helm,
+>   drive + GRAV power, destination in range (inter-system), jump cooldown 0 and 100% grav charge. Jumps consume the
+>   charge, take 5 s intra-system or 8 s + 0.5 s/ly inter-system, reset the ship to the destination orbit and update
+>   every player aboard. Orbit scenes/planets/raider wings and cockpit/chase dashboards follow the destination.
+> - **Frontier surfaces:** landing uses the current planet; `SurfaceSession.loadPlanet` builds a `TerrainProfile`
+>   world (seeded relief/mountains, optional lake basin, biome sky/water/particle palette, shared 6 m outpost
+>   plateau), a seeded `WorldLayout` (pad, ship, crystals, rocks, flora, survey beacon, Sentinel/Wisp spawns) and the
+>   planet's 21-node gather ring. Gathering on hostile worlds yields `round(3*(1-hazardSeverity))` (min 1). Structures
+>   and gather cooldowns are planet-scoped; launching returns to that planet's orbit.
+> - **Asteroid belt mining (`X` / MINE button):** the shared 34-rock belt mirrors the orbit render; `mine:<id>` is
+>   host-validated (Miner module, WPN pips > 0, 1.4 s/miner cooldown, 260 m range, live asteroid, cargo capacity
+>   10 + 20 per Cargo Bay). Ore goes to the ship hold and crafting inventory (1–2 per shot); 5 hits deplete a rock,
+>   respawning after 45 s; landing unloads the hold. HUD marks nearby asteroids, the current target and cargo.
+> - **Outposts v2:** craft/place `Ore Extractor` and `Cargo Link` structures (plus Solar Array/Storage Locker).
+>   Each Solar Array supplies 3 power; each powered extractor (2 power) produces the planet's primary raw resource
+>   at 1 per 12 s into a 30-item buffer, routed into planet storage (60 + 40 per Storage Locker) whenever a Cargo Link
+>   is present. `stepOutposts` runs on the host tick (so production continues while you are away); `CONTINUE SANDBOX`
+>   and host lobby `L` apply `catchUpOutposts` from the save file's age capped at 8 hours. Press `V` (Android
+>   COLLECT button) on the surface to move stored resources into your crafting inventory. HUD shows extractor power,
+>   buffer, storage and links for the current planet.
+> - **Snapshots:** optional `U|` universe marker, `P|` location columns, `T|` planet columns, `S|` location/grav/jump/
+>   mining columns, `K|` cargo, `B|` planet bases and `D|` asteroid state; v0.3–v0.7 saves load with Vesper defaults.
+
+ You land on Vesper with nothing: scavenge raw resources from hand-gather nodes around Helios
 Outpost, refine them one recipe after another, build a Field Fabricator and a starbase, then craft ship kits and
 assemble a flight-ready ship in the simple, flavourful STARBASE SHIPWORKS screen. The shared world stays
 host-authoritative across multiplayer — inventories, crafted history, placed structures, gather cooldowns, ships and

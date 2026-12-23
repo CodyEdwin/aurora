@@ -19,7 +19,23 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.7.0)
+## Current status (v0.8.0)
+- v0.8.0 Procedural Frontier: `engine:sandbox/Universe`/`StarSystem`/`Planet` seeded catalogs (3–5 star systems,
+  2–5 planets + moons + asteroid belt per system, biome/atmosphere/hazard/palette/raw-resource/scan/survey profiles,
+  deterministic per-planet gather rings, light-year route graph); `SandboxWorld` v0.8 state/commands (`jump:`,
+  `mine:`, `collect`, per-planet structures/outposts/bases/asteroid fields/cargo/catch-up, optional `U|/P|/T|/S|/K|/B|/D|/G|`
+  snapshot extensions, legacy-compatible); `ShipModule.GRAV` + `GRAV_DRIVE_KIT` (27 recipes / 33 items / 10 modules)
+  + `ship_grav.glb` + `ShipBlueprint.Stats.jumpRangeLy` + `ShipPower.gravRangeMult`; `StarMapScreen` (engine:ui)
+  + `OrbitHud` STAR MAP button / destination / cargo / jump lines + `OrbitSession` map/keyboard/touch routing,
+  destination sync, mining beam/markers/status; `OrbitSimulation`/`OrbitScene` destination parameterization
+  (planet radius/center/tints, station presence, raider wing, space tint, shared 34-rock belt alignment);
+  `TerrainProfile` (engine:world) + parameterized `TerrainField`/`WorldLayout` + `SurfaceScene` palette/water/ambient
+  + `SurfaceSession.loadPlanet`/`syncSurfacePlanet` per-planet surfaces; `Environment` space/surface tints;
+  `OrbitTouchInput.MINE` (ALT_FIRE), on-foot COLLECT (`V`) + Android BASE touch button; `SandboxHud` planet header,
+  planet-specific gather markers and outpost summary; `SandboxSession` host tick steps outposts, location-scoped
+  remote ships, `asteroids()`, `requestJump`/`requestMine`; `StarfallGame` scripts `star_map`, `jump`,
+  `orbit_mining`, `planet_surface`, `outpost_v2`; snapshot-load outpost catch-up from save-file age (8 h cap).
+  Next: v0.9.0 Paths & Paychecks — see docs/ROADMAP.md "North Star".
 - Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
   player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
   (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
@@ -72,13 +88,13 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `orbit_dock`, `orbit_power` (gallery 28 images). Next: v0.8 Procedural Frontier; v0.9 Paths & Paychecks — see
   docs/ROADMAP.md "North Star".
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
-  shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power --shot out.png`; vistas via
-  `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`. `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the
-  preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 130 (core 17, assets 5, assetgen 2, audio 2, gameplay 34 incl. 10 orbit + 5 orbit touch + 3 power/interior,
-  net 5, physics 5, render 16, sandbox 24 incl. 5 crafting + 3 interior + 3 power + 4 living-ship world, ui 9, world 5,
-  game 6 incl. relay living-ship e2e). Run `./gradlew test` (includes real TCP loopback Netty tests in engine:net +
-  game, relay shared-orbit + survival + living-ship e2e tests, and `TextureGenSeamTest`).
+  shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power|star_map|jump|orbit_mining|
+  planet_surface|outpost_v2 --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
+  `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
+- Unit tests: 147 (core 17, assets 5, assetgen 2, audio 2, gameplay 36 incl. 12 orbit incl. destination parameterization +
+  5 orbit touch + 3 power/interior, net 5, physics 5, render 16, sandbox 32 incl. Universe/Frontier world/outpost/mining,
+  ui 11 incl. StarMap geometry, world 8 incl. frontier terrain, game 8 incl. relay living-ship + Frontier relay e2e).
+  Run `./gradlew test` (includes real TCP loopback Netty tests in engine:net + game and `TextureGenSeamTest`).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
@@ -145,6 +161,29 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `OrbitSession` via `sandboxSession.localShipPose/localActiveShipId`. `InteriorScene` needs the fixed-exposure lift
   (`+0.55 EV`) + point lights to pass the ImgCheck clipLow ≤ 0.28 gate; keep that when tuning interior visuals. If
   changing `NpcShip` count, remember `SandboxSessionTest` expects 4 wing raiders + 2 NPC raider targets.
+- v0.8.0 gotchas: `Universe.fromSeed(world.seed)` is a pure deterministic function (Vesper/Helios seed 1867 fixed
+  starter terrain; everything else varies with world seed); snapshots carry optional `U|`, extra `S|` columns
+  (location/grav/jump/mining), `K|` cargo, `B|` planet base, `D|` asteroid state and planet-scoped `T|`/`G|` extra
+  columns — never change the base column order or `S|` blueprint base64 index (11; legacy v0.3 uses 10). `installCell`:
+  GRAV uses `0,0,-2` / `0,0,-3`, MINER `2,0,0` (connected via power), CARGO `0,-1,0`; `maxInstallable(GRAV)=2`,
+  `maxInstallable(CARGO)=1`, base cargo capacity is 10 so Mining works without a Cargo Bay; WPN pips must be >0 to mine.
+  Shared belt node positions mirror `OrbitSimulation.buildField()` with `SandboxWorld.SHARED_BELT_SEED=20261`; keep
+  both in sync if you touch either generator. `ShipPower` identity calibration is unchanged (2/2/2/2); `gravRangeMult`
+  0 pips = 0, 2 = 1.0, 4 = 1.15, and `Stats.jumpRangeLy = gravDrives==0 ? 0 : 12 + (gravDrives-1)*4`. Host jump
+  validation lives in `SandboxWorld.jumpBlockReason/jumpTo`; client pre-checks in `StarMapScreen.jumpBlockReason` must
+  stay aligned. `OrbitSession.syncFrontierState` must only `placeShip` on a *changed* host destination (first sync
+  keeps the locally launched pose); in linked mode `sim.gravCharge/jumpCooldown` are overwritten from host localState
+  each frame, and host `stepOrbit` charges them. `StarMapScreen` layout is tested at 1280x720/1604x720/1920x1080;
+  keep row geometry inside the panel. Frontier `TerrainProfile.frontier` places the lake centre 138–164 m from the
+  outpost so the 96 m plateau lerp never lifts the lake bed above `WATER_LEVEL`; Vesper's `TerrainField(seed)` path
+  must stay bit-identical. `SurfaceSession.loadPlanet` swaps `world`/`sim` and disposes the old streamer; call
+  `syncSurfacePlanet` before rendering gameplay (StarfallGame does this in render paths). Per-planet structures/gather
+  cooldowns are scoped by `structure.systemId/planetId` and `SandboxWorld.gatherCooldown(sys, body, nodeId)`.
+  Outpost production: solar = 3 power, extractor uses 2; powered extractors produce primary raw at 1/12 s into
+  buffer (cap 30) or directly into storage when a Cargo Link exists (cap 60 + 40/locker); `catchUpOutposts` caps at
+  8 h and is invoked from `StarfallGame` using save-file age (snapshots stay timestamp-free for deterministic
+  round-trips). New `ship_grav.glb` must be generated (`:tools:assetgen:run`); `SurfaceScene(seed, null)` is now
+  ambiguous — cast `(CollisionWorld) null` or use the `TerrainProfile` constructor.
 - v0.2.2 device fixes: `Launcher` applies edge-to-edge cutout mode on Android 15+, registers
   `setOnCapturedPointerListener` for captured mouse look/buttons (`AndroidMouseDelta` implements `MouseDeltaProvider`
   + `MouseButtons`), `GdxInputSource` inverts Y, always writes movement axes and drains look deltas. Engine perf:
@@ -154,6 +193,6 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 ## Verification
 - `./gradlew test` — unit + simulation tests.
 - `./gradlew :tools:glslcheck:run` — real EGL/GLES 3.0 shader compilation of every shader pair.
-- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (28 images) via the deterministic harness.
+- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (33 images) via the deterministic harness.
 - `scripts/verify-headless.sh` — deterministic screenshots + image QC (gallery + smoke) + tests (uses weston/Xwayland).
 - `./gradlew :android:assembleDebug && scripts/verify-apk.sh` — APK build + badging/asset inspection.

@@ -2,6 +2,7 @@ package com.codyedwin.aurora.world;
 
 import com.codyedwin.aurora.core.math.Easing;
 import com.codyedwin.aurora.core.math.Noise;
+import com.codyedwin.aurora.core.math.Rng;
 import com.codyedwin.aurora.world.Regions;
 
 /**
@@ -28,19 +29,74 @@ public final class TerrainField {
     public static final float CANYON_BZ = 236f;
 
     private final int seed;
+    /** v0.8 terrain profile (null/Vesper = authored starter world; frontier = seeded biome). */
+    public final TerrainProfile profile;
+    public final boolean hasWater;
+    public final float lakeCenterX, lakeCenterZ, lakeRadius;
 
     public TerrainField(int seed) {
         this.seed = seed;
+        this.profile = TerrainProfile.VESPER;
+        this.hasWater = true;
+        this.lakeCenterX = LAKE_X;
+        this.lakeCenterZ = LAKE_Z;
+        this.lakeRadius = LAKE_RADIUS;
+    }
+
+    /** v0.8: seeded frontier terrain using a planet profile while keeping the outpost plateau anchor. */
+    public TerrainField(int seed, TerrainProfile profile) {
+        this.seed = profile != null && profile.seed != 0 ? profile.seed : seed;
+        this.profile = profile == null ? TerrainProfile.VESPER : profile;
+        this.hasWater = this.profile.frontier ? this.profile.hasWater : true;
+        this.lakeCenterX = this.profile.frontier ? this.profile.lakeX : LAKE_X;
+        this.lakeCenterZ = this.profile.frontier ? this.profile.lakeZ : LAKE_Z;
+        this.lakeRadius = this.profile.frontier ? this.profile.lakeRadius : LAKE_RADIUS;
     }
 
     public int seed() {
         return seed;
     }
 
+    public boolean isFrontier() {
+        return profile != null && profile.frontier;
+    }
+
     // ------------------------------------------------------------------ height
 
     /** Terrain height in metres at world (x, z). */
     public float height(float x, float z) {
+        if (profile != null && profile.frontier) {
+            return frontierHeight(x, z);
+        }
+        return vesperHeight(x, z);
+    }
+
+    /** Seeded frontier height: rolling relief, mountain ring and the shared outpost plateau + optional basin. */
+    private float frontierHeight(float x, float z) {
+        float d = (float) Math.sqrt(x * x + z * z);
+        float h = 6.2f
+                + Noise.fbm2(x * 0.0062f, z * 0.0062f, 5, 2.0f, 0.5f, seed + 1) * 8.5f * profile.relief
+                + Noise.fbm2(x * 0.021f + 4.1f, z * 0.021f - 2.3f, 4, 2.0f, 0.5f, seed + 2) * 2.4f * profile.roughness
+                + Noise.fbm2(x * 0.085f, z * 0.085f, 3, 2.0f, 0.5f, seed + 3) * 0.4f * profile.roughness;
+        float ring = Easing.smoothstep(235f, 430f, d);
+        float ridges = Noise.ridged2(x * 0.0052f + 3.1f, z * 0.0052f - 1.7f, 5, 2.05f, 0.7f, seed + 11);
+        h += ridges * 82f * ring * profile.mountains + ring * ring * 32f * profile.mountains * profile.relief;
+        h += Noise.fbm2(x * 0.004f, z * 0.004f, 3, 2f, 0.7f, seed + 13) * 20f * ring * profile.roughness;
+        // Optional liquid basin carved below the water line around the seeded lake centre.
+        if (hasWater && lakeRadius > 1f) {
+            float lakeD = dist(x, z, lakeCenterX, lakeCenterZ);
+            float basin = 1f - Easing.smoothstep(8f, lakeRadius, lakeD);
+            float target = WATER_LEVEL - 1.5f - 5f * basin;
+            h = Easing.lerp(h, Math.min(h, target), Easing.smoothstep(0.15f, 0.80f, basin));
+        }
+        // Shared outpost plateau anchor so collisions/spawn/landing pad agree on every world.
+        float outpostD = dist(x, z, OUTPOST_X, OUTPOST_Z);
+        float outpost = 1f - Easing.smoothstep(48f, 96f, outpostD);
+        h = Easing.lerp(h, OUTPOST_HEIGHT, outpost);
+        return h;
+    }
+
+    private float vesperHeight(float x, float z) {
         float d = (float) Math.sqrt(x * x + z * z);
         // Rolling base landscape.
         float h = 6.2f
@@ -109,8 +165,11 @@ public final class TerrainField {
         return top * height + Noise.fbm2(x * 0.05f, z * 0.05f, 3, 2f, 0.5f, seed + 91) * rimNoise * 0.25f * top;
     }
 
-    /** 1 in the canyon channel, 0 outside. */
+    /** 1 in the canyon channel, 0 outside (Vesper only; frontier worlds have no authored canyon). */
     public float canyonMask(float x, float z) {
+        if (isFrontier()) {
+            return 0f;
+        }
         float ex = CANYON_BX - CANYON_AX, ez = CANYON_BZ - CANYON_AZ;
         float len2 = ex * ex + ez * ez;
         float t = ((x - CANYON_AX) * ex + (z - CANYON_AZ) * ez) / len2;
@@ -143,14 +202,23 @@ public final class TerrainField {
         out[2] = nz * inv;
     }
 
-    /** True where the cobalt lake covers the terrain. */
+    /** True where the world's liquid covers the terrain. */
     public boolean hasWater(float x, float z) {
+        if (isFrontier()) {
+            if (!hasWater) {
+                return false;
+            }
+            if (dist(x, z, lakeCenterX, lakeCenterZ) > lakeRadius + 18f) {
+                return false;
+            }
+            return height(x, z) < WATER_LEVEL;
+        }
         return height(x, z) < WATER_LEVEL;
     }
 
     /** Water depth (0 when dry). */
     public float waterDepth(float x, float z) {
-        return Math.max(0f, WATER_LEVEL - height(x, z));
+        return hasWater(x, z) ? Math.max(0f, WATER_LEVEL - height(x, z)) : 0f;
     }
 
     /** Surface height used for walking: terrain or water bed exclusion (water is not walkable). */
@@ -181,6 +249,10 @@ public final class TerrainField {
      * normal instead of re-sampling four heights per vertex).
      */
     public void splat(float x, float z, float h, float nx, float ny, float nz, float[] out) {
+        if (isFrontier()) {
+            frontierSplat(x, z, h, nx, ny, nz, out);
+            return;
+        }
         float slope = 1f - ny;
         float outpostD = dist(x, z, OUTPOST_X, OUTPOST_Z);
         float outpost = 1f - Easing.smoothstep(52f, 92f, outpostD);
@@ -220,6 +292,36 @@ public final class TerrainField {
         rock = Math.max(rock, 0f);
         cobalt = Math.max(cobalt, 0f);
         float sum = regolith + grass + rock + cobalt;
+        out[0] = regolith / sum;
+        out[1] = grass / sum;
+        out[2] = rock / sum;
+        out[3] = cobalt / sum;
+    }
+
+    private void frontierSplat(float x, float z, float h, float nx, float ny, float nz, float[] out) {
+        float slope = 1f - ny;
+        float outpostD = dist(x, z, OUTPOST_X, OUTPOST_Z);
+        float outpost = 1f - Easing.smoothstep(52f, 92f, outpostD);
+        float rock = Easing.smoothstep(0.13f, 0.36f, slope) * 0.92f + (1f - profile.grassAmount) * 0.30f;
+        float oreNoise = Noise.fbm2(x * 0.028f + 3.3f, z * 0.028f - 5.1f, 4, 2f, 0.5f, seed + 61) * 0.5f + 0.5f;
+        float orePatches = Easing.smoothstep(0.30f, 0.58f, oreNoise);
+        float cobalt = Math.max(0f, profile.oreAmount * (0.10f + 0.90f * orePatches) * (1f - Easing.smoothstep(0.10f, 0.34f, slope)));
+        cobalt *= 1f - outpost * 0.85f;
+        float grassBiome = profile.grassAmount * (1f - Easing.smoothstep(0.24f, 0.50f, slope));
+        grassBiome *= 0.55f + 0.45f * (1f - oreNoise);
+        grassBiome *= 1f - outpost * 0.92f;
+        if (!hasWater) {
+            grassBiome *= 0.8f;
+        } else {
+            float lakeD = dist(x, z, lakeCenterX, lakeCenterZ);
+            grassBiome *= 1f - (1f - Easing.smoothstep(lakeRadius * 0.7f, lakeRadius + 24f, lakeD)) * 0.75f;
+        }
+        float grass = Easing.clamp01(grassBiome) * (1f - Math.min(0.75f, rock * 0.6f));
+        float regolith = Math.max(outpost * 1.0f, 0.18f);
+        regolith = Math.max(regolith, Easing.smoothstep(WATER_LEVEL + 1.4f, WATER_LEVEL, h) * 0.6f);
+        rock = Easing.clamp01(rock);
+        cobalt = Easing.clamp01(cobalt);
+        float sum = Math.max(1e-4f, regolith + grass + rock + cobalt);
         out[0] = regolith / sum;
         out[1] = grass / sum;
         out[2] = rock / sum;

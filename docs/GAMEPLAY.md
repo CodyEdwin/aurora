@@ -1,10 +1,15 @@
-# Starfall: Helios Reach — Gameplay (v0.7.0)
+# Starfall: Helios Reach — Gameplay (v0.8.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
 unit tests, the scripted screenshot harness and the live game.
 
 ## Controls (KBM primary, touch secondary)
+- **v0.8 orbit additions:** `M` / tap STAR MAP (W/S system, A/D destination, Enter/J plot & jump, Esc/M close);
+  `X` / tap MINE fires the ship mining laser at the highlighted belt asteroid within 260 m; `V` on a planet surface
+  collects outpost storage (Android COLLECT button). Chase and cockpit HUDs show destination system/world, cargo
+  hold, GRAV %, effective jump range and CHARGING / JUMP READY / IN TRANSIT (ETA) state; the Star Map and HUD also
+  show outpost extractor power/storage on foot.
 - Move `WASD` · look mouse (relative deltas; pointer capture on Android) · sprint `Shift` · jump `Space` · crouch `Ctrl`
 - Dash `X` (18 energy, 16.5 m/s for 0.16 s, 1.15 s cooldown, cancelled by walls) · ADS `RMB`
 - Fire `LMB` · charged shot `F` (4 rounds, 88 dmg, 1.25 s cooldown) · reload `R` · interact `E` · scanner hold `Q`

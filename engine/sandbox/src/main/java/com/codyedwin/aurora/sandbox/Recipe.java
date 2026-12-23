@@ -167,8 +167,12 @@ public final class Recipe {
                 "Pressurised cargo hold for hauls that don't fit in your pockets.", Station.FABRICATOR,
                 cost(Item.CARBON_WEAVE, 2, Item.HULL_PLATE, 1), "control_circuit"));
         list.add(recipe(Item.MINER_KIT, 1,
-                "Ship-scale mining laser for cracking asteroid ore in Vesper Orbit.", Station.FABRICATOR,
+                "Ship-scale mining laser for cracking asteroid ore in orbit.", Station.FABRICATOR,
                 cost(Item.HULL_PLATE, 1, Item.MINING_LASER_HEAD, 1, Item.CONTROL_CIRCUIT, 1), "mining_laser_head"));
+        list.add(recipe(Item.GRAV_DRIVE_KIT, 1,
+                "Fold-space coils that let a ship jump between planets and star systems.", Station.FABRICATOR,
+                cost(Item.HULL_PLATE, 2, Item.CONTROL_CIRCUIT, 2, Item.CRYSTAL_CORE, 1, Item.POWER_COUPLER, 1),
+                "power_coupler"));
 
         // ---- STRUCTURES: starbase pieces (placed with P from the crafting screen) ----
         list.add(recipe(Item.STORAGE_LOCKER, 1,
@@ -184,6 +188,13 @@ public final class Recipe {
                 "Command spire of a real starbase. Unlocks STARBASE SHIPWORKS ship assembly.", Station.FABRICATOR,
                 cost(Item.HULL_PLATE, 4, Item.POWER_COUPLER, 2, Item.CONTROL_CIRCUIT, 2, Item.PULSE_CELL, 1, Item.CARBON_WEAVE, 1),
                 "power_coupler"));
+        list.add(recipe(Item.EXTRACTOR, 1,
+                "Automated ore rig. Produces raw resources while you are away, gated by solar power.", Station.FABRICATOR,
+                cost(Item.HULL_PLATE, 3, Item.POWER_COUPLER, 1, Item.CONTROL_CIRCUIT, 1, Item.MINING_LASER_HEAD, 1),
+                "mining_laser_head"));
+        list.add(recipe(Item.CARGO_LINK, 1,
+                "Beacon that routes extractor output into the outpost storage net.", Station.FABRICATOR,
+                cost(Item.HULL_PLATE, 2, Item.CONTROL_CIRCUIT, 2, Item.PULSE_CELL, 1), "control_circuit"));
 
         ALL = Collections.unmodifiableList(list);
         Map<String, Recipe> byId = new LinkedHashMap<>();

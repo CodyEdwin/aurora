@@ -41,13 +41,16 @@ public enum Item {
     CANNON_KIT("Pulse Cannon Kit", "Cannon", "Forward pulse cannon for fighting relay raiders.", Category.SHIP_KIT),
     CARGO_KIT("Cargo Bay Kit", "Cargo", "Pressurised cargo hold for long-haul hauls.", Category.SHIP_KIT),
     MINER_KIT("Mining Laser Kit", "Miner", "Ship-scale laser for cutting asteroid ore.", Category.SHIP_KIT),
+    GRAV_DRIVE_KIT("Grav Drive Kit", "Grav", "Fold-space coils that let a ship jump between planets and stars.", Category.SHIP_KIT),
 
     // ---- placeable structure kits ----
     FABRICATOR("Field Fabricator", "Fabricator", "A rugged workbench that unlocks component, kit and base crafting.", Category.STRUCTURE),
     STORAGE_LOCKER("Storage Locker", "Locker", "A weatherproof crate for stashing supplies at base.", Category.STRUCTURE),
     SOLAR_ARRAY("Solar Array", "Solar", "Folding collector that keeps a growing starbase lit.", Category.STRUCTURE),
     HABITAT_POD("Habitat Pod", "Habitat", "Pressurised shelter with a warm airlock glow.", Category.STRUCTURE),
-    STARBASE_CORE("Starbase Core", "Starbase", "Command spire that unlocks STARBASE SHIPWORKS ship assembly.", Category.STRUCTURE);
+    STARBASE_CORE("Starbase Core", "Starbase", "Command spire that unlocks STARBASE SHIPWORKS ship assembly.", Category.STRUCTURE),
+    EXTRACTOR("Ore Extractor", "Extractor", "Automated mining rig that produces raw ore while you are away.", Category.STRUCTURE),
+    CARGO_LINK("Cargo Link", "Cargo Link", "Routes extractor output into the outpost storage net.", Category.STRUCTURE);
 
     /** Broad item family; drives UI colours and inventory summaries. */
     public enum Category { RAW, REFINED, COMPONENT, SHIP_KIT, STRUCTURE }
@@ -81,6 +84,7 @@ public enum Item {
             case CANNON_KIT -> ShipModule.CANNON;
             case CARGO_KIT -> ShipModule.CARGO;
             case MINER_KIT -> ShipModule.MINER;
+            case GRAV_DRIVE_KIT -> ShipModule.GRAV;
             default -> null;
         };
     }

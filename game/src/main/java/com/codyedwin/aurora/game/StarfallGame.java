@@ -31,6 +31,7 @@ import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.render.Screenshot;
 import com.codyedwin.aurora.sandbox.GatherNode;
 import com.codyedwin.aurora.sandbox.Item;
+import com.codyedwin.aurora.sandbox.Planet;
 import com.codyedwin.aurora.sandbox.Recipe;
 import com.codyedwin.aurora.sandbox.Resource;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
@@ -38,6 +39,7 @@ import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.StructureType;
+import com.codyedwin.aurora.sandbox.Universe;
 import com.codyedwin.aurora.ui.CraftingScreen;
 import com.codyedwin.aurora.ui.OrbitHud;
 import com.codyedwin.aurora.ui.Palette;
@@ -73,7 +75,8 @@ public class StarfallGame extends ApplicationAdapter {
     private static final String[] VISTAS = {"outpost", "title", "dawn_expanse", "cobalt_flats", "lake", "wreck", "monolith", "overview", "ship_check"};
     private static final String[] SCRIPTS = {"title", "menu", "hud", "combat", "scanner", "inventory", "pause", "victory", "death",
             "sandbox", "shipyard", "crafting", "host", "join", "direct", "orbit", "orbit_combat", "orbit_cockpit",
-            "orbit_interior", "orbit_dock", "orbit_power"};
+            "orbit_interior", "orbit_dock", "orbit_power", "star_map", "jump", "orbit_mining", "planet_surface",
+            "outpost_v2"};
     /** Prop models available to the toolgun spawn mode. */
     private static final String[] TOOL_PROPS = {"cargo_container", "habitat_dome", "solar_array", "alien_tree", "crystal_cluster", "rock_formation", "monolith_arch"};
     private static final String[] TOOL_MODES = {"OFF", "SPAWN", "REMOVE", "EXPLODE"};
@@ -142,6 +145,8 @@ public class StarfallGame extends ApplicationAdapter {
     private int toolMode;
     private int toolPropIndex;
     private String sandboxStatus = "";
+    /** v0.8: key of the surface planet currently built into SurfaceSession ("sys:body"). */
+    private String loadedPlanetKey = "";
     private static final String SANDBOX_SAVE_PATH = "saves/sandbox_slot1.txt";
     private boolean continueSaveAvailable;
     private float continueSaveTimer;
@@ -242,7 +247,7 @@ public class StarfallGame extends ApplicationAdapter {
 
         if (!vistaName.isEmpty() && contains(VISTAS, vistaName)) {
             vistaMode = true;
-            vistaWorld = new SurfaceScene(1867, null);
+            vistaWorld = new SurfaceScene(1867, (com.codyedwin.aurora.physics.CollisionWorld) null);
             vistaWorld.applyQuality(initialQuality);
             if (!Vistas.apply(vistaName, scene, vistaWorld)) {
                 Vistas.apply("outpost", scene, vistaWorld);
@@ -303,6 +308,11 @@ public class StarfallGame extends ApplicationAdapter {
             case "orbit_interior" -> setupOrbitInteriorScript();
             case "orbit_dock" -> setupOrbitDockScript();
             case "orbit_power" -> setupOrbitPowerScript();
+            case "star_map" -> setupStarMapScript();
+            case "jump" -> setupJumpScript();
+            case "orbit_mining" -> setupOrbitMiningScript();
+            case "planet_surface" -> setupPlanetSurfaceScript();
+            case "outpost_v2" -> setupOutpostV2Script();
             case "hud" -> {
                 state = State.PLAYING;
                 sim.player.teleport(sim.player.position.x, sim.player.position.y, sim.player.position.z, sim.layout.spawnYawDeg, 2.5f);
@@ -416,6 +426,8 @@ public class StarfallGame extends ApplicationAdapter {
         hideSoftKeyboard();
         sandboxActive = true;
         session.setSandboxPresentation(true);
+        loadedPlanetKey = "";
+        syncSurfacePlanet(false);
         session.restart();
         session.hud.clearFeed();
         resetGovernorToPreset();
@@ -430,6 +442,31 @@ public class StarfallGame extends ApplicationAdapter {
         applyCursorCapture(true);
     }
 
+    /**
+     * v0.8: rebuilds the on-foot world when the local player's host-authoritative planet changes
+     * (landing on a frontier world, continuing a save, or co-op travel between planets).
+     */
+    private void syncSurfacePlanet(boolean announce) {
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        Planet p = sandboxSession.world.planetOf(sandboxSession.localPlayerId);
+        if (p == null) {
+            return;
+        }
+        boolean changed = !p.key().equals(loadedPlanetKey) || session.currentPlanet == null
+                || !p.key().equals(session.currentPlanet.key());
+        if (changed) {
+            session.loadPlanet(p);
+            loadedPlanetKey = p.key();
+            if (announce && !scriptMode) {
+                setSandboxStatus("Landed at " + p.name + " - " + p.biome.label + " " + p.kind.name().toLowerCase(Locale.ROOT)
+                        + "  |  hazard: " + p.hazard.label);
+            }
+        }
+        sandboxHud.locationName = session.locationName;
+    }
+
     private void closeNetworking() {
         if (orbitSession != null) {
             orbitSession.dispose();
@@ -440,6 +477,7 @@ public class StarfallGame extends ApplicationAdapter {
             sandboxSession = null;
         }
         sandboxActive = false;
+        loadedPlanetKey = "";
         chatTyping = false;
         chatBuffer = "";
         toolMode = 0;
@@ -659,6 +697,12 @@ public class StarfallGame extends ApplicationAdapter {
         orbitTouch.setWalkMode(false);
         if (sandboxActive) {
             state = State.PLAYING;
+            syncSurfacePlanet(false);
+            if ("Docked".equals(message)) {
+                Planet lp = sandboxSession != null && sandboxSession.world != null
+                        ? sandboxSession.world.planetOf(sandboxSession.localPlayerId) : null;
+                message = "Docked at " + (lp != null ? lp.name + " outpost" : "Helios Outpost");
+            }
             setSandboxStatus(message);
             applyCursorCapture(true);
         } else {
@@ -1283,6 +1327,224 @@ public class StarfallGame extends ApplicationAdapter {
         session.touch.cancelAll();
     }
 
+    /** Script helper: auto-layout assembled frontier ship (creative). */
+    private static void buildScriptShip(SandboxWorld w, int playerId, int reactors, boolean grav, boolean miner, boolean cargo) {
+        for (String k : new String[] {"cockpit_kit", "engine_kit"}) {
+            w.applyCommand(playerId, "craft:" + k);
+        }
+        for (int i = 0; i < reactors; i++) {
+            w.applyCommand(playerId, "craft:reactor_kit");
+        }
+        if (grav) {
+            w.applyCommand(playerId, "craft:grav_drive_kit");
+        }
+        if (miner) {
+            w.applyCommand(playerId, "craft:miner_kit");
+        }
+        if (cargo) {
+            w.applyCommand(playerId, "craft:cargo_kit");
+        }
+        w.applyCommand(playerId, "install:COCKPIT");
+        w.applyCommand(playerId, "install:ENGINE");
+        for (int i = 0; i < reactors; i++) {
+            w.applyCommand(playerId, "install:POWER");
+        }
+        if (grav) {
+            w.applyCommand(playerId, "install:GRAV");
+        }
+        if (miner) {
+            w.applyCommand(playerId, "install:MINER");
+        }
+        if (cargo) {
+            w.applyCommand(playerId, "install:CARGO");
+        }
+    }
+
+    /** Deterministic local-host orbit staging shared by the v0.8 Star Map / jump / mining scripts. */
+    private OrbitSession stageFrontierOrbitScript(boolean minerAndCargo, float x, float y, float z, float yaw, float pitch,
+                                                  float roll, float throttle) {
+        sandboxSession = new SandboxSession(null);
+        sandboxSession.startLocal("Alex", true);
+        sandboxSession.connectAsHost();
+        sandboxActive = true;
+        SandboxWorld w = sandboxSession.world;
+        w.orbitTime = 0f;
+        buildScriptShip(w, 0, 2, true, minerAndCargo, minerAndCargo);
+        w.playerShip(0).blueprint.name = "Alex's Dart";
+        w.applyCommand(0, String.format(Locale.ROOT, "orbit:%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
+                x, y, z, yaw, pitch, roll, throttle));
+        w.playerShip(0).gravCharge = 1f;
+        ShipBlueprint bp = sandboxSession.localShipBlueprint();
+        OrbitSession os = new OrbitSession(renderer, content, audio, bp, sandboxSession.lobbyCode, sandboxSession);
+        orbitShipId = sandboxSession.localActiveShipId();
+        os.placeShip(x, y, z, yaw, pitch, roll, throttle);
+        orbitTouch.cancelAll();
+        orbitTouch.layout(1280f, 720f, 1f);
+        orbitTouch.setVisible(false);
+        os.setTouchInput(null);
+        orbitSession = os;
+        state = State.ORBIT;
+        sandboxSession.tick(1f / 60f, null, null);
+        InputState in = new InputState();
+        for (int i = 0; i < 4; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        return os;
+    }
+
+    /** v0.8 gallery script: Star Map overlay open with another star system selected and route ready. */
+    private void setupStarMapScript() {
+        closeNetworking();
+        OrbitSession os = stageFrontierOrbitScript(false, -20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        os.toggleStarMap();
+        com.codyedwin.aurora.ui.StarMapScreen.State st = os.starMapState();
+        int destSys = Math.min(1, sandboxSession.world.universe().systems().size() - 1);
+        st.selectedSystem = destSys;
+        st.selectedPlanet = 0;
+        st.status = "";
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** v0.8 gallery script: host-validated grav jump to another star system with arrival HUD. */
+    private void setupJumpScript() {
+        closeNetworking();
+        OrbitSession os = stageFrontierOrbitScript(false, -20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        Universe u = sandboxSession.world.universe();
+        int destSys = Math.min(1, u.systems().size() - 1);
+        com.codyedwin.aurora.ui.StarMapScreen.State st = os.starMapState();
+        st.selectedSystem = destSys;
+        st.selectedPlanet = 0;
+        os.starMapJump();
+        InputState in = new InputState();
+        for (int i = 0; i < 8; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        // Frame the newly arrived planet/station with the same tuned orbit composition.
+        os.placeShip(-20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        for (int i = 0; i < 3; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** v0.8 gallery script: ship mining laser firing at a nearby belt asteroid with cargo HUD. */
+    private void setupOrbitMiningScript() {
+        closeNetworking();
+        OrbitSession os = stageFrontierOrbitScript(true, 0f, 10f, 120f, 0f, 0f, 0f, 0.25f);
+        SandboxWorld w = sandboxSession.world;
+        SandboxWorld.AsteroidNode rock = null;
+        for (SandboxWorld.AsteroidNode a : w.systemAsteroids(0).values()) {
+            if (a.alive() && Math.abs(a.x) < 280f && a.z < -40f) {
+                rock = a;
+                break;
+            }
+        }
+        if (rock == null) {
+            rock = w.systemAsteroids(0).get(0);
+        }
+        float sx = rock.x + 8f, sy = rock.y + 6f, sz = rock.z + 78f;
+        float yaw = (float) Math.toDegrees(Math.atan2(rock.x - sx, -(rock.z - sz)));
+        float distXZ = (float) Math.hypot(rock.x - sx, rock.z - sz);
+        float pitch = (float) Math.toDegrees(Math.atan2(rock.y - sy, Math.max(1f, distXZ)));
+        String pose = String.format(Locale.ROOT, "orbit:%.2f,%.2f,%.2f,%.2f,%.2f,0,0.22", sx, sy, sz, yaw, pitch);
+        w.applyCommand(0, pose);
+        os.placeShip(sx, sy, sz, yaw, pitch, 0f, 0.22f);
+        InputState in = new InputState();
+        for (int i = 0; i < 3; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        os.requestMineNow();
+        for (int i = 0; i < 6; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** Helper: sets the local player on a frontier planet and stages deterministic outpost structures. */
+    private void stageFrontierSurface(Planet planet, float[][] structures, float outpostSeconds) {
+        sandboxSession = new SandboxSession(null);
+        sandboxSession.startLocal("Alex", true);
+        sandboxSession.connectAsHost();
+        sandboxActive = true;
+        SandboxWorld w = sandboxSession.world;
+        SandboxWorld.Player me = w.players().get(0);
+        me.systemId = planet.systemId;
+        me.planetId = planet.id;
+        for (float[] st : structures) {
+            StructureType type = StructureType.values()[(int) st[2]];
+            placeScriptStructureDirect(w, 0, type, st[0], st[1]);
+        }
+        // Player stands near the outpost looking across the base toward the horizon.
+        w.movePlayer(0, structures.length > 0 ? 0f : 0f, 6f, 33f, 180f, -2f);
+        if (outpostSeconds > 0) {
+            w.stepOutposts(outpostSeconds);
+        }
+        loadedPlanetKey = "";
+        syncSurfacePlanet(false);
+        session.setSandboxPresentation(true);
+        session.restart();
+        // Face the placed structures (placed ahead of stand positions at z = tz).
+        float lookZ = structures.length > 0 ? 12f : 10f;
+        session.sim.player.teleport(0f, session.world.terrain.height(0f, lookZ + 20f), lookZ + 20f, 0f, -4f);
+        state = State.PLAYING;
+        stateTime = 0f;
+        touchChosen = false;
+        toolMode = 0;
+        session.drawViewmodel = false;
+        audio.startAmbience();
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** v0.8 gallery script: procedurally generated frontier planet surface + landed outpost. */
+    private void setupPlanetSurfaceScript() {
+        closeNetworking();
+        Universe u = Universe.fromSeed(1867L);
+        Planet planet = u.startSystem().planet(2); // Lumen — crystalline world in the Helios system
+        stageFrontierSurface(planet, new float[][] {
+                {6f, 12f, StructureType.EXTRACTOR.ordinal()},
+                {13f, 13f, StructureType.SOLAR_ARRAY.ordinal()},
+                {18f, 15f, StructureType.CARGO_LINK.ordinal()},
+                {-7f, 14f, StructureType.STORAGE_LOCKER.ordinal()}
+        }, 90f);
+    }
+
+    /** v0.8 gallery script: outposts v2 extractor farm with storage/cargo links and solar gating HUD. */
+    private void setupOutpostV2Script() {
+        closeNetworking();
+        Universe u = Universe.fromSeed(1867L);
+        Planet planet = u.system(3).planet(0); // Mica — volcanic world in the Tarn system
+        stageFrontierSurface(planet, new float[][] {
+                {-9f, 12f, StructureType.EXTRACTOR.ordinal()},
+                {8f, 12f, StructureType.EXTRACTOR.ordinal()},
+                {-15f, 15f, StructureType.SOLAR_ARRAY.ordinal()},
+                {14f, 15f, StructureType.SOLAR_ARRAY.ordinal()},
+                {-3f, 16f, StructureType.CARGO_LINK.ordinal()},
+                {3f, 16f, StructureType.CARGO_LINK.ordinal()},
+                {-10f, 20f, StructureType.STORAGE_LOCKER.ordinal()},
+                {10f, 20f, StructureType.STORAGE_LOCKER.ordinal()}
+        }, 180f);
+    }
+
     private void setupHostLobbyScript() {
         closeNetworking();
         sandboxSession = new SandboxSession(null);
@@ -1382,6 +1644,9 @@ public class StarfallGame extends ApplicationAdapter {
     // ------------------------------------------------------------------ interactive controls
 
     private void startNewGame() {
+        if (session.currentPlanet == null || session.currentPlanet.systemId != 0 || session.currentPlanet.id != 0) {
+            session.loadPlanet(com.codyedwin.aurora.sandbox.Universe.fromSeed(1867L).startPlanet());
+        }
         session.restart();
         // Fresh run: restore the full preset render scale and clear governor history.
         governor.reset(renderer.quality().renderScale);
@@ -1605,6 +1870,21 @@ public class StarfallGame extends ApplicationAdapter {
         }
     }
 
+    private static float readSandboxSaveAgeSeconds() {
+        try {
+            if (Gdx.files == null) {
+                return 0f;
+            }
+            com.badlogic.gdx.files.FileHandle f = Gdx.files.local(SANDBOX_SAVE_PATH);
+            if (!f.exists()) {
+                return 0f;
+            }
+            return Math.max(0f, (System.currentTimeMillis() - f.lastModified()) / 1000f);
+        } catch (RuntimeException ex) {
+            return 0f;
+        }
+    }
+
     /** CONTINUE SANDBOX: resumes the saved world locally as host with the player back at the pad. */
     private void continueSandboxFromSave() {
         String text = readSandboxSave();
@@ -1613,14 +1893,21 @@ public class StarfallGame extends ApplicationAdapter {
             return;
         }
         try {
-            SandboxWorld loaded = SandboxWorld.load(text).prepareForHost("Pathfinder");
+            float away = readSandboxSaveAgeSeconds();
+            SandboxWorld loaded = SandboxWorld.load(text);
+            // Host catch-up: outposts kept producing while the save sat on disk (capped at 8 h).
+            boolean caughtUp = loaded.catchUpOutposts(away);
+            loaded = loaded.prepareForHost("Pathfinder");
             closeNetworking();
             sandboxSession = new SandboxSession(null);
             sandboxSession.startLocal("Pathfinder", loaded.creative);
             sandboxSession.world = loaded;
             sandboxSession.localPlayerId = 0;
+            loadedPlanetKey = "";
             enterSandboxGameplay();
-            setSandboxStatus("Continued from " + SANDBOX_SAVE_PATH + " - press B for the shipyard, G for the toolgun");
+            setSandboxStatus("Continued from " + SANDBOX_SAVE_PATH
+                    + (caughtUp ? " - outposts caught up while away" : "")
+                    + " - press B for the shipyard, G for the toolgun");
         } catch (RuntimeException ex) {
             setSandboxStatus("Load failed: " + ex.getMessage());
         }
@@ -1637,13 +1924,16 @@ public class StarfallGame extends ApplicationAdapter {
             return;
         }
         try {
-            SandboxWorld loaded = SandboxWorld.load(text).prepareForHost("Pathfinder");
+            float away = readSandboxSaveAgeSeconds();
+            SandboxWorld loaded = SandboxWorld.load(text);
+            boolean caughtUp = loaded.catchUpOutposts(away);
+            loaded = loaded.prepareForHost("Pathfinder");
             sandboxSession.world = loaded;
             sandboxSession.localPlayerId = 0;
             hostCreative = loaded.creative;
             sandboxSession.creative = hostCreative;
             lobbyStatus = "Loaded " + SANDBOX_SAVE_PATH + " - " + loaded.players().size() + " crew, "
-                    + loaded.ships().size() + " ships";
+                    + loaded.ships().size() + " ships" + (caughtUp ? " (outposts caught up)" : "");
         } catch (RuntimeException ex) {
             lobbyStatus = "Load failed: " + ex.getMessage();
         }
@@ -1690,6 +1980,17 @@ public class StarfallGame extends ApplicationAdapter {
 
         @Override
         public boolean keyDown(int keycode) {
+            if (state == State.ORBIT && orbitSession != null) {
+                if (orbitSession.isStarMapOpen()) {
+                    orbitSession.handleKey(keycode);
+                    return true;
+                }
+                if (keycode == Input.Keys.M || keycode == Input.Keys.X) {
+                    if (orbitSession.handleKey(keycode)) {
+                        return true;
+                    }
+                }
+            }
             if (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.BACK) {
                 onBackOrEscape();
                 return true;
@@ -1909,6 +2210,10 @@ public class StarfallGame extends ApplicationAdapter {
                         cycleToolProp();
                         return true;
                     }
+                    if (keycode == Input.Keys.V) {
+                        collectBaseAction();
+                        return true;
+                    }
                     return false;
                 }
                 if (keycode == Input.Keys.TAB) {
@@ -2035,6 +2340,11 @@ public class StarfallGame extends ApplicationAdapter {
                                 click();
                                 hideSoftKeyboard();
                                 openShipyard();
+                                return true;
+                            }
+                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.collectTouchRect(w, h, s))) {
+                                click();
+                                collectBaseAction();
                                 return true;
                             }
                         }
@@ -2369,6 +2679,9 @@ public class StarfallGame extends ApplicationAdapter {
             return;
         }
         if (state == State.PLAYING && sandboxActive) {
+            if (sandboxActive) {
+                syncSurfacePlanet(false);
+            }
             session.update(tiny, idleInput);
             lastScriptedInputReset();
             session.bindProjection(scene);
@@ -2536,7 +2849,7 @@ public class StarfallGame extends ApplicationAdapter {
                 }
                 updatePerformanceGovernor(rawDt);
                 if (orbitSession.sim.dockRequested) {
-                    leaveOrbit("Docked at Helios Outpost");
+                    leaveOrbit("Docked");
                 } else if (!orbitSession.sim.alive) {
                     leaveOrbit("Aurora-7 disabled - emergency return to Helios Outpost");
                 }
@@ -2686,11 +2999,15 @@ public class StarfallGame extends ApplicationAdapter {
                 setSandboxStatus("Respawned at Helios Outpost");
             } else if (!chatTyping && compositeState.wasPressed(GameAction.INTERACT)
                     && !(session.sim.promptVisible && "ship".equals(session.sim.promptKind))) {
-                // v0.5 hand-gathering: E near a ring node requests a host-validated gather command.
+                // v0.5/v0.8 hand-gathering: E near the current planet's seeded node ring requests a host-validated gather.
                 var ppos = session.sim.player.position;
-                GatherNode node = GatherNode.nearest(ppos.x, ppos.z, GatherNode.GATHER_RADIUS);
+                Planet curPlanet = sandboxSession.world.planetOf(sandboxSession.localPlayerId);
+                java.util.List<GatherNode> ring = curPlanet != null ? curPlanet.gatherNodes() : GatherNode.NODES;
+                int rsys = curPlanet != null ? curPlanet.systemId : 0;
+                int rbody = curPlanet != null ? curPlanet.id : 0;
+                GatherNode node = GatherNode.nearest(ring, ppos.x, ppos.z, GatherNode.GATHER_RADIUS);
                 if (node != null) {
-                    if (sandboxSession.world.gatherCooldown(node.id) > 0f) {
+                    if (sandboxSession.world.gatherCooldown(rsys, rbody, node.id) > 0f) {
                         setSandboxStatus(node.name + " is respawning - look for another node");
                     } else if (sandboxSession.world.players().containsKey(sandboxSession.localPlayerId)
                             && Math.abs(sandboxSession.world.players().get(sandboxSession.localPlayerId).y - node.y) < 4f) {
@@ -2705,7 +3022,33 @@ public class StarfallGame extends ApplicationAdapter {
         perfUpdateNs += System.nanoTime() - t0;
     }
 
+    /** v0.8: collects a planet outpost's stored extractor output into the crafting inventory (V / touch). */
+    private void collectBaseAction() {
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        SandboxWorld world = sandboxSession.world;
+        Planet loc = world.planetOf(sandboxSession.localPlayerId);
+        if (loc == null) {
+            return;
+        }
+        SandboxWorld.PlanetBase base = world.planetBaseOrNull(loc.systemId, loc.id);
+        if (base == null || base.storageTotal() <= 0) {
+            setSandboxStatus("No stored resources at " + loc.name + " outpost - build Extractors + Cargo Link");
+            audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+            return;
+        }
+        int amount = base.storageTotal();
+        boolean ok = sandboxSession.submitCommand("collect");
+        setSandboxStatus(ok ? "Collected " + amount + " stored resources from " + loc.name + " outpost"
+                : "Host rejected collect");
+        audio.play(SoundId.UI_CLICK, 0.55f, ok ? 1f : 0.72f);
+    }
+
     private void renderGameplay(float simDt, int w, int h, boolean populate) {
+        if (sandboxActive) {
+            syncSurfacePlanet(false);
+        }
         long t0 = System.nanoTime();
         scene.beginFrame();
         if (populate) {
@@ -2790,6 +3133,7 @@ public class StarfallGame extends ApplicationAdapter {
         String code = single ? "" : sandboxSession.lobbyCode;
         String tool = TOOL_MODES[toolMode] + (toolMode == 1 ? " - " + TOOL_PROPS[toolPropIndex] : "");
         String toast = sandboxStatusAge < 4.5f ? sandboxStatus : "";
+        sandboxHud.locationName = session.locationName;
         sandboxHud.render(session.ui(), session.font(), session.boldFont(), w, h, s, stateTime, sandboxSession.world,
                 sandboxSession.localPlayerId, session.sim, code, sandboxSession.isHost, sandboxSession.relayOnline,
                 tool, toast, sandboxSession.chat(), proj, chatTyping, chatBuffer, session.sim.damageFlash,

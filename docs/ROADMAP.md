@@ -31,7 +31,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   brackets/LOCK, dock prompts, damage warnings, cockpit camera with throttle/boost FOV kick and speed/boost/hit shake,
   `V` key + tappable CHASE/COCKPIT button with remembered preference, deterministic `orbit_cockpit` gallery shot,
   `CockpitFrameTest` + `UiLogicTest` cockpit geometry tests; 112 tests total. (Interiors/docking/power moved to v0.7.0.)
-- **v0.7.0 (this release) — Living Ship.** Shipped: walk-around ship interiors derived from installed modules
+- **v0.7.0 — Living Ship.** Shipped: walk-around ship interiors derived from installed modules
   (`ShipInteriorLayout`/`InteriorWalker`/`InteriorScene`, `F` from chase or cockpit, coasting ship, real windows onto
   orbiting space, stations/crew/lights); docking panel with player ships and deterministic NPC traders/raiders
   (`board`/`comeaboard`/`leaveaboard`/`trade`/`commandeer`), `TradeOffer` barter, raider capture + Corsair Skiff
@@ -51,15 +51,24 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
     multi-crew pilot/gunner seats.
   - *Ship systems depth:* power allocation (engines/weapons/shields/grav drive), weapon groups, hull/shield readouts
     in both views; advanced ship workshop stays optional beneath the simple STARBASE SHIPWORKS flow.
-- **v0.8.0 — Procedural Frontier.**
-  - Seeded `StarSystem`/`Universe` (3–5 systems, each 2–5 planets + moons + asteroid belts, resource/atmosphere/hazard
-    profiles) derived from the world seed; star map with scan/survey info; grav-drive jump range from reactor/grav
-    modules.
-  - Surface sites: land on any planet to a procedurally generated biome (parameterised TerrainField seed/palette/
-    hazards/resources/outcrops) with persistent per-planet outposts/bases and gather nodes; asteroid belt mining in
-    orbit with the ship mining laser feeding refined resources.
-  - Outposts v2: extractors that produce while you are away (step on host / catch-up on load), storage, cargo links,
-    solar power management; ships can land at a planet base.
+- **v0.8.0 (this release) — Procedural Frontier.** Shipped: seeded `Universe`/`StarSystem`/`Planet` catalogs in
+  `engine:sandbox` (3–5 systems, 2–5 planets + moons + asteroid belt each, biome/atmosphere/hazard/palette/resource
+  and scan/survey profiles from the world seed), backward-compatible snapshot rows; `ShipModule.GRAV`/Grav Drive
+  Kit/recipe + procedural `ship_grav.glb` + range/charge gating via `ShipPower`; host-authoritative `jump:` travel
+  with intra/inter-system time/range/cooldown; `StarMapScreen` (`M`/button) with catalogs, dossiers, route/ETA and
+  PLOT & JUMP; destination-aware `OrbitSimulation`/`OrbitScene`/HUD; `TerrainProfile` frontier `TerrainField`/
+  `WorldLayout`/`SurfaceScene`/`SurfaceSession.loadPlanet` with per-planet surfaces, hazard-thinned gather rings,
+  planet-scoped outposts and launch/landing per planet; shared-belt `mine:` asteroid mining (miner module, WPN power,
+  cooldown, cargo capacity, depletion/respawn, HUD markers/beam); Outposts v2 Ore Extractor + Cargo Link structures
+  with solar power gating, per-planet storage, host tick + 8 h offline catch-up on load, `V` collect / Android
+  button. 147 tests (+17), 33-image gallery (star map, jump arrival, asteroid mining, frontier surface, outpost v2),
+  glslcheck 25/25, MOBILE/APK verification, version 0.8.0 (versionCode 9). Deferred honestly: moons are cataloged
+  and shown in the Star Map dossier but not yet selectable jump targets; asteroid belts are orbit-mining sites, not
+  landable; frontier planets reuse the four Vesper PBR splat textures tinted by biome palette instead of bespoke
+  terrain texture sets; extractors always produce the planet's primary raw resource (no per-rig selection or
+  multi-hop cargo networks); offline outpost catch-up uses save-file age on CONTINUE/host-lobby load (snapshots stay
+  timestamp-free for deterministic round-trips); v0.7 deferrals (container loot UI, station collision props,
+  fleet-switch UI, NPC traffic AI, encrypted relay traffic) remain open.
 - **v0.9.0 — Paths & Paychecks (play your way).**
   - Credits/economy, background + traits chosen at start (small, meaningful modifiers: e.g. Bounty Hunter, Scrapper,
     Smuggler, Explorer, Settler, Trader).
@@ -83,6 +92,35 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
 - Living Ship follow-ups to fold in if time allows: room container/loot UI, station collision volumes, fleet switching
   between owned hulls (after commandeering), NPC trader/raider traffic AI and hailing, passenger helm view, interior
   variants per module arrangement (rooms are currently derived from module presence/counts), encrypted relay option.
+
+## What v0.8.0 is
+**Procedural Frontier** — the seeded, host-authoritative multi-planet universe. `engine:sandbox` gains pure
+`Universe`/`StarSystem`/`Planet` catalogs (3–5 star systems, 2–5 primary planets + moons + 1+ asteroid belt each,
+biome/atmosphere/hazard/gravity/temperature/palette/raw-resource weights, scan & survey copy, light-year route graph,
+deterministic per-planet 21-node gather rings; Helios/Vesper stays the authored starter). `SandboxWorld` persists
+universe/location/grav charge/jump & mining cooldowns/cargo/per-planet bases, extractor buffers, storage and asteroid
+state with optional `U|/K|/B|/D|` and extended `P|/T|/S|/G|` rows that leave v0.3–v0.7 snapshots loadable, and
+validates `jump:<system>,<planet>`, `mine:<asteroid>` and `collect` host-side. The new `Grav Drive` module/kit
+(`ship_grav.glb`) gives 12 ly range (+4 ly for a second drive) scaled by GRAV power pips (0 pips offline, 2 = 1.0x,
+4 = 1.15x) and charged at the v0.7 GRAV rate; jumps consume full charge and take 5 s intra-system or 8 s + 0.5 s/ly
+inter-system. `StarMapScreen` (`M`/HUD button) lists systems, planets and belt with dossiers, effective range, charge,
+cooldown, ETA and block reason; Enter/J or PLOT & JUMP submits the host-validated jump. Orbit scenes, planet radius/
+center/tints, station presence, raider wing, sky tint and chase/cockpit HUD destination/cargo/jump lines follow the
+destination while Vesper Orbit visuals stay the v0.7 baseline. `TerrainProfile` + frontier `TerrainField`/`WorldLayout`/
+`SurfaceScene`/`SurfaceSession.loadPlanet` build seeded surfaces (relief/mountains/optional lake basin, palettes,
+deterministic outcrops/crystals/flora/beacon/fauna, hazard-thinned gather yields, planet-scoped placed structures,
+planet-specific HUD) and `StarfallGame` syncs the surface to host-authoritative player location on landing/loading.
+Shared deterministic 34-asteroid belts support `X`/MINE mining-laser shots (Miner module + WPN power + 1.4 s/miner
+cooldown + 260 m range + 10+20-per-Cargo-Bay hold; 5-hit depletion, 45 s respawn; ore to ship hold + crafting
+inventory; unloaded on landing). Outposts v2 adds Ore Extractor and Cargo Link structures: solar arrays supply 3
+power vs 2 per extractor, powered extractors produce the planet's primary raw resource at 1 per 12 s into a 30-item
+buffer or directly into storage when linked (60 + 40 per Storage Locker capacity), host ticks production while away
+and `catchUpOutposts` applies up to 8 h from save-file age on CONTINUE/host-lobby load; `V`/BASE collects storage.
+147 tests, 33-image gallery, glslcheck 25/25, MOBILE/APK verification, version 0.8.0 (versionCode 9). Deferred:
+moons are displayed but not selectable jump targets; belts are mining sites not landable; frontier terrain reuses
+Vesper's four PBR splat textures tinted by biome palette; extractors always produce the primary raw resource (no
+per-rig selection or multi-hop cargo routing); outpost catch-up is save-load driven (no snapshot wall-clock).
+Next: v0.9.0 Paths & Paychecks.
 
 ## What v0.7.0 is
 **Living Ship** — the ship becomes a place to live in and share. `ShipInteriorLayout`/`InteriorWalker` derive a
@@ -203,8 +241,10 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - **v0.7.0 (this release) — Living Ship**: walk-around interiors with windows onto orbiting space, docking/boarding/
   commandeering + NPC traders/raiders/barter, multi-crew passenger/gunner seats with host-validated gunner fire,
   ENG/WPN/SHD/GRAV reactor power with grav readiness, 28-image gallery, 130 tests, APK 0.7.0 (versionCode 8).
-- **v0.8.0 — Procedural Frontier**: seeded star systems, planet scanning, grav jumps, procedural surface sites,
-  asteroid mining, outposts with extractors/cargo links.
+- **v0.8.0 (this release) — Procedural Frontier**: seeded star systems/planets/moons/belts, Star Map (`M`),
+  Grav Drive module + host-validated grav jumps, destination-aware orbit scenes/dashboards, procedural frontier
+  surfaces + per-planet outposts/launch, asteroid belt mining laser/cargo, extractor/cargo-link outposts with solar
+  gating + capped offline catch-up, 33-image gallery, 147 tests, APK 0.8.0 (versionCode 9).
 - **v0.9.0 — Paths & Paychecks**: credits, backgrounds/traits, contracts & factions (bounty hunter, smuggler,
   explorer, trader, pirate, colonist), contraband scans, crew, use-based skills.
 

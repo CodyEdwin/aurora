@@ -4,6 +4,7 @@ import com.codyedwin.aurora.gameplay.sim.SurfaceSimulation;
 import com.codyedwin.aurora.sandbox.GatherNode;
 import com.codyedwin.aurora.sandbox.Item;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
+import com.codyedwin.aurora.sandbox.StructureType;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,13 +37,21 @@ public final class SandboxHud {
 
     public static final float CHAT_LIFETIME = 9f;
 
-    // ---- Android on-foot shortcut buttons (touch players have no C/B keys) ----
+    // ---- Android on-foot shortcut buttons (touch players have no C/B/V keys) ----
+    /** v0.8: current planet / outpost header label (Vesper default unchanged). */
+    public String locationName = "HELIOS OUTPOST";
+
     public static float[] craftTouchRect(float w, float h, float s) {
         return new float[] {26f * s, 138f * s, 132f * s, 38f * s};
     }
 
     public static float[] shipTouchRect(float w, float h, float s) {
         return new float[] {26f * s, 184f * s, 132f * s, 38f * s};
+    }
+
+    /** v0.8 BASE storage collect button (Android on-foot overlay, below SHIPWORKS). */
+    public static float[] collectTouchRect(float w, float h, float s) {
+        return new float[] {26f * s, 230f * s, 132f * s, 38f * s};
     }
 
     public static boolean inRect(float mx, float my, float[] r) {
@@ -55,9 +64,10 @@ public final class SandboxHud {
                        Projector projector, boolean chatTyping, String chatBuffer, float vitalsFlash,
                        float localX, float localZ, boolean showTouchButtons) {
         float cx = w * 0.5f, cy = h * 0.5f;
+        com.codyedwin.aurora.sandbox.Planet planet = world.planetOf(localPlayerId);
         // ---- top-left: world / session header ----
         float x = 26f * s, y = 18f * s;
-        bold.draw(b, "HELIOS OUTPOST", x, y, 0.52f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 1f);
+        bold.draw(b, locationName, x, y, 0.52f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 1f);
         b.rect(x, y + bold.cellH * 0.52f * s - 4f * s, 34f * s, 2f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.9f);
         String role = isHost ? "HOST" : "CLIENT";
         String netLine = role + "  |  " + (relayOnline ? "RELAY ONLINE" : "LAN / DIRECT") + "  |  SEED " + world.seed;
@@ -87,8 +97,8 @@ public final class SandboxHud {
         }
         // ---- Android on-foot shortcut buttons (CRAFT / SHIPWORKS) ----
         if (showTouchButtons) {
-            float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s)};
-            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]"};
+            float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s), collectTouchRect(w, h, s)};
+            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]", "COLLECT [V]"};
             for (int i = 0; i < rects.length; i++) {
                 float[] r = rects[i];
                 b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.72f);
@@ -114,10 +124,13 @@ public final class SandboxHud {
                 font.drawCentered(b, "v", pt[0], pt[1] + 2f * s, 0.2f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.8f);
             }
         }
-        // ---- gather node markers (world-fixed, projected) ----
+        // ---- gather node markers (world-fixed, projected; planet-specific seeded node ring) ----
         if (projector != null) {
             float[] pt = new float[2];
-            for (GatherNode node : GatherNode.NODES) {
+            List<GatherNode> nodes = planet != null ? planet.gatherNodes() : GatherNode.NODES;
+            int nsys = planet != null ? planet.systemId : 0;
+            int nbody = planet != null ? planet.id : 0;
+            for (GatherNode node : nodes) {
                 float ndx = node.x - localX, ndz = node.z - localZ;
                 float nd = (float) Math.sqrt(ndx * ndx + ndz * ndz);
                 if (nd > 54f) {
@@ -127,7 +140,7 @@ public final class SandboxHud {
                     continue;
                 }
                 float[] col = CraftingScreen.categoryColor(node.item);
-                float cd = world.gatherCooldown(node.id);
+                float cd = world.gatherCooldown(nsys, nbody, node.id);
                 float a = nd < GatherNode.GATHER_RADIUS ? 1f : Math.max(0.45f, 0.85f - nd / 70f);
                 b.circle(pt[0], pt[1], 4f * s, 0f, col[0], col[1], col[2], 0.9f * a);
                 b.frame(pt[0] - 7f * s, pt[1] - 7f * s, 14f * s, 14f * s, 1.4f, col[0], col[1], col[2], 0.75f * a);
@@ -166,6 +179,10 @@ public final class SandboxHud {
             font.drawRight(b, inv, kx, ky + 74f * s, 0.22f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
             if (world.creative) {
                 font.drawRight(b, "CREATIVE MODE", kx, ky + 96f * s, 0.2f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.85f);
+            }
+            if (planet != null && world.structureCountOnPlanet(StructureType.EXTRACTOR, planet.systemId, planet.id) > 0) {
+                font.drawRight(b, world.outpostSummary(planet.systemId, planet.id), kx, ky - 20f * s, 0.18f * s,
+                        Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.92f);
             }
         }
         // ---- chat lines above the bottom edge ----

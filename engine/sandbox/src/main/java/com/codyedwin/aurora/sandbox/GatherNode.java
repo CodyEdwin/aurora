@@ -30,6 +30,11 @@ public final class GatherNode {
         this.name = name;
     }
 
+    /** Deterministic factory for procedurally generated frontier-world nodes (same 6 m apron). */
+    public static GatherNode create(int id, Item item, float x, float z, float yawDeg, String name) {
+        return new GatherNode(id, item, x, z, yawDeg, name);
+    }
+
     public static final List<GatherNode> NODES;
 
     static {
@@ -72,9 +77,17 @@ public final class GatherNode {
 
     /** Nearest node to (x,z) within {@code maxDist} metres (ignoring respawn state), or null. */
     public static GatherNode nearest(float x, float z, float maxDist) {
+        return nearest(NODES, x, z, maxDist);
+    }
+
+    /** Nearest node in a per-planet node list on the plateau apron, or null. */
+    public static GatherNode nearest(List<GatherNode> nodes, float x, float z, float maxDist) {
         GatherNode best = null;
+        if (nodes == null) {
+            return null;
+        }
         float bestD2 = maxDist * maxDist;
-        for (GatherNode g : NODES) {
+        for (GatherNode g : nodes) {
             float dx = g.x - x, dz = g.z - z;
             float d2 = dx * dx + dz * dz;
             if (d2 <= bestD2) {

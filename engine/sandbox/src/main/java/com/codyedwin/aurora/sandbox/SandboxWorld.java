@@ -1,5 +1,6 @@
 package com.codyedwin.aurora.sandbox;
 
+import com.codyedwin.aurora.core.math.Rng;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -39,6 +40,8 @@ public final class SandboxWorld {
         public int activeShipId;
         /** Ship currently aboard: >0 = player ship id, <0 = NPC ship id, 0 = none. */
         public int aboardShipId;
+        /** v0.8 Procedural Frontier: current star system + body (planet/moon) location. */
+        public int systemId, planetId;
         /** True while walking the ship interior instead of sitting at the helm. */
         public boolean interior;
         public float interiorX, interiorZ, interiorYawDeg, interiorPitchDeg;
@@ -81,6 +84,44 @@ public final class SandboxWorld {
         public int ownerId;
         public StructureType type;
         public float x, y, z, yawDeg;
+        /** v0.8: planet this structure was placed on (legacy default 0:0 = Vesper/Helios). */
+        public int systemId, planetId;
+    }
+
+    /** v0.8 shared asteroid belt node (positions mirror OrbitSimulation's seed-20261 field). */
+    public static final class AsteroidNode {
+        public int id;
+        public float x, y, z, radius;
+        public Item resource;
+        /** Remaining mining hits before depletion. */
+        public int remaining;
+        /** Seconds until an empty node respawns (0 = ready). */
+        public float respawnTimer;
+        public int systemId;
+
+        public boolean alive() {
+            return remaining > 0 && respawnTimer <= 0f;
+        }
+    }
+
+    /** v0.8 per-planet outpost storage / extractor buffer state (host-authoritative). */
+    public static final class PlanetBase {
+        /** Collected raw resources waiting in the outpost storage net. */
+        public final Map<Item, Integer> storage = new EnumMap<>(Item.class);
+        /** Extractor output not yet routed by a Cargo Link. */
+        public int buffer;
+        public Item bufferItem;
+        /** Fractional production carried between ticks. */
+        public float carry;
+        public float simulatedSeconds;
+
+        public int storageTotal() {
+            int n = 0;
+            for (int v : storage.values()) {
+                n += v;
+            }
+            return n;
+        }
     }
 
     public static final class Prop {
@@ -104,6 +145,21 @@ public final class SandboxWorld {
         public ShipPower power;
         /** Host-side cooldown for gunner fire (not persisted). */
         public float gunnerCooldown;
+        /** v0.8 Procedural Frontier: current system/planet location and jump state. */
+        public int systemId, planetId;
+        public float gravCharge;
+        public float jumpCooldown;
+        public float miningCooldown;
+        /** Raw ore hauled in the ship hold since the last outpost unload. */
+        public final Map<Item, Integer> cargo = new EnumMap<>(Item.class);
+
+        public int cargoUsed() {
+            int n = 0;
+            for (int v : cargo.values()) {
+                n += v;
+            }
+            return n;
+        }
 
         /** Power allocation for this ship, lazily initialized from the blueprint. */
         public ShipPower power() {
@@ -172,6 +228,32 @@ public final class SandboxWorld {
     public static final float GUNNER_FIRE_RANGE = 600f;
     public static final float GUNNER_AIM_COS = 0.985f;
 
+    // ---- v0.8 Procedural Frontier constants ----
+    /** Base cargo capacity (ore hold) before Cargo Bay modules add +20 each. */
+    public static final int BASE_CARGO_CAPACITY = 10;
+    /** Mining reach in orbit (metres) for the ship mining laser. */
+    public static final float MINE_RANGE = 260f;
+    /** Base mining cooldown in seconds (divided by installed mining lasers, clamped >= 0.35 s). */
+    public static final float MINE_COOLDOWN = 1.4f;
+    public static final int ASTEROID_MAX_HITS = 5;
+    public static final float ASTEROID_RESPAWN = 45f;
+    /** Travel time for intra-system grav jumps and base for inter-system jumps (seconds). */
+    public static final float JUMP_INTRA_SECONDS = 5f;
+    public static final float JUMP_INTER_SECONDS = 8f;
+    /** Full grav charge needed per jump (0..1) and charge consumed. */
+    public static final float JUMP_CHARGE_COST = 1f;
+    /** OrbitSimulation seed used by OrbitSession; shared asteroid node positions mirror it. */
+    public static final long SHARED_BELT_SEED = 20261L;
+    /** Outpost v2: resources produced per powered extractor per second (1 per 12 s). */
+    public static final float EXTRACTOR_RATE = 1f / 12f;
+    public static final float EXTRACTOR_BUFFER_CAP = 30f;
+    public static final int SOLAR_POWER_UNITS = 3;
+    public static final int EXTRACTOR_POWER_USE = 2;
+    public static final int BASE_STORAGE_CAPACITY = 60;
+    public static final int LOCKER_STORAGE_CAPACITY = 40;
+    /** Maximum offline outpost catch-up simulated on load (8 hours). */
+    public static final float MAX_OFFLINE_CATCHUP_SECONDS = 8f * 3600f;
+
     public String worldName = "Vesper Yard";
     public long seed = 1867L;
     public boolean creative;
@@ -184,8 +266,15 @@ public final class SandboxWorld {
     private final Map<Integer, OrbitRaider> orbitRaiders = new LinkedHashMap<>();
     private final Map<Integer, NpcShip> npcShips = new LinkedHashMap<>();
     private final Map<Integer, Structure> structures = new LinkedHashMap<>();
-    /** Gather node id -> remaining respawn seconds (absent = ready). */
+    /** Gather node id -> remaining respawn seconds (absent = ready). Vesper (system 0, body 0). */
     private final Map<Integer, Float> gatherCooldowns = new LinkedHashMap<>();
+    /** Frontier world gather cooldowns keyed by "systemId:bodyId" -> node id -> seconds. */
+    private final Map<String, Map<Integer, Float>> frontierGatherCooldowns = new LinkedHashMap<>();
+    /** v0.8 per-planet outpost state, lazily created (key "systemId:bodyId"). */
+    private final Map<String, PlanetBase> planetBases = new LinkedHashMap<>();
+    /** v0.8 shared asteroid fields per star system, lazily generated on demand. */
+    private final Map<Integer, Map<Integer, AsteroidNode>> asteroidFields = new LinkedHashMap<>();
+    private Universe universeCache;
     private int nextStructureId = 1;
     private final List<String> log = new ArrayList<>();
     /** Shared orbital clock (seconds) driving raider patrol positions and respawn timers. */
@@ -232,7 +321,7 @@ public final class SandboxWorld {
         return false;
     }
 
-    /** Number of placed structures of a type. */
+    /** Number of placed structures of a type (across all planets). */
     public int structureCount(StructureType type) {
         int n = 0;
         for (Structure st : structures.values()) {
@@ -243,9 +332,61 @@ public final class SandboxWorld {
         return n;
     }
 
-    /** Remaining respawn seconds for a gather node (0 = ready to gather). */
+    /** v0.8: structures of a type on a specific planet. */
+    public int structureCountOnPlanet(StructureType type, int systemId, int planetId) {
+        int n = 0;
+        for (Structure st : structures.values()) {
+            if (st.type == type && st.systemId == systemId && st.planetId == planetId) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    public boolean hasStructureOnPlanet(StructureType type, int systemId, int planetId) {
+        return structureCountOnPlanet(type, systemId, planetId) > 0;
+    }
+
+    // ------------------------------------------------------------------ v0.8 seeded universe
+
+    /** Deterministic star-system catalog for this world's seed (cached per seed). */
+    public Universe universe() {
+        if (universeCache == null || universeCache.seed != seed) {
+            universeCache = Universe.fromSeed(seed);
+        }
+        return universeCache;
+    }
+
+    /** Planet currently under a player (on surface or in orbit above it). */
+    public Planet planetOf(int playerId) {
+        Player p = players.get(playerId);
+        return p == null ? null : universe().planet(p.systemId, p.planetId);
+    }
+
+    public Planet planetOf(Player player) {
+        return player == null ? null : universe().planet(player.systemId, player.planetId);
+    }
+
+    public Planet planetOf(Ship ship) {
+        return ship == null ? null : universe().planet(ship.systemId, ship.planetId);
+    }
+
+    /** Remaining respawn seconds for a gather node on Vesper (legacy v0.5 API). */
     public float gatherCooldown(int nodeId) {
         return gatherCooldowns.getOrDefault(nodeId, 0f);
+    }
+
+    /** v0.8: remaining respawn seconds for a gather node on any body. */
+    public float gatherCooldown(int systemId, int planetId, int nodeId) {
+        if (systemId == 0 && planetId == 0) {
+            return gatherCooldowns.getOrDefault(nodeId, 0f);
+        }
+        Map<Integer, Float> m = frontierGatherCooldowns.get(planetKey(systemId, planetId));
+        return m == null ? 0f : m.getOrDefault(nodeId, 0f);
+    }
+
+    public static String planetKey(int systemId, int planetId) {
+        return systemId + ":" + planetId;
     }
 
     // ------------------------------------------------------------------ v0.5 crafting progression
@@ -354,33 +495,71 @@ public final class SandboxWorld {
         return craft(playerId, Recipe.byId(recipeId));
     }
 
-    /** Hand-gathers from a node: host checks range, cooldown and node validity, then adds the yield. */
+    /** Hand-gathers from a node: host checks planet, range, cooldown and node validity, then adds the yield. */
     public boolean gather(int playerId, int nodeId) {
         Player p = players.get(playerId);
-        GatherNode node = GatherNode.get(nodeId);
-        if (p == null || node == null || gatherCooldown(nodeId) > 0f) {
+        if (p == null) {
+            return false;
+        }
+        Planet planet = planetOf(playerId);
+        if (planet == null) {
+            return false;
+        }
+        List<GatherNode> nodes;
+        GatherNode node;
+        if (p.systemId == 0 && p.planetId == 0) {
+            node = GatherNode.get(nodeId);
+            nodes = GatherNode.NODES;
+        } else {
+            nodes = planet.gatherNodes();
+            node = nodeId >= 0 && nodeId < nodes.size() ? nodes.get(nodeId) : null;
+        }
+        if (node == null || !node.item.category.equals(Item.Category.RAW)
+                || gatherCooldown(p.systemId, p.planetId, nodeId) > 0f) {
             return false;
         }
         float dx = p.x - node.x, dz = p.z - node.z;
         if (dx * dx + dz * dz > GatherNode.GATHER_RADIUS * GatherNode.GATHER_RADIUS || Math.abs(p.y - node.y) > 4f) {
             return false;
         }
-        p.addItem(node.item, GatherNode.YIELD);
-        gatherCooldowns.put(nodeId, GatherNode.RESPAWN_SECONDS);
-        log.add("gather:" + playerId + ":" + nodeId + ":" + node.item.id());
+        // Hostile worlds thin the hand-gather yield by their hazard severity (min 1).
+        int yield = Math.max(1, Math.round(GatherNode.YIELD * (1f - planet.hazard.severity)));
+        p.addItem(node.item, yield);
+        if (p.systemId == 0 && p.planetId == 0) {
+            gatherCooldowns.put(nodeId, GatherNode.RESPAWN_SECONDS);
+        } else {
+            frontierGatherCooldowns.computeIfAbsent(planetKey(p.systemId, p.planetId), k -> new LinkedHashMap<>())
+                    .put(nodeId, GatherNode.RESPAWN_SECONDS);
+        }
+        log.add("gather:" + playerId + ":" + planet.key() + ":" + nodeId + ":" + node.item.id());
         return true;
     }
 
     /**
-     * Advances gather-node respawn timers. Returns true when at least one node just became ready
-     * again (hosts use this to mark the snapshot dirty).
+     * Advances gather-node respawn timers on every world. Returns true when at least one node just
+     * became ready again (hosts use this to mark the snapshot dirty).
      */
     public boolean stepGather(float dt) {
-        if (dt <= 0f || gatherCooldowns.isEmpty()) {
+        if (dt <= 0f) {
             return false;
         }
+        boolean finished = stepGatherMap(gatherCooldowns, dt);
+        var outer = frontierGatherCooldowns.entrySet().iterator();
+        while (outer.hasNext()) {
+            var en = outer.next();
+            if (stepGatherMap(en.getValue(), dt)) {
+                finished = true;
+            }
+            if (en.getValue().isEmpty()) {
+                outer.remove();
+            }
+        }
+        return finished;
+    }
+
+    private static boolean stepGatherMap(Map<Integer, Float> map, float dt) {
         boolean finished = false;
-        var it = gatherCooldowns.entrySet().iterator();
+        var it = map.entrySet().iterator();
         while (it.hasNext()) {
             var en = it.next();
             float left = en.getValue() - dt;
@@ -394,11 +573,412 @@ public final class SandboxWorld {
         return finished;
     }
 
+    // ------------------------------------------------------------------ v0.8 outposts v2
+
+    private void forEachBasePlanet(java.util.function.BiConsumer<Integer, Integer> fn) {
+        java.util.TreeMap<String, int[]> counts = new java.util.TreeMap<>();
+        for (Structure st : structures.values()) {
+            String key = planetKey(st.systemId, st.planetId);
+            int[] c = counts.computeIfAbsent(key, k -> new int[] {st.systemId, st.planetId});
+            c[0] = st.systemId;
+            c[1] = st.planetId;
+        }
+        for (int[] c : counts.values()) {
+            fn.accept(c[0], c[1]);
+        }
+    }
+
+    /** Per-planet outpost state (lazily created; storage/buffer persist in snapshots). */
+    public PlanetBase planetBase(int systemId, int planetId) {
+        return planetBases.computeIfAbsent(planetKey(systemId, planetId), k -> new PlanetBase());
+    }
+
+    public PlanetBase planetBaseOrNull(int systemId, int planetId) {
+        return planetBases.get(planetKey(systemId, planetId));
+    }
+
+    public int outpostStorageCapacity(int systemId, int planetId) {
+        return BASE_STORAGE_CAPACITY + structureCountOnPlanet(StructureType.STORAGE_LOCKER, systemId, planetId)
+                * LOCKER_STORAGE_CAPACITY;
+    }
+
+    public int outpostSolarPower(int systemId, int planetId) {
+        return structureCountOnPlanet(StructureType.SOLAR_ARRAY, systemId, planetId) * SOLAR_POWER_UNITS;
+    }
+
+    /** Extractors currently supplied by solar arrays (power is shared across that planet's base). */
+    public int outpostPoweredExtractors(int systemId, int planetId) {
+        int extractors = structureCountOnPlanet(StructureType.EXTRACTOR, systemId, planetId);
+        int solar = outpostSolarPower(systemId, planetId);
+        return Math.min(extractors, solar / EXTRACTOR_POWER_USE);
+    }
+
+    public float outpostProductionRate(int systemId, int planetId) {
+        return outpostPoweredExtractors(systemId, planetId) * EXTRACTOR_RATE;
+    }
+
+    /** One-line status for HUD/crafting panels. */
+    public String outpostSummary(int systemId, int planetId) {
+        Planet planet = universe().planet(systemId, planetId);
+        PlanetBase base = planetBase(systemId, planetId);
+        return String.format(java.util.Locale.ROOT,
+                "EXTRACTORS %d/%d powered  |  BUFFER %d  |  STORAGE %d/%d  |  LINKS %d  |  %s",
+                outpostPoweredExtractors(systemId, planetId),
+                structureCountOnPlanet(StructureType.EXTRACTOR, systemId, planetId),
+                base.buffer, base.storageTotal(), outpostStorageCapacity(systemId, planetId),
+                structureCountOnPlanet(StructureType.CARGO_LINK, systemId, planetId),
+                planet != null ? planet.primaryResource().displayName : "-");
+    }
+
+    /**
+     * Host outpost tick: powered extractors accumulate the planet's primary raw resource; a Cargo
+     * Link route moves the buffer into the planet's storage (capacity from base + lockers). Deterministic.
+     * Returns true when anything was produced or routed.
+     */
+    public boolean stepOutposts(float dt) {
+        if (dt <= 0f || Float.isNaN(dt)) {
+            return false;
+        }
+        boolean[] changed = {false};
+        forEachBasePlanet((systemId, planetId) -> {
+            int extractors = structureCountOnPlanet(StructureType.EXTRACTOR, systemId, planetId);
+            if (extractors <= 0) {
+                return;
+            }
+            Planet planet = universe().planet(systemId, planetId);
+            if (planet == null) {
+                return;
+            }
+            Item item = planet.primaryResource();
+            PlanetBase base = planetBase(systemId, planetId);
+            base.bufferItem = item;
+            base.simulatedSeconds += dt;
+            int links = structureCountOnPlanet(StructureType.CARGO_LINK, systemId, planetId);
+            // Cargo Links route the existing extractor buffer first.
+            if (links > 0 && base.buffer > 0) {
+                int free = Math.max(0, outpostStorageCapacity(systemId, planetId) - base.storageTotal());
+                int moved = Math.min(base.buffer, free);
+                if (moved > 0) {
+                    base.storage.merge(item, moved, Integer::sum);
+                    base.buffer -= moved;
+                    changed[0] = true;
+                }
+            }
+            int powered = outpostPoweredExtractors(systemId, planetId);
+            if (powered > 0) {
+                base.carry += powered * EXTRACTOR_RATE * dt;
+                int made = (int) Math.floor(base.carry);
+                if (made > 0) {
+                    base.carry -= made;
+                    // Powered output flows straight into storage when a Cargo Link is online.
+                    if (links > 0) {
+                        int free = Math.max(0, outpostStorageCapacity(systemId, planetId) - base.storageTotal());
+                        int direct = Math.min(made, free);
+                        if (direct > 0) {
+                            base.storage.merge(item, direct, Integer::sum);
+                            made -= direct;
+                            changed[0] = true;
+                        }
+                    }
+                    if (made > 0) {
+                        int room = Math.max(0, (int) EXTRACTOR_BUFFER_CAP - base.buffer);
+                        int stored = Math.min(room, made);
+                        if (stored > 0) {
+                            base.buffer += stored;
+                            changed[0] = true;
+                        }
+                    }
+                }
+            }
+        });
+        return changed[0];
+    }
+
+    /** Offline catch-up for outposts (capped at {@link #MAX_OFFLINE_CATCHUP_SECONDS}). */
+    public boolean catchUpOutposts(float offlineSeconds) {
+        if (offlineSeconds <= 0f || Float.isNaN(offlineSeconds)) {
+            return false;
+        }
+        return stepOutposts(Math.min(offlineSeconds, MAX_OFFLINE_CATCHUP_SECONDS));
+    }
+
+    /** Collects a planet's stored outpost resources into the player's crafting inventory (surface only). */
+    public boolean collectBase(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return false;
+        }
+        Ship ship = playerShip(playerId);
+        if (ship != null && ship.inOrbit) {
+            return false;
+        }
+        PlanetBase base = planetBases.get(planetKey(p.systemId, p.planetId));
+        if (base == null || base.storageTotal() <= 0) {
+            return false;
+        }
+        int moved = 0;
+        for (Map.Entry<Item, Integer> en : new ArrayList<>(base.storage.entrySet())) {
+            if (en.getValue() != null && en.getValue() > 0) {
+                p.addItem(en.getKey(), en.getValue());
+                moved += en.getValue();
+            }
+        }
+        base.storage.clear();
+        log.add("collect:" + playerId + ":" + planetKey(p.systemId, p.planetId) + ":" + moved);
+        return moved > 0;
+    }
+
+    // ------------------------------------------------------------------ v0.8 grav jumps & travel
+
+    public float jumpRange(Ship ship) {
+        return ship == null ? 0f : ShipBlueprint.jumpRangeLy(ship.blueprint.stats(), ship.power());
+    }
+
+    /** Plain-language reason a jump cannot start, or null when the route is valid. */
+    public String jumpBlockReason(int playerId, int systemId, int planetId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        Ship ship = playerShip(playerId);
+        if (ship == null || !ship.inOrbit) {
+            return "Launch to orbit first";
+        }
+        if (p.seat != Seat.PILOT || p.interior) {
+            return "Take the pilot seat to jump";
+        }
+        if (p.aboardShipId != 0 && p.aboardShipId != ship.id) {
+            return "Only the ship's helm can jump";
+        }
+        Planet dest = universe().planet(systemId, planetId);
+        if (dest == null) {
+            return "Unknown destination";
+        }
+        if (ship.systemId == systemId && ship.planetId == planetId) {
+            return "Already at destination";
+        }
+        if (ship.blueprint.count(ShipModule.GRAV) <= 0) {
+            return "GRAV DRIVE required - install a Grav Drive Kit";
+        }
+        ShipPower power = ship.power();
+        if (power.pips(ShipPower.Channel.GRAV) <= 0) {
+            return "ROUTE GRAV POWER (0 pips)";
+        }
+        float range = jumpRange(ship);
+        if (ship.systemId != systemId) {
+            float dist = universe().distanceLy(ship.systemId, systemId);
+            if (dist > range + 1e-3f) {
+                return String.format(java.util.Locale.ROOT, "OUT OF RANGE - %.1f ly > %.1f ly", dist, range);
+            }
+        }
+        if (ship.jumpCooldown > 0f) {
+            return String.format(java.util.Locale.ROOT, "JUMP DRIVE COOLDOWN %.1fs", ship.jumpCooldown);
+        }
+        if (ship.gravCharge < JUMP_CHARGE_COST - 1e-3f) {
+            return "GRAV CHARGE " + Math.round(Math.max(0f, Math.min(1f, ship.gravCharge)) * 100f) + "%";
+        }
+        return null;
+    }
+
+    public boolean canJump(int playerId, int systemId, int planetId) {
+        return jumpBlockReason(playerId, systemId, planetId) == null;
+    }
+
+    public static float jumpTravelSeconds(Universe universe, int fromSystem, int toSystem) {
+        if (universe == null || fromSystem == toSystem) {
+            return JUMP_INTRA_SECONDS;
+        }
+        float d = universe.distanceLy(fromSystem, toSystem);
+        if (!Float.isFinite(d)) {
+            return JUMP_INTER_SECONDS;
+        }
+        return JUMP_INTER_SECONDS + d * 0.5f;
+    }
+
+    /** Host-authoritative grav jump: validates drive/GRAV power/range/charge, consumes charge and travels. */
+    public boolean jumpTo(int playerId, int systemId, int planetId) {
+        String reason = jumpBlockReason(playerId, systemId, planetId);
+        if (reason != null) {
+            return false;
+        }
+        Player p = players.get(playerId);
+        Ship ship = playerShip(playerId);
+        if (p == null || ship == null) {
+            return false;
+        }
+        float time = jumpTravelSeconds(universe(), ship.systemId, systemId);
+        ship.gravCharge = 0f;
+        ship.jumpCooldown = time;
+        ship.miningCooldown = 0f;
+        ship.systemId = systemId;
+        ship.planetId = planetId;
+        ship.x = 0f;
+        ship.y = 10f;
+        ship.z = 120f;
+        ship.yawDeg = 0f;
+        ship.pitchDeg = 0f;
+        ship.rollDeg = 0f;
+        ship.throttle = 0.35f;
+        for (Player q : players.values()) {
+            if (q.id == ship.ownerId || q.aboardShipId == ship.id) {
+                q.systemId = systemId;
+                q.planetId = planetId;
+                q.interior = false;
+                if (q.id == playerId) {
+                    q.seat = Seat.PILOT;
+                }
+            }
+        }
+        log.add("jump:" + playerId + ":" + systemId + ":" + planetId + ":" + time);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ v0.8 asteroid belt mining
+
+    public int cargoCapacity(Ship ship) {
+        return BASE_CARGO_CAPACITY + (ship == null ? 0 : ship.blueprint.stats().cargo);
+    }
+
+    public int cargoUsed(Ship ship) {
+        return ship == null ? 0 : ship.cargoUsed();
+    }
+
+    /**
+     * Deterministic shared asteroid belt for a star system. Positions/radii mirror
+     * OrbitSimulation's seed-20261 field (same xoshiro stream) so mining targets line up with the
+     * rocks rendered by OrbitScene while resource yields follow the planet/system profile.
+     */
+    public Map<Integer, AsteroidNode> systemAsteroids(int systemId) {
+        Map<Integer, AsteroidNode> field = asteroidFields.get(systemId);
+        if (field != null) {
+            return field;
+        }
+        field = new LinkedHashMap<>();
+        StarSystem system = universe().system(systemId);
+        Planet profile = system != null ? system.primary() : universe().startPlanet();
+        Rng fieldRng = new Rng(SHARED_BELT_SEED ^ 0x51A7BEEFL);
+        Rng yieldRng = new Rng(seed ^ (0xAB1D5EEDL + systemId * 0x9E3779B97F4A7C15L));
+        float[] weights = new float[Planet.RAW_ITEMS.length];
+        float sum = 0f;
+        for (int i = 0; i < weights.length; i++) {
+            weights[i] = 0.15f + profile.rawWeight(Planet.RAW_ITEMS[i]);
+            sum += weights[i];
+        }
+        for (int i = 0; i < 34; i++) {
+            AsteroidNode a = new AsteroidNode();
+            a.id = i;
+            a.systemId = systemId;
+            float ang = fieldRng.range(0f, (float) Math.PI * 2f);
+            float rad = fieldRng.range(120f, 760f);
+            float y = fieldRng.range(-90f, 130f);
+            a.x = (float) Math.cos(ang) * rad;
+            a.z = -160f + (float) Math.sin(ang) * rad;
+            a.y = y;
+            // Keep the launch corridor and station clear (same rule as OrbitSimulation.buildField).
+            float dDock = dist3(a.x, a.y, a.z, 0f, 20f, 150f);
+            float dStation = dist3(a.x, a.y, a.z, ORBIT_STATION_X, ORBIT_STATION_Y, ORBIT_STATION_Z);
+            if (dDock < 95f || dStation < 140f) {
+                a.y += 60f;
+                a.z -= 120f;
+            }
+            a.radius = fieldRng.range(5f, 18f);
+            fieldRng.range(0f, 360f); // yaw (matches buildField's rng consumption)
+            float roll = yieldRng.nextFloat() * sum;
+            int pick = 0;
+            for (int k = 0; k < weights.length; k++) {
+                roll -= weights[k];
+                pick = k;
+                if (roll <= 0f) {
+                    break;
+                }
+            }
+            a.resource = Planet.RAW_ITEMS[pick];
+            a.remaining = ASTEROID_MAX_HITS;
+            a.respawnTimer = 0f;
+            field.put(a.id, a);
+        }
+        asteroidFields.put(systemId, field);
+        return field;
+    }
+
+    public String miningBlockReason(int playerId, int asteroidId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        Ship ship = playerShip(playerId);
+        if (ship == null || !ship.inOrbit) {
+            return "Launch to orbit first";
+        }
+        if (p.seat != Seat.PILOT || p.interior) {
+            return "Take the pilot seat to mine";
+        }
+        if (p.aboardShipId != 0 && p.aboardShipId != ship.id) {
+            return "Only the ship's helm can mine";
+        }
+        if (ship.blueprint.count(ShipModule.MINER) <= 0) {
+            return "MINING LASER required - install a Miner Kit";
+        }
+        if (!ship.power().weaponsOnline()) {
+            return "WPN POWER offline - route reactor power to weapons";
+        }
+        if (ship.miningCooldown > 0f) {
+            return String.format(java.util.Locale.ROOT, "MINING LASER cooling %.1fs", ship.miningCooldown);
+        }
+        if (ship.cargoUsed() >= cargoCapacity(ship)) {
+            return "CARGO HOLD FULL (" + ship.cargoUsed() + "/" + cargoCapacity(ship) + ")";
+        }
+        AsteroidNode node = systemAsteroids(ship.systemId).get(asteroidId);
+        if (node == null || !node.alive()) {
+            return "Asteroid depleted";
+        }
+        float d = dist3(ship.x, ship.y, ship.z, node.x, node.y, node.z);
+        if (d > MINE_RANGE) {
+            return String.format(java.util.Locale.ROOT, "OUT OF MINING RANGE (%.0f m > %.0f m)", d, MINE_RANGE);
+        }
+        return null;
+    }
+
+    /**
+     * Host-authoritative mining laser shot: validates MINER module, WPN power, cooldown, asteroid
+     * range/depletion and ship cargo capacity, then feeds raw ore into the ship hold and the
+     * player's crafting inventory.
+     */
+    public boolean mineAsteroid(int playerId, int asteroidId) {
+        String reason = miningBlockReason(playerId, asteroidId);
+        if (reason != null) {
+            return false;
+        }
+        Player p = players.get(playerId);
+        Ship ship = playerShip(playerId);
+        if (p == null || ship == null) {
+            return false;
+        }
+        AsteroidNode node = systemAsteroids(ship.systemId).get(asteroidId);
+        Item item = node.resource;
+        int amount = 1 + ((node.id + node.remaining) & 1);
+        int room = Math.max(0, cargoCapacity(ship) - ship.cargoUsed());
+        amount = Math.min(amount, room);
+        if (amount <= 0) {
+            return false;
+        }
+        ship.cargo.merge(item, amount, Integer::sum);
+        p.addItem(item, amount);
+        node.remaining = Math.max(0, node.remaining - 1);
+        if (node.remaining <= 0) {
+            node.respawnTimer = ASTEROID_RESPAWN;
+        }
+        int miners = Math.max(1, ship.blueprint.count(ShipModule.MINER));
+        ship.miningCooldown = Math.max(0.35f, MINE_COOLDOWN / miners);
+        log.add("mine:" + playerId + ":" + asteroidId + ":" + item.id() + ":" + amount);
+        return true;
+    }
+
     /** Maximum installable count for each ship module in the simple assembly layout. */
     public static int maxInstallable(ShipModule module) {
         return switch (module) {
             case COCKPIT, ENGINE, THRUSTER, SHIELD, CANNON, CARGO, MINER -> 1;
-            case POWER -> 2; // one reactor cannot carry every system; two is the intended full build
+            case POWER, GRAV -> 2; // extra reactor powers a grav drive; a second grav drive extends range
             case HULL -> 0;  // hull plating is part of the frame; no separate hull kit
         };
     }
@@ -413,7 +993,8 @@ public final class SandboxWorld {
             case SHIELD -> new int[] {0, 1, 0};
             case CANNON -> new int[] {1, 0, -1};
             case CARGO -> new int[] {0, -1, 0};
-            case MINER -> new int[] {0, -1, 1};
+            case MINER -> new int[] {2, 0, 0};
+            case GRAV -> index == 0 ? new int[] {0, 0, -2} : new int[] {0, 0, -3};
             case HULL -> new int[] {0, 1, 1};
         };
     }
@@ -491,6 +1072,9 @@ public final class SandboxWorld {
         float x = p.x + (float) Math.sin(yawRad) * 2.8f;
         float z = p.z - (float) Math.cos(yawRad) * 2.8f;
         for (Structure st : structures.values()) {
+            if (st.systemId != p.systemId || st.planetId != p.planetId) {
+                continue;
+            }
             float dx = st.x - x, dz = st.z - z;
             float min = type == StructureType.STARBASE_CORE ? 4.0f : 2.6f;
             if (dx * dx + dz * dz < min * min) {
@@ -508,8 +1092,10 @@ public final class SandboxWorld {
         st.y = p.y;
         st.z = z;
         st.yawDeg = p.yawDeg;
+        st.systemId = p.systemId;
+        st.planetId = p.planetId;
         structures.put(st.id, st);
-        log.add("place:" + playerId + ":" + type.name() + ":" + st.id);
+        log.add("place:" + playerId + ":" + type.name() + ":" + st.id + ":" + planetKey(st.systemId, st.planetId));
         return true;
     }
 
@@ -725,6 +1311,28 @@ public final class SandboxWorld {
         for (Ship ship : ships.values()) {
             if (ship.gunnerCooldown > 0f) {
                 ship.gunnerCooldown = Math.max(0f, ship.gunnerCooldown - dt);
+            }
+            if (ship.jumpCooldown > 0f) {
+                ship.jumpCooldown = Math.max(0f, ship.jumpCooldown - dt);
+            }
+            if (ship.miningCooldown > 0f) {
+                ship.miningCooldown = Math.max(0f, ship.miningCooldown - dt);
+            }
+            if (ship.inOrbit && ship.gravCharge < 1f && ship.blueprint.count(ShipModule.GRAV) > 0) {
+                float rate = ship.power().gravRatePerSec();
+                if (rate > 0f) {
+                    ship.gravCharge = Math.min(1f, ship.gravCharge + rate * dt);
+                }
+            }
+        }
+        for (Map<Integer, AsteroidNode> field : asteroidFields.values()) {
+            for (AsteroidNode a : field.values()) {
+                if (a.respawnTimer > 0f) {
+                    a.respawnTimer = Math.max(0f, a.respawnTimer - dt);
+                    if (a.respawnTimer <= 0f) {
+                        a.remaining = ASTEROID_MAX_HITS;
+                    }
+                }
             }
         }
         for (OrbitRaider r : orbitRaiders.values()) {
@@ -1039,6 +1647,8 @@ public final class SandboxWorld {
                 ship.rollDeg = f(q[5]);
                 ship.throttle = Math.max(0f, Math.min(1f, f(q[6])));
                 ship.inOrbit = true;
+                ship.systemId = p.systemId;
+                ship.planetId = p.planetId;
                 p.activeShipId = ship.id;
                 p.aboardShipId = ship.id;
                 p.seat = Seat.PILOT;
@@ -1060,6 +1670,8 @@ public final class SandboxWorld {
             List<Player> aboard = playersAboard(ship.id);
             for (Player q : aboard) {
                 q.interior = false;
+                q.systemId = ship.systemId;
+                q.planetId = ship.planetId;
                 if (q.id == playerId) {
                     q.aboardShipId = 0;
                     q.seat = Seat.NONE;
@@ -1073,6 +1685,10 @@ public final class SandboxWorld {
                     q.aboardShipId = 0;
                     q.seat = Seat.NONE;
                 }
+            }
+            // Ore in the ship hold is unloaded into the outpost inventory on landing.
+            if (!ship.cargo.isEmpty()) {
+                ship.cargo.clear();
             }
             return true;
         }
@@ -1150,6 +1766,27 @@ public final class SandboxWorld {
             } catch (NumberFormatException e) {
                 return false;
             }
+        }
+        if (cmd.startsWith("jump:")) {
+            String[] q = cmd.substring(5).split(",");
+            if (q.length < 2) {
+                return false;
+            }
+            try {
+                return jumpTo(playerId, Integer.parseInt(q[0].trim()), Integer.parseInt(q[1].trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("mine:")) {
+            try {
+                return mineAsteroid(playerId, Integer.parseInt(cmd.substring(5).trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.equals("collect")) {
+            return collectBase(playerId);
         }
         if (cmd.startsWith("orbithit:")) {
             String[] q = cmd.substring(9).split(",");
@@ -1600,6 +2237,8 @@ public final class SandboxWorld {
         captured.rollDeg = 0f;
         captured.throttle = 0.25f;
         captured.inOrbit = true;
+        captured.systemId = own.systemId;
+        captured.planetId = own.planetId;
         captured.power = ShipPower.forBlueprint(captured.blueprint);
         ships.put(captured.id, captured);
         npc.commandeeredBy = playerId;
@@ -1664,6 +2303,10 @@ public final class SandboxWorld {
             s.ownerId = playerId;
             Player owner = players.get(playerId);
             s.blueprint.name = (owner != null ? owner.name : "Player") + " Ship";
+            if (owner != null) {
+                s.systemId = owner.systemId;
+                s.planetId = owner.planetId;
+            }
             ships.put(s.id, s);
             if (owner != null && (owner.activeShipId == 0 || !ships.containsKey(owner.activeShipId))) {
                 owner.activeShipId = s.id;
@@ -1744,6 +2387,7 @@ public final class SandboxWorld {
         sb.append("host=").append(hostId).append('\n');
         sb.append("next=").append(nextPlayerId).append(',').append(nextPropId).append(',').append(nextShipId).append(',')
                 .append(nextStructureId).append('\n');
+        sb.append("U|1|").append(seed).append('\n');
         ensureOrbitRaiders();
         sb.append("orbit=").append(orbitTime).append(',').append(orbitKills).append('\n');
         ensureNpcShips();
@@ -1760,7 +2404,8 @@ public final class SandboxWorld {
                     .append(p.x).append('|').append(p.y).append('|').append(p.z).append('|')
                     .append(p.yawDeg).append('|').append(p.pitchDeg).append('|');
             int[] r = p.resources.raw();
-            sb.append(r[0]).append(',').append(r[1]).append(',').append(r[2]).append(',').append(r[3]).append('\n');
+            sb.append(r[0]).append(',').append(r[1]).append(',').append(r[2]).append(',').append(r[3])
+                    .append('|').append(p.systemId).append('|').append(p.planetId).append('\n');
             sb.append("A|").append(p.id).append('|').append(p.activeShipId).append('|').append(p.aboardShipId).append('|')
                     .append(p.interior ? 1 : 0).append('|').append(p.seat.name()).append('|')
                     .append(p.interiorX).append('|').append(p.interiorZ).append('|')
@@ -1781,11 +2426,50 @@ public final class SandboxWorld {
         }
         for (Structure st : structures.values()) {
             sb.append("T|").append(st.id).append('|').append(st.ownerId).append('|').append(st.type.name()).append('|')
-                    .append(st.x).append('|').append(st.y).append('|').append(st.z).append('|').append(st.yawDeg).append('\n');
+                    .append(st.x).append('|').append(st.y).append('|').append(st.z).append('|').append(st.yawDeg)
+                    .append('|').append(st.systemId).append('|').append(st.planetId).append('\n');
         }
         for (Map.Entry<Integer, Float> en : gatherCooldowns.entrySet()) {
             if (en.getValue() != null && en.getValue() > 0f) {
                 sb.append("G|").append(en.getKey()).append('|').append(en.getValue()).append('\n');
+            }
+        }
+        for (Map.Entry<String, Map<Integer, Float>> world : frontierGatherCooldowns.entrySet()) {
+            String[] sp = world.getKey().split(":");
+            int sys = Integer.parseInt(sp[0]), body = Integer.parseInt(sp[1]);
+            for (Map.Entry<Integer, Float> en : world.getValue().entrySet()) {
+                if (en.getValue() != null && en.getValue() > 0f) {
+                    sb.append("G|").append(en.getKey()).append('|').append(en.getValue()).append('|')
+                            .append(sys).append('|').append(body).append('\n');
+                }
+            }
+        }
+        for (Map.Entry<String, PlanetBase> world : new java.util.TreeMap<>(planetBases).entrySet()) {
+            PlanetBase base = world.getValue();
+            if (base == null || (base.buffer == 0 && base.storageTotal() == 0 && base.carry == 0f
+                    && base.simulatedSeconds == 0f && base.bufferItem == null)) {
+                continue;
+            }
+            String[] sp = world.getKey().split(":");
+            StringBuilder inv = new StringBuilder();
+            for (Map.Entry<Item, Integer> en : base.storage.entrySet()) {
+                if (en.getValue() != null && en.getValue() > 0) {
+                    if (inv.length() > 0) {
+                        inv.append(',');
+                    }
+                    inv.append(en.getKey().id()).append(':').append(en.getValue());
+                }
+            }
+            sb.append("B|").append(sp[0]).append('|').append(sp[1]).append('|')
+                    .append(base.bufferItem == null ? "-" : base.bufferItem.id()).append('|')
+                    .append(base.buffer).append('|').append(base.carry).append('|')
+                    .append(base.simulatedSeconds).append('|').append(inv).append('\n');
+        }
+        for (Map.Entry<Integer, Map<Integer, AsteroidNode>> fieldEn : new java.util.TreeMap<>(asteroidFields).entrySet()) {
+            for (AsteroidNode a : new java.util.TreeMap<>(fieldEn.getValue()).values()) {
+                sb.append("D|").append(fieldEn.getKey()).append('|').append(a.id).append('|')
+                        .append(a.resource == null ? "-" : a.resource.id()).append('|')
+                        .append(a.remaining).append('|').append(a.respawnTimer).append('\n');
             }
         }
         for (Prop p : props.values()) {
@@ -1799,9 +2483,25 @@ public final class SandboxWorld {
             sb.append("S|").append(s.id).append('|').append(s.ownerId).append('|')
                     .append(s.x).append('|').append(s.y).append('|').append(s.z).append('|')
                     .append(s.yawDeg).append('|').append(s.pitchDeg).append('|').append(s.rollDeg).append('|')
-                    .append(s.inOrbit ? 1 : 0).append('|').append(s.throttle).append('|').append(b64).append('\n');
+                    .append(s.inOrbit ? 1 : 0).append('|').append(s.throttle).append('|').append(b64)
+                    .append('|').append(s.systemId).append('|').append(s.planetId).append('|')
+                    .append(s.gravCharge).append('|').append(s.jumpCooldown).append('|').append(s.miningCooldown).append('\n');
             ShipPower power = s.power();
             sb.append("W|").append(s.id).append('|').append(power.serialize()).append('\n');
+            if (!s.cargo.isEmpty()) {
+                StringBuilder c = new StringBuilder();
+                for (Map.Entry<Item, Integer> en : s.cargo.entrySet()) {
+                    if (en.getValue() != null && en.getValue() > 0) {
+                        if (c.length() > 0) {
+                            c.append(',');
+                        }
+                        c.append(en.getKey().id()).append(':').append(en.getValue());
+                    }
+                }
+                if (c.length() > 0) {
+                    sb.append("K|").append(s.id).append('|').append(c).append('\n');
+                }
+            }
         }
         return sb.toString();
     }
@@ -1912,7 +2612,7 @@ public final class SandboxWorld {
                         }
                     }
                 } else if (line.startsWith("T|")) {
-                    String[] p = line.split("\\|", 8);
+                    String[] p = line.split("\\|");
                     StructureType type = StructureType.parse(p[3]);
                     if (type != null) {
                         Structure st = new Structure();
@@ -1923,16 +2623,63 @@ public final class SandboxWorld {
                         st.y = Float.parseFloat(p[5]);
                         st.z = Float.parseFloat(p[6]);
                         st.yawDeg = Float.parseFloat(p[7]);
+                        if (p.length >= 10) {
+                            st.systemId = Integer.parseInt(p[8].trim());
+                            st.planetId = Integer.parseInt(p[9].trim());
+                        }
                         w.structures.put(st.id, st);
                         w.nextStructureId = Math.max(w.nextStructureId, st.id + 1);
                     }
                 } else if (line.startsWith("G|")) {
-                    String[] p = line.split("\\|", 3);
+                    String[] p = line.split("\\|");
                     if (p.length >= 3) {
                         int nodeId = Integer.parseInt(p[1]);
                         float left = Float.parseFloat(p[2]);
-                        if (GatherNode.get(nodeId) != null && left > 0f) {
+                        if (p.length >= 5) {
+                            int sys = Integer.parseInt(p[3].trim()), body = Integer.parseInt(p[4].trim());
+                            if (left > 0f) {
+                                w.frontierGatherCooldowns
+                                        .computeIfAbsent(planetKey(sys, body), k -> new LinkedHashMap<>())
+                                        .put(nodeId, left);
+                            }
+                        } else if (GatherNode.get(nodeId) != null && left > 0f) {
                             w.gatherCooldowns.put(nodeId, left);
+                        }
+                    }
+                } else if (line.startsWith("B|")) {
+                    String[] p = line.split("\\|", 8);
+                    if (p.length >= 7) {
+                        int sys = Integer.parseInt(p[1].trim()), body = Integer.parseInt(p[2].trim());
+                        PlanetBase base = w.planetBase(sys, body);
+                        base.bufferItem = "-".equals(p[3]) ? null : itemById(p[3]);
+                        base.buffer = Integer.parseInt(p[4].trim());
+                        base.carry = Float.parseFloat(p[5]);
+                        base.simulatedSeconds = Float.parseFloat(p[6]);
+                        if (p.length >= 8 && !p[7].isEmpty()) {
+                            for (String token : p[7].split(",")) {
+                                String[] kv = token.split(":", 2);
+                                if (kv.length == 2) {
+                                    Item it = itemById(kv[0]);
+                                    if (it != null) {
+                                        base.storage.put(it, Integer.parseInt(kv[1]));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (line.startsWith("D|")) {
+                    String[] p = line.split("\\|");
+                    if (p.length >= 6) {
+                        int sys = Integer.parseInt(p[1].trim());
+                        int nodeId = Integer.parseInt(p[2].trim());
+                        AsteroidNode node = w.systemAsteroids(sys).get(nodeId);
+                        if (node != null) {
+                            Item it = "-".equals(p[3]) ? null : itemById(p[3]);
+                            if (it != null) {
+                                node.resource = it;
+                            }
+                            node.remaining = Integer.parseInt(p[4].trim());
+                            node.respawnTimer = Float.parseFloat(p[5]);
                         }
                     }
                 } else if (line.startsWith("orbit=")) {
@@ -1952,7 +2699,7 @@ public final class SandboxWorld {
                     r.respawnTimer = Float.parseFloat(p[6]);
                     w.orbitRaiders.put(r.id, r);
                 } else if (line.startsWith("P|")) {
-                    String[] p = line.split("\\|", 9);
+                    String[] p = line.split("\\|");
                     Player pl = new Player();
                     pl.id = Integer.parseInt(p[1]);
                     pl.name = p[2];
@@ -1965,6 +2712,10 @@ public final class SandboxWorld {
                     for (int i = 0; i < 4 && i < r.length; i++) {
                         int cur = pl.resources.count(Resource.values()[i]);
                         pl.resources.add(Resource.values()[i], Integer.parseInt(r[i]) - cur);
+                    }
+                    if (p.length >= 11) {
+                        pl.systemId = Integer.parseInt(p[9].trim());
+                        pl.planetId = Integer.parseInt(p[10].trim());
                     }
                     w.players.put(pl.id, pl);
                 } else if (line.startsWith("R|")) {
@@ -1983,7 +2734,7 @@ public final class SandboxWorld {
                     pr.scale = Float.parseFloat(p[11]);
                     w.props.put(pr.id, pr);
                 } else if (line.startsWith("S|")) {
-                    String[] p = line.split("\\|", 12);
+                    String[] p = line.split("\\|");
                     Ship s = new Ship();
                     s.id = Integer.parseInt(p[1]);
                     s.ownerId = Integer.parseInt(p[2]);
@@ -1994,12 +2745,18 @@ public final class SandboxWorld {
                     s.pitchDeg = Float.parseFloat(p[7]);
                     s.rollDeg = Float.parseFloat(p[8]);
                     s.inOrbit = p[9].equals("1");
-                    int b64Index;
-                    if (p.length >= 12) {
-                        s.throttle = Float.parseFloat(p[10]);
-                        b64Index = 11;
-                    } else {
+                    int b64Index = 11;
+                    if (p.length <= 11) {
                         b64Index = 10; // v0.3.0 snapshots stored the blueprint at column 10
+                    } else {
+                        s.throttle = Float.parseFloat(p[10]);
+                    }
+                    if (p.length > b64Index + 1) {
+                        s.systemId = Integer.parseInt(p[b64Index + 1].trim());
+                        s.planetId = Integer.parseInt(p[b64Index + 2].trim());
+                        s.gravCharge = Float.parseFloat(p[b64Index + 3]);
+                        s.jumpCooldown = Float.parseFloat(p[b64Index + 4]);
+                        s.miningCooldown = Float.parseFloat(p[b64Index + 5]);
                     }
                     String blueprintText = new String(Base64.getDecoder().decode(p[b64Index]), StandardCharsets.UTF_8);
                     ShipBlueprint bp = ShipBlueprint.deserialize(blueprintText);
@@ -2010,6 +2767,22 @@ public final class SandboxWorld {
                                 en.getValue(), null, true);
                     }
                     w.ships.put(s.id, s);
+                } else if (line.startsWith("K|")) {
+                    String[] p = line.split("\\|", 3);
+                    Ship s = w.ships.get(Integer.parseInt(p[1]));
+                    if (s != null && p.length > 2 && !p[2].isEmpty()) {
+                        for (String token : p[2].split(",")) {
+                            String[] kv = token.split(":", 2);
+                            if (kv.length == 2) {
+                                Item it = itemById(kv[0]);
+                                if (it != null) {
+                                    s.cargo.put(it, Integer.parseInt(kv[1]));
+                                }
+                            }
+                        }
+                    }
+                } else if (line.startsWith("U|")) {
+                    // v0.8 universe marker row (seed is already persisted above); accepted for forward compatibility.
                 }
             } catch (RuntimeException ignored) {
                 // Skip malformed lines rather than losing the whole world snapshot.

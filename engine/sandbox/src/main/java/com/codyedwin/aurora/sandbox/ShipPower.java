@@ -245,6 +245,14 @@ public final class ShipPower {
         return 0.045f + (g - 1) * 0.035f;
     }
 
+    /** Grav-drive jump range multiplier from GRAV pips (0 pips offline, 2 = 1.00x identity, 4 = 1.15x). */
+    public float gravRangeMult() {
+        if (pips[3] <= 0) {
+            return 0f;
+        }
+        return 1f + (pips[3] - DEFAULT_PIPS) * 0.075f;
+    }
+
     /** Seconds to full grav charge at the current allocation (Float.POSITIVE_INFINITY when offline). */
     public float gravChargeSeconds() {
         float r = gravRatePerSec();

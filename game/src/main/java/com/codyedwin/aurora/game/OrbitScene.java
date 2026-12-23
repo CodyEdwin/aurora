@@ -118,17 +118,27 @@ public final class OrbitScene {
     public void populate(OrbitSimulation sim, RenderScene scene, List<SharedOrbitLink.RemoteShip> remoteShips,
                          List<OrbitTarget> targets, boolean hideLocalShip) {
         configureEnvironment(scene.environment);
-        // Planet Vesper: unit sphere GLB scaled to the simulation's planet radius.
-        tmpMat.idt().translate(OrbitSimulation.PLANET_CENTER)
+        if (!sim.isVesperDestination()) {
+            scene.environment.spaceTintR = sim.skyTintR;
+            scene.environment.spaceTintG = sim.skyTintG;
+            scene.environment.spaceTintB = sim.skyTintB;
+            scene.environment.fogDensity = 0.000022f;
+            scene.environment.fogMaxOpacity = 0.2f;
+        }
+        // Destination planet: unit sphere GLB scaled to the simulation's planet radius and tinted by its palette.
+        tmpMat.idt().translate(0f, sim.planetCenterY, 0f)
                 .rotate(Vector3.Y, 18f + sim.time * 0.4f)
-                .scl(OrbitSimulation.PLANET_RADIUS);
-        scene.draw(planetModel, tmpMat);
-        // Relay station slowly rotating with beacon lights.
-        tmpMat.idt().translate(OrbitSimulation.STATION_POS)
-                .rotate(Vector3.Y, 25f + sim.time * 6f)
-                .scl(3.4f);
-        scene.draw(stationModel, tmpMat);
-        // Asteroid field (distance-culled at 1200 m).
+                .scl(sim.planetRadius);
+        scene.draw(planetModel, tmpMat, sim.planetTintR, sim.planetTintG, sim.planetTintB, 1f);
+        // Relay station slowly rotating with beacon lights (station presence follows the destination profile).
+        if (sim.stationPresent) {
+            tmpMat.idt().translate(OrbitSimulation.STATION_POS)
+                    .rotate(Vector3.Y, 25f + sim.time * 6f)
+                    .scl(3.4f);
+            scene.draw(stationModel, tmpMat, sim.isVesperDestination() ? 1f : sim.asteroidTintR,
+                    sim.isVesperDestination() ? 1f : sim.asteroidTintG, sim.isVesperDestination() ? 1f : sim.asteroidTintB, 1f);
+        }
+        // Asteroid field (distance-culled at 1200 m); the shared mining-belt grid stays aligned across worlds.
         float camX = scene.camera.position.x, camY = scene.camera.position.y, camZ = scene.camera.position.z;
         for (OrbitSimulation.Asteroid a : sim.asteroids) {
             float dx = a.position.x - camX, dy = a.position.y - camY, dz = a.position.z - camZ;
@@ -138,7 +148,7 @@ public final class OrbitScene {
             tmpMat.idt().translate(a.position)
                     .rotate(Vector3.Y, a.yawDeg + sim.time * 2.5f)
                     .scl(a.scale * 1.05f);
-            scene.draw(asteroidModel, tmpMat);
+            scene.draw(asteroidModel, tmpMat, sim.asteroidTintR, sim.asteroidTintG, sim.asteroidTintB, 1f);
         }
         // Player ship assembled from the blueprint grid (hidden in first-person cockpit view).
         if (!hideLocalShip) {

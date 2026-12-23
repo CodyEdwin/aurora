@@ -415,6 +415,10 @@ public final class SandboxSession implements SharedOrbitLink {
             }
             // Shared orbit: advance patrol clock / respawns and keep orbit clock synced while anyone flies.
             world.stepOrbit(dt);
+            // v0.8 outposts v2: extractors/cargo links produce while the host ticks (even while away).
+            if (world.stepOutposts(dt)) {
+                hostDirty = true;
+            }
             boolean orbitActive = false;
             for (SandboxWorld.Ship ship : world.ships().values()) {
                 if (ship.inOrbit) {
@@ -625,9 +629,13 @@ public final class SandboxSession implements SharedOrbitLink {
         if (world == null) {
             return orbitRemoteShips;
         }
+        SandboxWorld.Player local = world.players().get(localPlayerId);
         for (SandboxWorld.Ship ship : world.ships().values()) {
             if (!ship.inOrbit || ship.ownerId == localPlayerId) {
                 continue;
+            }
+            if (local != null && (ship.systemId != local.systemId || ship.planetId != local.planetId)) {
+                continue; // remote ship is orbiting a different world
             }
             SharedOrbitLink.RemoteShip rs = new SharedOrbitLink.RemoteShip();
             rs.ownerId = ship.ownerId;
@@ -770,6 +778,31 @@ public final class SandboxSession implements SharedOrbitLink {
         st.interiorPitchDeg = p.interiorPitchDeg;
         st.aboardOwn = p.aboardShipId == 0 || (own != null && p.aboardShipId == own.id);
         int effectiveAboard = p.aboardShipId != 0 ? p.aboardShipId : (own != null ? own.id : 0);
+        // v0.8: universe/location/ship-resource state for the Star Map, jump & mining HUD.
+        st.universe = world.universe();
+        if (own != null) {
+            st.systemId = own.systemId;
+            st.planetId = own.planetId;
+            st.planet = world.planetOf(own);
+            st.gravCharge = own.gravCharge;
+            st.jumpCooldown = own.jumpCooldown;
+            st.miningCooldown = own.miningCooldown;
+            st.cargoUsed = own.cargoUsed();
+            st.cargoCapacity = world.cargoCapacity(own);
+            st.hasMiner = own.blueprint.count(ShipModule.MINER) > 0;
+            st.hasGrav = own.blueprint.count(ShipModule.GRAV) > 0;
+            st.shipX = own.x;
+            st.shipY = own.y;
+            st.shipZ = own.z;
+            st.shipYawDeg = own.yawDeg;
+            st.shipPitchDeg = own.pitchDeg;
+            st.shipRollDeg = own.rollDeg;
+            st.shipThrottle = own.throttle;
+        } else {
+            st.systemId = p.systemId;
+            st.planetId = p.planetId;
+            st.planet = world.planetOf(p);
+        }
         if (st.aboardOwn) {
             st.aboardBlueprint = own != null ? own.blueprint : null;
             st.aboardName = own != null ? own.blueprint.name : "";
@@ -824,6 +857,9 @@ public final class SandboxSession implements SharedOrbitLink {
                 }
                 SandboxWorld.Ship qs = world.playerShip(q.id);
                 if (qs == null || !qs.inOrbit || (q.aboardShipId != 0 && q.aboardShipId != qs.id)) {
+                    continue;
+                }
+                if (qs.systemId != own.systemId || qs.planetId != own.planetId) {
                     continue;
                 }
                 float dx = qs.x - own.x, dy = qs.y - own.y, dz = qs.z - own.z;
@@ -928,6 +964,38 @@ public final class SandboxSession implements SharedOrbitLink {
     @Override
     public void requestGunnerFire(float dx, float dy, float dz, int targetId) {
         submitCommand(String.format(Locale.ROOT, "gunnerfire:%.4f,%.4f,%.4f,%d", dx, dy, dz, targetId));
+    }
+
+    @Override
+    public List<AsteroidView> asteroids() {
+        List<AsteroidView> out = new ArrayList<>();
+        if (world == null) {
+            return out;
+        }
+        SandboxWorld.Player p = world.players().get(localPlayerId);
+        int sys = p != null ? p.systemId : 0;
+        for (SandboxWorld.AsteroidNode a : world.systemAsteroids(sys).values()) {
+            AsteroidView v = new AsteroidView();
+            v.id = a.id;
+            v.x = a.x;
+            v.y = a.y;
+            v.z = a.z;
+            v.radius = a.radius;
+            v.resource = a.resource == null ? "" : a.resource.displayName;
+            v.alive = a.alive();
+            out.add(v);
+        }
+        return out;
+    }
+
+    @Override
+    public void requestJump(int systemId, int planetId) {
+        submitCommand("jump:" + systemId + "," + planetId);
+    }
+
+    @Override
+    public void requestMine(int asteroidId) {
+        submitCommand("mine:" + asteroidId);
     }
 
     public void close() {

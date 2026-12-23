@@ -26,7 +26,8 @@ public final class OrbitTouchInput implements InputSource {
         THR_UP("THR +", GameAction.MOVE_FORWARD, 40f, -112f, -292f),
         THR_DOWN("THR -", GameAction.MOVE_BACK, 40f, -112f, -396f),
         ROLL_L("ROLL L", GameAction.MOVE_LEFT, 36f, -246f, -220f),
-        ROLL_R("ROLL R", GameAction.MOVE_RIGHT, 36f, -246f, -316f);
+        ROLL_R("ROLL R", GameAction.MOVE_RIGHT, 36f, -246f, -316f),
+        MINE("MINE", GameAction.ALT_FIRE, 40f, -374f, -220f);
 
         public final String label;
         public final GameAction action;
@@ -290,6 +291,7 @@ public final class OrbitTouchInput implements InputSource {
         apply(state, GameAction.MOVE_BACK, isDown(Control.THR_DOWN));
         apply(state, GameAction.MOVE_LEFT, isDown(Control.ROLL_L));
         apply(state, GameAction.MOVE_RIGHT, isDown(Control.ROLL_R));
+        apply(state, GameAction.ALT_FIRE, isDown(Control.MINE));
         if (stick.active || !pointerRole.isEmpty()) {
             state.usingTouch = true;
             state.usingMouse = false;

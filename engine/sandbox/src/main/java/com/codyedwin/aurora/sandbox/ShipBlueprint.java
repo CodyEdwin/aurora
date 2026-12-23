@@ -19,11 +19,18 @@ public final class ShipBlueprint {
 
     public static final class Stats {
         public final float mass, thrust, maxSpeed, boostMult, turnRate, hull, shield, shieldRegen,
-                weaponDamage, weaponRate, dps, powerProduced, powerUsed, powerMargin;
-        public final int cargo, modules, cannons;
+                weaponDamage, weaponRate, dps, powerProduced, powerUsed, powerMargin, jumpRangeLy;
+        public final int cargo, modules, cannons, gravDrives, miners;
 
         Stats(float mass, float thrust, float hull, float shield, float shieldRegen, float weaponDamage,
               float weaponRate, float powerProduced, float powerUsed, int cargo, int modules, int cannons) {
+            this(mass, thrust, hull, shield, shieldRegen, weaponDamage, weaponRate, powerProduced, powerUsed, cargo,
+                    modules, cannons, 0, 0);
+        }
+
+        Stats(float mass, float thrust, float hull, float shield, float shieldRegen, float weaponDamage,
+              float weaponRate, float powerProduced, float powerUsed, int cargo, int modules, int cannons,
+              int gravDrives, int miners) {
             this.mass = Math.max(1f, mass);
             this.thrust = thrust;
             this.maxSpeed = Math.max(80f, Math.min(420f, 70f + (thrust / this.mass) * 55f));
@@ -41,6 +48,9 @@ public final class ShipBlueprint {
             this.cargo = cargo;
             this.modules = modules;
             this.cannons = cannons;
+            this.gravDrives = gravDrives;
+            this.miners = miners;
+            this.jumpRangeLy = gravDrives <= 0 ? 0f : 12f + (gravDrives - 1) * 4f;
         }
     }
 
@@ -145,7 +155,7 @@ public final class ShipBlueprint {
     /** Derived ship performance stats from all placed modules. */
     public Stats stats() {
         float mass = 0, thrust = 0, hull = 0, shield = 0, regen = 0, dmg = 0, rate = 0, produced = 0, used = 0;
-        int cargo = 0, cannons = 0;
+        int cargo = 0, cannons = 0, gravDrives = 0, miners = 0;
         for (ShipModule m : cells.values()) {
             mass += m.mass;
             thrust += m.thrust;
@@ -157,6 +167,12 @@ public final class ShipBlueprint {
                 dmg = Math.max(dmg, m.weaponDamage);
                 rate = Math.max(rate, m.weaponRate);
             }
+            if (m == ShipModule.GRAV) {
+                gravDrives++;
+            }
+            if (m == ShipModule.MINER) {
+                miners++;
+            }
             if (m.power < 0) {
                 produced += -m.power;
             } else {
@@ -167,7 +183,16 @@ public final class ShipBlueprint {
         if (cannons > 1) {
             dmg *= 1f + (cannons - 1) * 0.25f;
         }
-        return new Stats(mass, thrust, hull, shield, regen, dmg, rate, produced, used, cargo, cells.size(), cannons);
+        return new Stats(mass, thrust, hull, shield, regen, dmg, rate, produced, used, cargo, cells.size(), cannons,
+                gravDrives, miners);
+    }
+
+    /** Effective jump range in light-years for a blueprint + reactor allocation (0 without a grav drive or GRAV power). */
+    public static float jumpRangeLy(Stats stats, ShipPower power) {
+        if (stats == null || power == null || stats.jumpRangeLy <= 0f) {
+            return 0f;
+        }
+        return stats.jumpRangeLy * power.gravRangeMult();
     }
 
     /** Validation problems (empty list = flight-ready). */

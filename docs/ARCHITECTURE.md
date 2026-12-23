@@ -2,7 +2,9 @@
 
 ```
 game (StarfallGame, SurfaceScene, Content, Vistas)
-  ├── engine:world      TerrainField, Regions, WorldLayout, TerrainChunk, TerrainStreamer, GrassField
+  ├── engine:world      TerrainField (+ TerrainProfile), Regions, WorldLayout, TerrainChunk, TerrainStreamer, GrassField
+  ├── engine:sandbox    Universe/StarSystem/Planet catalogs, SandboxWorld (host-authoritative frontier state), ShipBlueprint/ShipModule/ShipPower, Item/Recipe/GatherNode/StructureType
+  ├── engine:ui         StarMapScreen, OrbitHud/SandboxHud/CraftingScreen/ShipyardScreen/SandboxScreens, UiBatch, FontAtlas
   ├── engine:render     Renderer, RenderScene, Environment, QualitySettings, GpuModel, MaterialLibrary, Camera, GL wrappers, ShaderLibrary
   ├── engine:assets     GltfLoader/GltfAsset, AnimationEvaluator, ImageLoader, HdrLoader, AssetStore
   ├── engine:physics    CollisionWorld, Obb, RayHit, HeightSampler
@@ -216,3 +218,47 @@ See docs/WORLD.md.
   `OrbitPowerInteriorTest` (3), `OrbitTouchInputTest` walk mode (+1), `UiLogicTest` (+3), relay e2e
   `livingShipInteriorDockingMultiCrewPowerTradeAndCommandeerAcrossRelay` (+1); `SandboxSessionTest` shared-orbit
   target count updated to 4 wing + 2 NPC raiders.
+
+## v0.8.0 additions — Procedural Frontier
+
+- **`engine:sandbox/Universe`, `StarSystem`, `Planet` (pure catalogs):** deterministic `Universe.fromSeed(seed)`
+  generates 3–5 star systems, each 2–5 primary planets, 0–2 moons per planet (at least one moon per system) and an
+  asteroid belt. Planets carry biome/atmosphere/hazard enums, gravity/temperature/radius/orbit, terrain/accent/sky/
+  ocean palettes, six raw-resource weights, `hasStation`/`raiderCount`/`asteroidDensity`, scan/survey copy and a
+  deterministic 21-node gather ring (`Planet.generateNodes`; Vesper keeps `GatherNode.NODES`). Systems carry map
+  coordinates for the light-year route graph.
+- **`engine:sandbox/SandboxWorld` (v0.8 state):** per-player `systemId/planetId`; per-ship location, `gravCharge`,
+  `jumpCooldown`, `miningCooldown`, cargo hold; planet-scoped `Structure.systemId/planetId`; `PlanetBase` storage/
+  buffer/carry/simulatedSeconds; per-system `AsteroidNode` fields mirroring `OrbitSimulation.buildField()` (seed
+  20261); `jumpBlockReason/jumpTo`, `miningBlockReason/mineAsteroid`, `stepOutposts/catchUpOutposts/collectBase`,
+  `gather`/`stepGather` per planet. New commands `jump:<sys>,<planet>`, `mine:<id>`, `collect`; optional snapshot
+  rows `U|/K|/B|/D|` and extended `P|/T|/S|/G|` columns (legacy v0.3–v0.7 compatible).
+- **`engine:sandbox/ShipModule/Item/Recipe/ShipBlueprint/ShipPower`:** `GRAV` module, `GRAV_DRIVE_KIT`, three new
+  recipes (27 total: Grav Drive, Ore Extractor, Cargo Link), `Stats.jumpRangeLy/gravDrives/miners`,
+  `ShipBlueprint.jumpRangeLy`, `ShipPower.gravRangeMult`.
+- **`engine:gameplay/OrbitSimulation`:** `setDestination(Universe, system, body)` (planet radius/center/tints,
+  station presence, sky/asteroid tints, raider wing rebuilt from profile; Vesper unchanged), `jumpRangeLy()`,
+  `jumpCooldown` decay, `isVesperDestination()`. `OrbitTouchInput` adds `MINE` (ALT_FIRE).
+- **`engine:world/TerrainProfile`, `TerrainField`, `WorldLayout`:** immutable profile with `VESPER` baseline and
+  `frontier(...)` builder; frontier height/splat/water functions; frontier layout (landing pad, ship, seeded
+  crystals/rocks/flora, survey beacon, fauna).
+- **`engine:render/Environment`:** `spaceTintR/G/B` for orbit atmospheres and `surfaceSkyTintR/G/B` for surface
+  biome tinting (defaults 1 preserve Vesper).
+- **`engine:ui/StarMapScreen`:** State + static geometry/hit-testing (`panelRect`, `systemRowRect`, `bodyRowRect`,
+  `closeButtonRect`, `jumpButtonRect`, `hitTest`), route validation (`jumpBlockReason`, `travelSeconds`), overlay
+  drawing. `OrbitHud` adds `starMapButtonRect/At/drawStarMapButton`, destination/cargo/spot strings and updated
+  control hints. `SandboxHud` adds location header, planet-specific gather markers, outpost summary, COLLECT touch
+  button; `ShipyardScreen` adds GRAV (9 cards, retuned row metrics).
+- **`game/OrbitScene`, `OrbitSession`, `SharedOrbitLink`, `SandboxSession`:** destination-aware scene drawing;
+  Star Map/Esc/Enter/J/WASD/X routing and map-button click priority; shared-belt refresh (0.15 s cadence), mining
+  targeting/beam FX/status; host destination-change detection (`placeShip` at host pose on arrival); `LocalState`
+  gains universe/planet/location/grav/jump/cargo/mining flags and ship pose; `AsteroidView`, `asteroids()`,
+  `requestJump/requestMine`; host tick steps outposts; remote ship list filtered by location.
+- **`game/SurfaceScene`, `SurfaceSession`, `StarfallGame`:** profile-based world construction, water/sky/particle
+  palettes, `loadPlanet` rebuild + streamer disposal, per-planet structures/nodes/remote-player filters;
+  `syncSurfacePlanet` on gameplay render/enter/landing; V/\`collect\`, Android COLLECT tap; save-file age catch-up;
+  scripts `star_map`, `jump`, `orbit_mining`, `planet_surface`, `outpost_v2`.
+- **`tools:assetgen/ModelGen`:** `ship_grav` GLB.
+- **Tests (147 total, +17):** `UniverseTest` (2), `FrontierWorldTest` (6), `OrbitFrontierTest` (2), `FrontierTerrainTest`
+  (3), `StarMapScreenTest` (2), `FrontierSessionTest` (2 incl. real relay e2e); updated `CraftingTest`/`SandboxTest`/
+  `UiLogicTest` catalog counts (27 recipes, 10 modules, 9 shipyard cards).

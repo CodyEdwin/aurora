@@ -87,9 +87,9 @@ class UiLogicTest {
             float gap = SandboxScreens.menuItemY(1, SandboxScreens.MAIN_ITEMS.length, hh, scale, SandboxScreens.MAIN_MENU_CENTER_Y) - firstY;
             assertTrue(gap >= SandboxScreens.MAIN_MENU_ITEM_H * scale, "rows must not overlap");
         }
-        // STARBASE SHIPWORKS layout: eight system rows, an INSTALL button and the live hangar bay.
-        assertEquals(8, ShipyardScreen.SYSTEMS.length);
-        assertEquals(8, ShipyardScreen.COLS);
+        // STARBASE SHIPWORKS layout: nine system rows (v0.8 adds Grav Drive), an INSTALL button and the live hangar bay.
+        assertEquals(9, ShipyardScreen.SYSTEMS.length);
+        assertEquals(9, ShipyardScreen.COLS);
         for (float scale : new float[] {1f, 1080f / 720f}) {
             float hh = 720f * scale;
             float ww = 1280f * scale * (scale > 1f ? 0.9f : 1f); // 1280x720 and a narrow-ish 1152x1080 phone aspect
@@ -151,12 +151,12 @@ class UiLogicTest {
                     CraftingScreen.hitTest(tx + 10f, ty + 10f, w, h, s, 8));
         }
         assertEquals(-1, CraftingScreen.tabAt(5f, 5f, w, h, s));
-        // Recipe rows for the largest tab (8 ship kits) fit above the list footer and map back exactly.
+        // Recipe rows for the largest tab (9 ship kits in v0.8) fit above the list footer and map back exactly.
         int maxRows = 0;
         for (com.codyedwin.aurora.sandbox.Recipe.Tab tab : CraftingScreen.TABS) {
             maxRows = Math.max(maxRows, com.codyedwin.aurora.sandbox.Recipe.inTab(tab).size());
         }
-        assertTrue(maxRows <= 8, "largest tab has " + maxRows + " recipes");
+        assertTrue(maxRows <= 9, "largest tab has " + maxRows + " recipes");
         float panelBottom = h - 72f * s;
         for (int i = 0; i < maxRows; i++) {
             float ry = CraftingScreen.rowTop(i, s);

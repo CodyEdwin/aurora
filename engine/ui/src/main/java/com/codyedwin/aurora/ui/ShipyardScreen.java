@@ -20,10 +20,10 @@ public final class ShipyardScreen {
     /** Order of system cards in the list. */
     public static final ShipModule[] SYSTEMS = {
             ShipModule.COCKPIT, ShipModule.ENGINE, ShipModule.THRUSTER, ShipModule.POWER,
-            ShipModule.SHIELD, ShipModule.CANNON, ShipModule.CARGO, ShipModule.MINER
+            ShipModule.SHIELD, ShipModule.CANNON, ShipModule.CARGO, ShipModule.MINER, ShipModule.GRAV
     };
 
-    public static final int COLS = 8;
+    public static final int COLS = 9;
 
     private ShipyardScreen() {
     }
@@ -47,11 +47,11 @@ public final class ShipyardScreen {
     }
 
     public static float rowH(float s) {
-        return 50f * s;
+        return 46f * s;
     }
 
     public static float rowGap(float s) {
-        return 5f * s;
+        return 4f * s;
     }
 
     public static float rowTop(int index, float s) {
@@ -133,6 +133,7 @@ public final class ShipyardScreen {
             case CANNON -> "Pulse Cannon";
             case CARGO -> "Cargo Bay";
             case MINER -> "Mining Laser";
+            case GRAV -> "Grav Drive";
             case HULL -> "Hull Plate";
         };
     }
@@ -146,7 +147,8 @@ public final class ShipyardScreen {
             case SHIELD -> "A deflector dish that soaks up hits and slowly recharges while you fly.";
             case CANNON -> "Forward pulse cannon. The relay raiders will notice you now.";
             case CARGO -> "A pressurised hold for long-haul salvage runs and whatever you find out there.";
-            case MINER -> "A ship-scale laser for cutting asteroid ore in Vesper Orbit.";
+            case MINER -> "A ship-scale laser for cutting asteroid ore while in orbit.";
+            case GRAV -> "Fold-space coils for grav jumps between planets and star systems. Needs GRAV power.";
             case HULL -> "Sintered regolith-cobalt plating.";
         };
     }
@@ -160,7 +162,8 @@ public final class ShipyardScreen {
             case SHIELD -> new String[] {"+35 shield", "Regenerates after 4 s", "Uses 8 power"};
             case CANNON -> new String[] {"14 damage x 7 shots/s", "600 m aim-assist cone", "Uses 6 power"};
             case CARGO -> new String[] {"+20 cargo capacity", "No power draw"};
-            case MINER -> new String[] {"Ship mining laser", "+5 hull", "Uses 5 power"};
+            case MINER -> new String[] {"Ship mining laser", "Mines asteroids in orbit", "Uses 5 power"};
+            case GRAV -> new String[] {"Grav drive jump range 12 ly", "Max 2 (second +4 ly)", "Uses 12 power"};
             case HULL -> new String[] {"+30 hull"};
         };
     }
@@ -174,7 +177,8 @@ public final class ShipyardScreen {
             case SHIELD -> new String[] {"+35 shield", "Regenerates"};
             case CANNON -> new String[] {"14 dmg x 7/s", "600 m cone"};
             case CARGO -> new String[] {"+20 cargo", "No power draw"};
-            case MINER -> new String[] {"Mining laser", "+5 hull"};
+            case MINER -> new String[] {"Mining laser", "Mines asteroids"};
+            case GRAV -> new String[] {"12 ly jump range", "GRAV powered"};
             case HULL -> new String[] {"+30 hull"};
         };
     }
@@ -409,6 +413,7 @@ public final class ShipyardScreen {
             case SHIELD -> new float[] {0.42f, 0.6f, 1.0f};
             case CARGO -> new float[] {0.9f, 0.78f, 0.42f};
             case MINER -> new float[] {0.3f, 0.85f, 0.75f};
+            case GRAV -> new float[] {0.66f, 0.52f, 1.0f};
             case POWER -> new float[] {0.55f, 0.95f, 0.45f};
         };
     }

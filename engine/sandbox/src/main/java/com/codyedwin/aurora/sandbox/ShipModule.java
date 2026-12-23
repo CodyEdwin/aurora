@@ -16,7 +16,8 @@ public enum ShipModule {
     SHIELD("Deflector Shield", 5f, 0f, 8f, 0f, 0f, 35f, 0f, 0f, 0, new int[] {2, 1, 0, 2}),
     CARGO("Cargo Bay", 4f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 20, new int[] {3, 0, 0, 1}),
     MINER("Mining Laser", 3f, 0f, 5f, 0f, 0f, 0f, 0f, 0f, 0, new int[] {2, 1, 1, 0}),
-    POWER("Fusion Reactor", 6f, 0f, -26f, 0f, 0f, 0f, 0f, 0f, 0, new int[] {4, 1, 2, 0});
+    POWER("Fusion Reactor", 6f, 0f, -26f, 0f, 0f, 0f, 0f, 0f, 0, new int[] {4, 1, 2, 0}),
+    GRAV("Grav Drive", 5f, 0f, 12f, 0f, 0f, 0f, 0f, 0f, 0, new int[] {4, 2, 1, 1});
 
     public final String displayName;
     public final float mass;

@@ -35,6 +35,10 @@ public final class Environment {
     public boolean skyBodies = true;
     /** When true the sky/fog use the orbit (space) palette; lighting stays driven by sunDir. */
     public boolean space = false;
+    /** v0.8 destination atmosphere tint for space scenes (1,1,1 = Vesper default palette). */
+    public float spaceTintR = 1f, spaceTintG = 1f, spaceTintB = 1f;
+    /** v0.8 surface sky/fog tint for frontier biomes (1,1,1 = Vesper baseline). */
+    public float surfaceSkyTintR = 1f, surfaceSkyTintG = 1f, surfaceSkyTintB = 1f;
     public float gasGiantAzimuthDeg = 24f;
     public float gasGiantElevationDeg = 17f;
     public float gasGiantRadius = 0.115f;
@@ -110,6 +114,14 @@ public final class Environment {
         }
         fogColor.set(horizonColor).scl(0.72f).lerp(zenithColor, 0.25f);
         fogSunColor.set(sunDiscColor).lerp(sunsetColor, 0.45f).scl(0.55f);
+        if (surfaceSkyTintR != 1f || surfaceSkyTintG != 1f || surfaceSkyTintB != 1f) {
+            zenithColor.scl(surfaceSkyTintR, surfaceSkyTintG, surfaceSkyTintB);
+            horizonColor.scl(surfaceSkyTintR, surfaceSkyTintG, surfaceSkyTintB);
+            groundColor.scl(surfaceSkyTintR, surfaceSkyTintG, surfaceSkyTintB);
+            fogColor.scl(surfaceSkyTintR, surfaceSkyTintG, surfaceSkyTintB);
+            fogSunColor.scl(surfaceSkyTintR, surfaceSkyTintG, surfaceSkyTintB);
+            sunLightColor.scl(0.85f + 0.15f * surfaceSkyTintR, 0.85f + 0.15f * surfaceSkyTintG, 0.85f + 0.15f * surfaceSkyTintB);
+        }
         starIntensity = Easing.clamp01((0.6f - e) / 10f) * 1.3f;
         // Fixed exposure used when auto exposure is disabled: calibrated around golden hour.
         fixedExposure = (float) Math.pow(2.0, exposureBiasEV) * 0.62f;
@@ -126,6 +138,13 @@ public final class Environment {
         cloudShadowColor.set(0f, 0f, 0f);
         fogColor.set(0.01f, 0.014f, 0.028f);
         fogSunColor.set(0.02f, 0.03f, 0.05f);
+        if (spaceTintR != 1f || spaceTintG != 1f || spaceTintB != 1f) {
+            zenithColor.scl(spaceTintR, spaceTintG, spaceTintB);
+            horizonColor.scl(spaceTintR, spaceTintG, spaceTintB);
+            groundColor.scl(spaceTintR, spaceTintG, spaceTintB);
+            fogColor.scl(spaceTintR, spaceTintG, spaceTintB);
+            fogSunColor.scl(spaceTintR, spaceTintG, spaceTintB);
+        }
         starIntensity = 1.6f;
         dayFactor = 1f;
         sunDiscColor.set(1.0f, 0.94f, 0.86f).scl(sunIntensity);

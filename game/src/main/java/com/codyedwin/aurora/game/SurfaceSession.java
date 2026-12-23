@@ -22,6 +22,7 @@ import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.sandbox.GatherNode;
 import com.codyedwin.aurora.sandbox.Item;
+import com.codyedwin.aurora.sandbox.Planet;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
@@ -29,6 +30,7 @@ import com.codyedwin.aurora.sandbox.StructureType;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.Hud;
 import com.codyedwin.aurora.ui.UiBatch;
+import com.codyedwin.aurora.world.TerrainProfile;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -61,8 +63,14 @@ public final class SurfaceSession implements Disposable {
         float[] bones;
     }
 
-    public final SurfaceScene world;
-    public final SurfaceSimulation sim;
+    public SurfaceScene world;
+    public SurfaceSimulation sim;
+    /** v0.8: planet currently built for the on-foot surface (Vesper by default). */
+    public Planet currentPlanet;
+    public TerrainProfile terrainProfile = TerrainProfile.VESPER;
+    public String locationName = "HELIOS OUTPOST";
+    private QualitySettings currentQuality;
+    private boolean sandboxPresentation;
     public final Hud hud = new Hud();
     public final TouchInputSource touch = new TouchInputSource();
     private final Content content;
@@ -118,8 +126,10 @@ public final class SurfaceSession implements Disposable {
         this.renderer = renderer;
         this.content = content;
         this.audio = audio;
-        this.world = new SurfaceScene(1867, null);
+        this.world = new SurfaceScene(1867, (com.codyedwin.aurora.physics.CollisionWorld) null);
         this.sim = new SurfaceSimulation(world.collision, world.layout, new Rng(42));
+        this.currentPlanet = com.codyedwin.aurora.sandbox.Universe.fromSeed(1867L).startPlanet();
+        this.terrainProfile = TerrainProfile.VESPER;
         this.ui = new UiBatch(renderer.shaders());
         this.font = FontAtlas.load("ui_font");
         this.fontBold = FontAtlas.load("ui_font_bold");
@@ -138,8 +148,56 @@ public final class SurfaceSession implements Disposable {
      * particles) and event-driven FX particle counts. Safe to call at runtime on preset changes.
      */
     public void applyQuality(QualitySettings quality) {
+        currentQuality = quality;
         world.applyQuality(quality);
         fxScale = Math.max(0.1f, quality.fxScale);
+    }
+
+    /**
+     * v0.8: rebuilds the on-foot world + simulation for a seeded frontier planet (or Vesper for
+     * 0:0). Deterministic per planet: terrain profile, palette/atmosphere, gather-node ring,
+     * outcrops, beacon and fauna come from the catalog profile. No-op when already loaded.
+     */
+    public void loadPlanet(Planet planet) {
+        if (planet == null) {
+            return;
+        }
+        if (currentPlanet != null && currentPlanet.key().equals(planet.key())) {
+            return;
+        }
+        TerrainProfile tp;
+        if (planet.systemId == 0 && planet.id == 0) {
+            tp = TerrainProfile.VESPER;
+        } else {
+            float[] rw = new float[Planet.RAW_ITEMS.length];
+            for (int i = 0; i < rw.length; i++) {
+                rw[i] = planet.rawWeight(Planet.RAW_ITEMS[i]);
+            }
+            int terrainSeed = (int) (planet.seed ^ (planet.seed >>> 19));
+            int enemies = 1 + Math.min(4, planet.raiderCount) + (planet.hazard.severity > 0f ? 1 : 0);
+            tp = TerrainProfile.frontier(terrainSeed, planet.seed, planet.gravity, planet.hazard.severity, planet.hasOcean,
+                    new float[] {planet.terrainR, planet.terrainG, planet.terrainB},
+                    new float[] {planet.accentR, planet.accentG, planet.accentB},
+                    new float[] {planet.skyR, planet.skyG, planet.skyB},
+                    new float[] {planet.oceanR, planet.oceanG, planet.oceanB}, rw, enemies);
+        }
+        currentPlanet = planet;
+        terrainProfile = tp;
+        if (world != null) {
+            world.streamer.dispose();
+        }
+        world = new SurfaceScene(tp, null);
+        world.hideLandingShip = sandboxPresentation;
+        sim = new SurfaceSimulation(world.collision, world.layout, new Rng(42));
+        if (currentQuality != null) {
+            world.applyQuality(currentQuality);
+        }
+        locationName = (planet.systemId == 0 && planet.id == 0) ? "HELIOS OUTPOST"
+                : planet.name.toUpperCase(java.util.Locale.ROOT) + "  |  " + planet.biome.label.toUpperCase(java.util.Locale.ROOT)
+                + " " + planet.kind.name() + " OUTPOST";
+        fx.clear();
+        enemyVisuals.clear();
+        touch.cancelAll();
     }
 
     /**
@@ -147,6 +205,7 @@ public final class SurfaceSession implements Disposable {
      * {@link #populateSandbox} draw the shared world's player-built ships above the landing pad.
      */
     public void setSandboxPresentation(boolean active) {
+        sandboxPresentation = active;
         world.hideLandingShip = active;
     }
 
@@ -755,6 +814,9 @@ public final class SurfaceSession implements Disposable {
             if (p.id == localPlayerId) {
                 continue;
             }
+            if (currentPlanet != null && (p.systemId != currentPlanet.systemId || p.planetId != currentPlanet.id)) {
+                continue;
+            }
             tmpM.idt().translate(p.x, p.y, p.z).rotate(Vector3.Y, -p.yawDeg).scl(1f);
             scene.draw(avatar, tmpM);
         }
@@ -778,6 +840,9 @@ public final class SurfaceSession implements Disposable {
             if (st.type == null) {
                 continue;
             }
+            if (currentPlanet != null && (st.systemId != currentPlanet.systemId || st.planetId != currentPlanet.id)) {
+                continue;
+            }
             float dx = st.x - camX, dz = st.z - camZ;
             if (dx * dx + dz * dz > 260f * 260f) {
                 continue;
@@ -790,12 +855,15 @@ public final class SurfaceSession implements Disposable {
             }
         }
         float t = this.world.elapsed();
-        for (GatherNode node : GatherNode.NODES) {
+        java.util.List<GatherNode> nodes = currentPlanet != null ? currentPlanet.gatherNodes() : GatherNode.NODES;
+        int psys = currentPlanet != null ? currentPlanet.systemId : 0;
+        int pbody = currentPlanet != null ? currentPlanet.id : 0;
+        for (GatherNode node : nodes) {
             float dx = node.x - camX, dz = node.z - camZ;
             if (dx * dx + dz * dz > 120f * 120f) {
                 continue;
             }
-            boolean depleted = world.gatherCooldown(node.id) > 0f;
+            boolean depleted = world.gatherCooldown(psys, pbody, node.id) > 0f;
             String model;
             float scale;
             float tr, tg, tb;
@@ -854,6 +922,9 @@ public final class SurfaceSession implements Disposable {
             }
             // Only ships owned by the local crew are shown (remote snapshots from offline players are kept).
             if (!world.players().containsKey(ship.ownerId)) {
+                continue;
+            }
+            if (currentPlanet != null && (ship.systemId != currentPlanet.systemId || ship.planetId != currentPlanet.id)) {
                 continue;
             }
             float bx = padX, bz = padZ;
@@ -1052,6 +1123,9 @@ public final class SurfaceSession implements Disposable {
 
     @Override
     public void dispose() {
+        if (world != null) {
+            world.streamer.dispose();
+        }
         ui.dispose();
         font.dispose();
         fontBold.dispose();

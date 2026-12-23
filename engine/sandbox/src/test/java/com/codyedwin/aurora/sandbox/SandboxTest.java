@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class SandboxTest {
     @Test
     void catalogHasNineModulesWithCostsAndStarterShipValid() {
-        assertEquals(9, ShipModule.values().length);
+        assertEquals(10, ShipModule.values().length, "v0.8 adds Grav Drive to the nine v0.7 modules");
         for (ShipModule m : ShipModule.values()) {
             assertTrue(m.costMap().size() > 0, m + " needs a resource cost");
             assertTrue(m.mass > 0f);

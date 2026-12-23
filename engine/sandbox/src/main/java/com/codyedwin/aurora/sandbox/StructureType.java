@@ -19,7 +19,13 @@ public enum StructureType {
             1.0f, 0.62f, 0.32f, 1.2f, 14f),
     STARBASE_CORE(Item.STARBASE_CORE, "Starbase Core", "comms_tower", 0.85f,
             "Command spire that unlocks STARBASE SHIPWORKS ship assembly.",
-            0.4f, 0.95f, 1.0f, 2.0f, 24f);
+            0.4f, 0.95f, 1.0f, 2.0f, 24f),
+    EXTRACTOR(Item.EXTRACTOR, "Ore Extractor", "terminal", 1.45f,
+            "Automated rig that pulls raw ore from the planet while you are away. Needs solar power.",
+            0.55f, 0.92f, 1.0f, 1.8f, 14f),
+    CARGO_LINK(Item.CARGO_LINK, "Cargo Link", "beacon_post", 1.05f,
+            "Routes extractor buffer output into the outpost storage net.",
+            1.0f, 0.78f, 0.34f, 1.6f, 13f);
 
     public final Item item;
     public final String displayName;

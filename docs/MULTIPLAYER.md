@@ -1,4 +1,4 @@
-# Multiplayer — Sandbox Protocol (v0.7.0)
+# Multiplayer — Sandbox Protocol (v0.8.0)
 
 Starfall turns the game into a **multiplayer sandbox**: host a shared Vesper world (and now a shared Vesper Orbit)
 and let friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via
@@ -10,8 +10,11 @@ LAN discovery, or by direct IP. The host is authoritative for the world; clients
 > Ship** layer (walk-around interior pose replication, boarding/come aboard/leave, multi-crew gunner + validated gunner
 > volleys, NPC traders/raiders, barter trade, raider commandeering, reactor power replication) are implemented and
 > covered by real-socket loopback tests, including relay survival gather/craft/place/install, shared-orbit and full
-> living-ship multi-crew/docking/trade/commandeer scenarios. Passphrases gate lobby entry; traffic is **not encrypted**
-> yet. Hosting stays peer-to-peer style: any player can host, others join via relay (no port forwarding), LAN discovery
+> living-ship multi-crew/docking/trade/commandeer scenarios. **v0.8 Procedural Frontier** adds host-validated
+> `jump:<systemId>,<planetId>`, `mine:<asteroidId>` and `collect` commands, per-planet structures/outposts/storage,
+> destination-scoped remote ships and shared-belt asteroid state, covered by `FrontierSessionTest` (local host + real
+> relay replication of jumps/outpost production). Passphrases gate lobby entry; traffic is **not encrypted** yet.
+> Hosting stays peer-to-peer style: any player can host, others join via relay (no port forwarding), LAN discovery
 > or direct IP.
 
 ## Modules
@@ -76,7 +79,8 @@ background and lists `host  port  world  players/capacity  code`.
   `shipstarter`, `gather:nodeId`, `craft:recipeId`, `install:MODULE`, `place:STRUCTURE_ITEM`, plus the v0.7 commands
   `interior:x,z,yaw,pitch`, `pilot`, `board:ship,<ownerId>`, `board:npc,<npcId>`, `comeaboard:<playerId>`,
   `leaveaboard`, `sitgunner`, `gunner:<playerId>`, `gunnerfire:dx,dy,dz,targetId`, `trade:<npcId>,<offerId>`,
-  `commandeer:<npcId>`, `power:eng,wpn,shd,grav`) sent over the `COMMAND` packet. Host validation: `orbithit`
+  `commandeer:<npcId>`, `power:eng,wpn,shd,grav`, plus v0.8 `jump:<systemId>,<planetId>`, `mine:<asteroidId>`,
+  `collect`) sent over the `COMMAND` packet. Host validation: `orbithit`
   checks player/raider/damage (0 < damage ≤ 200, dead raiders/captured raiders ignored; ids ≥ 100 address NPC raiders,
   capturing at 0 hull); `orbit:` and `shipstarter` require a flight-ready/creative ship; `gather:` checks node
   cooldown + 3.4 m range; `craft:` checks unlock prerequisites, station (placed Field Fabricator) and inputs
