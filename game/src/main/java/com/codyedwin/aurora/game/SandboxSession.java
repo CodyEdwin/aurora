@@ -914,6 +914,17 @@ public final class SandboxSession implements SharedOrbitLink {
         if (lootShip != null) {
             st.looted.addAll(lootShip.looted);
         }
+        // v1.1 Living Frontier: traffic comms needs the seed/clock, cooldowns, prices and last result.
+        st.worldSeed = world.seed;
+        st.orbitTime = world.orbitTime;
+        st.trafficMessage = world.trafficMessage(localPlayerId);
+        st.trafficAmbush = world.trafficAmbushTimer(localPlayerId);
+        for (com.codyedwin.aurora.sandbox.Traffic.Contact contact : world.trafficForPlayer(localPlayerId)) {
+            if (contact.id >= 0 && contact.id < st.trafficCooldown.length) {
+                st.trafficCooldown[contact.id] = world.trafficCooldown(localPlayerId, contact.id);
+                st.trafficPrice[contact.id] = world.trafficPrice(localPlayerId, contact.id);
+            }
+        }
         return st;
     }
 
@@ -1036,6 +1047,13 @@ public final class SandboxSession implements SharedOrbitLink {
     @Override
     public void requestMine(int asteroidId) {
         submitCommand("mine:" + asteroidId);
+    }
+
+    @Override
+    public void requestHail(int contactId, com.codyedwin.aurora.sandbox.Traffic.Action action) {
+        if (action != null) {
+            submitCommand("hail:" + contactId + "," + action.id);
+        }
     }
 
     @Override

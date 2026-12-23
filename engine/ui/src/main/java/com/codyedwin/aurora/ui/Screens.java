@@ -15,7 +15,7 @@ import java.util.Map;
  */
 public final class Screens {
     /** Displayed engine version label (keep in sync with the Gradle version on release bumps). */
-    public static final String ENGINE_VERSION = "v1.0.1";
+    public static final String ENGINE_VERSION = "v1.1.0";
     public static final String[] PAUSE_ITEMS = {"RESUME", "GRAPHICS", "LOOK SENSITIVITY", "SAVE GAME", "QUIT TO TITLE"};
     public static final int PAUSE_RESUME = 0, PAUSE_GRAPHICS = 1, PAUSE_LOOK = 2, PAUSE_SAVE = 3, PAUSE_QUIT = 4;
 

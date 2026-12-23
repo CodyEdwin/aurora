@@ -24,6 +24,9 @@ public final class OrbitScene {
     private final GpuModel stationModel;
     private final GpuModel asteroidModel;
     private final GpuModel raiderModel;
+    private final GpuModel stationCargoModel;
+    private final GpuModel stationSolarModel;
+    private final GpuModel stationMastModel;
     private final GpuModel[] moduleModels = new GpuModel[ShipModule.values().length];
     private final Matrix4 shipMat = new Matrix4();
     private final Matrix4 tmpMat = new Matrix4();
@@ -32,6 +35,10 @@ public final class OrbitScene {
     public OrbitScene(Content content) {
         planetModel = content.model("planet_vesper");
         stationModel = content.model("relay_station");
+        // v1.1 station collision props reuse existing procedural outpost models around the station.
+        stationCargoModel = content.model("cargo_container");
+        stationSolarModel = content.model("solar_array");
+        stationMastModel = content.model("comms_tower");
         asteroidModel = content.model("asteroid");
         raiderModel = content.model("raider_fighter");
         for (ShipModule m : ShipModule.values()) {
@@ -132,11 +139,35 @@ public final class OrbitScene {
         scene.draw(planetModel, tmpMat, sim.planetTintR, sim.planetTintG, sim.planetTintB, 1f);
         // Relay station slowly rotating with beacon lights (station presence follows the destination profile).
         if (sim.stationPresent) {
+            float stationYaw = OrbitSimulation.stationYawDeg(sim.time);
             tmpMat.idt().translate(OrbitSimulation.STATION_POS)
-                    .rotate(Vector3.Y, 25f + sim.time * 6f)
+                    .rotate(Vector3.Y, stationYaw)
                     .scl(3.4f);
-            scene.draw(stationModel, tmpMat, sim.isVesperDestination() ? 1f : sim.asteroidTintR,
-                    sim.isVesperDestination() ? 1f : sim.asteroidTintG, sim.isVesperDestination() ? 1f : sim.asteroidTintB, 1f);
+            float stR = sim.isVesperDestination() ? 1f : sim.asteroidTintR;
+            float stG = sim.isVesperDestination() ? 1f : sim.asteroidTintG;
+            float stB = sim.isVesperDestination() ? 1f : sim.asteroidTintB;
+            scene.draw(stationModel, tmpMat, stR, stG, stB, 1f);
+            // v1.1 exterior station props share the station frame and spin (matches collision props).
+            for (OrbitSimulation.StationProp prop : OrbitSimulation.stationProps()) {
+                if (prop.model == null || prop.model.isEmpty()) {
+                    continue;
+                }
+                GpuModel model = switch (prop.model) {
+                    case "cargo_container" -> stationCargoModel;
+                    case "solar_array" -> stationSolarModel;
+                    case "comms_tower" -> stationMastModel;
+                    default -> null;
+                };
+                if (model == null) {
+                    continue;
+                }
+                tmpMat.idt().translate(OrbitSimulation.STATION_POS)
+                        .rotate(Vector3.Y, stationYaw)
+                        .translate(prop.localX, prop.localY, prop.localZ)
+                        .rotate(Vector3.Y, prop.yawDeg + sim.time * 8f)
+                        .scl(prop.modelScale);
+                scene.draw(model, tmpMat, stR, stG, stB, 1f);
+            }
         }
         // Asteroid field (distance-culled at 1200 m); the shared mining-belt grid stays aligned across worlds.
         float camX = scene.camera.position.x, camY = scene.camera.position.y, camZ = scene.camera.position.z;

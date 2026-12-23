@@ -6,6 +6,7 @@ import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.TradeOffer;
+import com.codyedwin.aurora.sandbox.Traffic;
 import com.codyedwin.aurora.sandbox.Universe;
 import java.util.ArrayList;
 import java.util.List;
@@ -94,6 +95,13 @@ public interface SharedOrbitLink {
         /** v1.0 interior loot: container ids already emptied on the ship the player is inside. */
         public boolean lootableShip;
         public final java.util.Set<String> looted = new java.util.LinkedHashSet<>();
+        /** v1.1 Living Frontier: world seed, shared orbit clock and traffic comms state. */
+        public long worldSeed;
+        public float orbitTime;
+        public String trafficMessage = "";
+        public float trafficAmbush;
+        public final float[] trafficCooldown = new float[Traffic.CONTACT_COUNT + 1];
+        public final int[] trafficPrice = new int[Traffic.CONTACT_COUNT + 1];
     }
 
     /**
@@ -207,5 +215,11 @@ public interface SharedOrbitLink {
 
     /** Requests a host-validated mining laser shot at a belt asteroid. */
     default void requestMine(int asteroidId) {
+    }
+
+    // ---------------------------------------------------------------- v1.1 Living Frontier hooks
+
+    /** Requests a host-validated comms hail action on an ambient traffic contact. */
+    default void requestHail(int contactId, Traffic.Action action) {
     }
 }

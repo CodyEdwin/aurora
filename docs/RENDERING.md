@@ -193,7 +193,15 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
   no extra point lights, staying inside the MOBILE light budget); interior prompt uses the existing bottom prompt
   plate. New gallery captures: `field_guide`, `fleet`, `interior_loot`, `star_map_moon` (plus refreshed `star_map`
   and `orbit_interior` showing moons/containers).
-- **Deterministic gallery:** 44 images (8 vistas + 36 gameplay/menu/HUD scripts incl. v0.8 star map, jump, mining,
+- **v1.1 Living Frontier visuals:** no shader/pass/texture changes. `OrbitScene` renders ambient traffic hulls
+  through `drawBlueprintShip` (new `patrolCutter`/`minerBarge` blueprints assembled from existing ship-module GLBs) and
+  draws five solid station exterior props (`cargo_container`, `solar_array`, `comms_tower`) parented to the station's
+  rotating frame with destination tint; `OrbitSession` adds call-sign/role/distance HUD plates, coloured cockpit radar
+  blips and `HIT_STATION` spark/FX bursts. `CommsScreen` and `OutpostScreen` are pure `UiBatch` quads + font atlases
+  (scrim, terminal panels, list rows, detail cards, status lines, action/cycle buttons), fitting the 720p mobile
+  budget with no extra point lights. New gallery captures: `traffic_comms`, `traffic_lanes`, `outpost_rigs`.
+- **Deterministic gallery:** 47 images (8 vistas + 39 gameplay/menu/HUD scripts incl. v0.8 star map, jump, mining,
   frontier surface, outpost v2; v0.9 background select, contracts, career/skills, crew, market, contraband scan and
-  colonist outpost; v1.0 field guide, fleet, interior loot and moon star map), all checked by `tools/qc/ImgCheck`
+  colonist outpost; v1.0 field guide, fleet, interior loot and moon star map; v1.1 comms traffic, lane contact and
+  outpost rigs), all checked by `tools/qc/ImgCheck`
   (mean luma, tonal spread, saturation, edge density, clip high/low, bright fraction).

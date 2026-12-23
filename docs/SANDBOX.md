@@ -1,5 +1,45 @@
-# Survival Crafting, Starbases, STARBASE SHIPWORKS, Living Ship, Procedural Frontier, Paths & A Living Universe (v1.0.0)
+# Survival Crafting, Starbases, STARBASE SHIPWORKS, Living Ship, Procedural Frontier, Paths, A Living Universe & Living Frontier (v1.1.0)
 
+> **v1.1.0 additions (Living Frontier)**
+> - **Ambient lane traffic & COMMS ARRAY:** `Traffic` (engine:sandbox) deterministically seeds five contacts per
+>   world's orbit from the world seed, system and planet — TRADER (Free Traders hauler, sells 2 legal goods),
+>   PATROL (Helios Authority cutter, voluntary contraband scan), MINER (raw ore ×3), SMUGGLER (Blackwake, 1
+>   contraband) and RAIDER (corsair, credit toll or DEFY). Names, call signs, goods, prices, lane radii/altitudes and
+>   angular speeds all derive from the seed; `Traffic.orbitPose` moves them with the shared orbit clock.
+>   `ShipBlueprint.patrolCutter()`/`minerBarge()` give the patrol and miner distinct hulls. In orbit press `H` or tap
+>   **COMMS [H]** (top-right stack below GUIDE) to open `CommsScreen`: contacts list with distance/cooldown, dossier,
+>   offer, host status, primary action and DEFY for raiders (`W/S`, `Enter`/`E`, `2`/`D`, `H`/`Esc`; mouse/touch rows
+>   and buttons). Host `hailBlockReason`/`hailTraffic` + `hail:<contactId>,<action>` validate pilot seat on your own
+>   orbiting ship, 1400 m comms range, contact kind and cooldown (22 s, or 60 s for toll/defy). Effects: TRADE buys 2
+>   legal goods at market price (credits, cargo hold, Free Traders +1); SCAN runs the shared deterministic
+>   contraband inspection (CLEAN +2 Authority, CAUGHT fine/confiscate + Authority −8, PASSED Smuggling XP + Blackwake
+>   +1); BUY_ORE adds 3 raw crafting items for credits; BUY_CONTRABAND adds 1 contraband for credits with a cargo slot
+>   and Smuggling XP; PAY_TOLL spends credits for 60 s stand-down; DEFY revives the whole corsair wing, sets a 60 s
+>   ambush timer (+25 cr per raider kill, Authority +3). `trafficMessage` carries the result line; optional `J|`
+>   (ambush + base64 message) and `X|` (cooldown) snapshot rows persist/replicate it with legacy-compatible loads;
+>   traffic contacts render from their blueprints with HUD call-sign/role/distance markers and cockpit radar blips.
+> - **Station collision props:** `OrbitSimulation.stationProps()` defines deterministic spheres in the relay
+>   station's rotating frame — core spine (r=40), eight habitat-ring segments, four solar-wing volumes — plus five
+>   visible exterior props drawn by `OrbitScene` from existing models (2× `cargo_container`, 2× `solar_array`,
+>   `comms_tower`). `stationYawDeg(time)` is shared by render and collision; `stationPropWorld` gives world centres.
+>   Impact pushes the ship clear with two relaxation passes, deals 14 damage on a 1.2 s cooldown and emits
+>   `OrbitEvent.Type.HIT_STATION` (sparks, low-pitched impact, `STATION COLLISION - HULL DAMAGE` HUD status). Volumes
+>   are spaced to avoid trapping ships and disappear with the station when `stationPresent` is false.
+> - **Per-rig extractor selection & OUTPOST CONTROL:** `Structure.rigResource` stores an extractor's chosen raw
+>   resource (null = planet primary); `extractorRigs(sys, body)` returns rigs in id order and the first
+>   `outpostPoweredExtractors` are powered. `rigResource(st)`/`rigRateMultiplier(st)` yield 1.0× for the primary
+>   resource and fall toward 0.4× for scarcer profile resources by relative planet wealth. `rigCycleBlockReason` +
+>   `cycleRigResource`/`setRigResource` back `rig:<structureId>` (cycle) and `rig:<structureId>,<itemId>` (surface,
+>   same world, extractor only). `PlanetBase.buffers`/`rigCarry` hold per-resource buffers (total cap 30) and fractional
+>   carry while the legacy `buffer`/`bufferItem`/`carry` remain synced mirrors; `stepOutposts` produces each powered
+>   rig's resource, Cargo Links route every buffered resource into storage and overflow goes to the per-resource
+>   buffers. `T|` rows append an optional 11th rig-resource column; `B|` rows append optional 11th buffer and 12th
+>   carry maps (legacy 7–10 column rows still load). Press `O` or the Android **OUTPOST [O]** button (six-button
+>   on-foot column: CRAFT 132, SHIPWORKS 172, COLLECT 212, CAREER 252, GUIDE 292, OUTPOST 332, all 36 high at 40 px
+>   pitch; touch vitals start at `h-342*s`) to open `OutpostScreen`: rigs with POWERED/UNPOWERED + yield %, current
+>   resource, planet header, outpost summary, selected-rig card, extractor buffer and outpost storage lists, status
+>   line and `CYCLE RIG RESOURCE [ENTER]` button; `W/S`/click selects, `Enter`/click cycles, `O`/`Esc`/CLOSE closes.
+>
 > **v1.0.0 additions (A Living Universe)**
 > - **Field Guide / First Flight:** press `F1` (or tap the GUIDE button — on-foot Android column below CAREER, orbit
 >   button stack below CAREER) to open the Field Guide overlay. Four chapters / 13 ordered steps walk from background

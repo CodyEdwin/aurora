@@ -1,5 +1,66 @@
 # Changelog
 
+## 1.1.0 — 2026-12-23
+### Added — Living Frontier
+- **Ambient lane traffic in every orbit:** `Traffic` (engine:sandbox) deterministically seeds five
+  contacts per world from the world seed, system and planet — a Free Traders hauler, a Helios Authority
+  patrol cutter, an independent mining barge, a Blackwake smuggler and a corsair raider — with unique
+  names, call signs, offers, prices, lane radii, altitudes and angular speeds. `ShipBlueprint` gains
+  `patrolCutter()` and `minerBarge()` hulls. Contacts render as blueprint ships in `OrbitScene`, get
+  call-sign/role/distance world markers in the HUD and coloured blips on the cockpit radar, moving
+  deterministically with the shared orbit clock.
+- **COMMS ARRAY & hailing (`H` or the COMMS button):** a sixth top-right orbit HUD button opens the
+  `CommsScreen` overlay (also reachable with `H`): live contact list with distance/cooldown, selected
+  contact dossier, offer line, host-authoritative status and action buttons. Keyboard: `W/S` select,
+  `Enter` hail, `2`/`D` DEFY corsairs, `H`/`Esc` close; mouse/touch rows and buttons share the same
+  static geometry tested at 1280×720, 1604×720 and 1920×1080. Hailing requires piloting an orbiting ship
+  within 1400 m of the contact and is rejected while walking the interior or aboard another vessel.
+- **Host-validated hail actions (`hail:<contactId>,<action>`):** traders sell two units of legal cargo
+  at market price (credits + cargo space checked, Free Traders standing +1); patrol cutters run a
+  voluntary contraband scan (clean pass is CLEAN +2 Authority standing, contraband uses the same
+  deterministic caught/fooled check as the outpost checkpoint with fines/confiscation or Smuggling XP);
+  miners sell three raw-resource units for credits; smugglers sell one contraband unit off the books
+  (cargo slot + credits, raises scan risk); raiders demand a credit toll (60 s stand-down, Blackwake
+  +1) or can be defied — defying scrambles the whole corsair wing for 60 s, grants +3 Authority
+  standing and pays 25 cr per raider kill during the ambush. Contacts cool down for 22 s (60 s after a
+  toll/defy); every outcome writes a host-authoritative message and log entry.
+- **Traffic replication & snapshots:** `SharedOrbitLink.LocalState` now carries `worldSeed`, `orbitTime`,
+  `trafficMessage`, `trafficAmbush`, and per-contact `trafficCooldown`/`trafficPrice`;
+  `SandboxSession.requestHail` sends `hail:` commands over the normal host channel. Cooldowns, ambush
+  timers and the last comms result persist in optional `J|`/`X|` snapshot rows so host and clients stay
+  in sync and saves round-trip deterministically; legacy snapshots load with clear channels.
+- **Solid station collision props:** `OrbitSimulation.StationProp` adds deterministic collision spheres
+  in the relay station's rotating frame — core spine, eight habitat-ring segments and four solar wing
+  volumes that wrap the existing model, plus five visible exterior props rendered by `OrbitScene` with
+  existing procedural models (two cargo containers, two solar arrays and a comms mast). Flying into any
+  prop pushes the ship clear (two relaxation passes), deals 14 damage with a 1.2 s cooldown and emits
+  `HIT_STATION` sparks, low-pitched impact audio and a "STATION COLLISION - HULL DAMAGE" HUD status.
+  Volume spacing avoids trapping a ship between adjacent props; props vanish with the station on
+  destinations without one.
+- **Per-rig extractor selection:** each Ore Extractor can now choose its output raw resource from the
+  planet's richness profile. `SandboxWorld.extractorRigs`, `rigResource`, `rigRateMultiplier` (1.0× for
+  the primary resource, falling to 0.4× for scarce ones weighted by planet wealth),
+  `rigCycleBlockReason`, `cycleRigResource` and `setRigResource` back the host-validated
+  `rig:<structureId>` (cycle) and `rig:<structureId>,<itemId>` commands (surface, same world, extractor
+  only). Solar power supplies rigs in id order. `PlanetBase` gains per-resource `buffers`/`rigCarry`
+  while keeping the legacy `buffer`/`bufferItem`/`carry` mirrors; Cargo Links route every buffered
+  resource into storage and mixed rigs produce simultaneously. `T|` rows append an optional rig-resource
+  column and `B|` rows append optional buffer/carry maps; legacy snapshots keep working.
+- **OUTPOST CONTROL overlay (`O` / on-foot OUTPOST button):** a new full-screen `OutpostScreen` shows the
+  world header, one-line status, solar/powered/link/tier readout, every extractor rig with its selected
+  resource, power state and yield multiplier, plus the extractor buffer and outpost storage lists. The
+  selected rig can be cycled through the planet's profile with `Enter`/click/tap (`W/S`/`Up/Down` or
+  click selects a rig; `O`/`Esc`/CLOSE closes). The Android on-foot shortcut column now has six buttons
+  (CRAFT, SHIPWORKS, COLLECT, CAREER, GUIDE, OUTPOST) with tighter 40 px pitch; vitals move to sit
+  between the column and the stick so nothing overlaps.
+
+### Verification
+- **210 JUnit tests** pass (+23): `TrafficTest` (7), `RigsTest` (5), `StationPropsTest` (4),
+  `CommsScreenTest` (2), `OutpostScreenTest` (3), `TrafficSessionTest` (2, local-host + real Netty relay
+  e2e for hails, cooldowns, messages, ambush and rig selection), plus existing regressions unchanged.
+- 47-image deterministic gallery (+ `traffic_comms`, `traffic_lanes`, `outpost_rigs`); glslcheck 25/25.
+- Version 1.1.0 / versionCode 13.
+
 ## 1.0.1 — 2026-12-23
 ### Fixed
 - **On-foot touch look no longer inverted:** `TouchInputSource` now converts screen-Y touch deltas to the

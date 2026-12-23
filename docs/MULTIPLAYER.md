@@ -1,4 +1,4 @@
-# Multiplayer — Sandbox Protocol (v1.0.0)
+# Multiplayer — Sandbox Protocol (v1.1.0)
 
 Starfall turns the game into a **multiplayer sandbox**: host a shared Vesper world (and now a shared Vesper Orbit)
 and let friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via
@@ -16,7 +16,11 @@ LAN discovery, or by direct IP. The host is authoritative for the world; clients
 > relay replication of jumps/outpost production). **v0.9 Paths & Paychecks** and **v1.0 A Living Universe** add
 > host-validated `ship:<id>` fleet switching and `loot:<containerId>` interior searches, with the Field Guide next
 > objective and opened-container state replicated in `LocalState` (`CareerSessionTest`, `FleetSessionTest`,
-> `LootSessionTest`). Passphrases gate lobby entry; traffic is **not encrypted** yet.
+> `LootSessionTest`). **v1.1 Living Frontier** adds host-validated `hail:<contactId>,<action>` traffic hails (trades,
+> patrol scans, ore/contraband sales, corsair tolls/defy ambushes) and `rig:<id>` / `rig:<id>,<item>` extractor rig
+> selection; `LocalState` carries `worldSeed`, `orbitTime`, `trafficMessage`, `trafficAmbush` and per-contact
+> cooldown/price arrays, and optional `J|`/`X|` snapshot rows persist comms state (`TrafficSessionTest`, local host +
+> real relay e2e). Passphrases gate lobby entry; traffic is **not encrypted** yet.
 > Hosting stays peer-to-peer style: any player can host, others join via relay (no port forwarding), LAN discovery
 > or direct IP.
 
@@ -109,17 +113,24 @@ background and lists `host  port  world  players/capacity  code`.
   room; `huntbounty` requires surface + cooldown. v1.0 validation: `ship:<id>` requires an owned non-active hull, no
   other vessel boarded, not mid-interior, pilot seat in orbit and the target in the same system/planet; `loot:<id>`
   requires being interior on a player-owned hull, a container that exists on that hull's layout, within 2.4 m of its
-  deck spot and not yet looted (NPC ships reject as "Board a ship first"). Invalid or tampered client commands are
-  rejected without mutating state (covered by `CareerSessionTest`, `FleetSessionTest`, `LootSessionTest`).
+  deck spot and not yet looted (NPC ships reject as "Board a ship first"). v1.1 validation: `hail:<id>,<action>`
+  requires piloting your own orbiting ship within 1400 m of a valid contact for the current orbit, an action valid
+  for that contact kind, no active channel cooldown, and (for purchases/tolls) credits, trade cargo space or cargo
+  room as applicable — the outcome (accepted or rejected) is written to `trafficMessage` and always returns true so
+  the message broadcasts; `rig:<id>` / `rig:<id>,<item>` requires being on the surface of the rig's planet, not in
+  orbit or an interior, an extractor structure there and (for explicit selection) a raw resource from that planet's
+  profile. Invalid commands never mutate state (covered by `CareerSessionTest`, `FleetSessionTest`, `LootSessionTest`,
+  `TrafficSessionTest`).
 - **Lobby handshake:** `JOIN_REQUEST {name, code}` → `JOIN_ACCEPT {playerId, worldName, seed, capacity, creative}`
   + `SNAPSHOT` (full deterministic `SandboxWorld.save()` text), or `JOIN_REJECT {reason}` for a wrong code or a full
   lobby. `NetHost` drops rejected relay slots without closing the shared relay link.
 - **State snapshots:** `SandboxWorld.save()` is a deterministic text snapshot (`SANDBOX1` header, players with legacy
   resources + `I|` crafting inventory + `C|` crafted history + v0.9 `E|/F|/Y|/Q|/H|` career rows + v1.0 `V|` guide
-  counters, `time=` career clock,
-  props with physics state, ships with
+  counters, `time=` career clock, optional v1.1 `J|` (traffic ambush + last comms message) and `X|` (comms cooldown)
+  rows, props with physics state, ships with
   pose/throttle/blueprint + optional `L|` looted-container row, orbit clock/kills and `O|` raider rows, `T|` placed
-  structures and `G|` gather cooldowns). The
+  structures (optional 11th rig-resource column for extractors), `B|` outpost bases (optional 11th per-resource buffer
+  and 12th per-resource carry maps) and `G|` gather cooldowns). The
   host broadcasts a fresh snapshot at 10 Hz whenever the world is dirty (commands, joins, host movement, orbit hits)
   and immediately after each accepted command; while any ship is in orbit it also marks the world dirty every 0.25 s so
   raider HP/respawn/pose and remote ships stay current. Clients replace their world view with the latest snapshot and
@@ -221,12 +232,19 @@ background and lists `host  port  world  players/capacity  code`.
   host-validated `ship:<id>` commands replicated through existing `A|`/`S|` rows plus the active-ship relaunch path;
   interior loot uses host-validated `loot:<containerId>` with opened ids replicated in `LocalState.looted` and the
   optional `L|` snapshot row; moons are landable destinations for every peer.
+- v1.1 Living Frontier is live in co-op: ambient traffic lanes are deterministic from the host-shared world seed,
+  system, body and orbit clock on every peer; traffic hails (`hail:<id>,<action>`) are host-validated with outcomes
+  written to `LocalState.trafficMessage` and cooldown/ambush timers persisted in optional `J|`/`X|` rows; extractor
+  rig selection (`rig:`) replicates through the 11th `T|` column and mixed buffers/carries through extra `B|` fields;
+  station collision props are local flight collisions resolved identically on every client.
 - Remaining limits: trade is a seeded per-location market (four goods, unlimited supply) with no player-to-player
-  credit transfer yet; NPC trader raids are a host-validated action rather than full trader combat AI; stations in
-  interiors are walk-through props; passengers do not get a helm/flight HUD aboard another ship; NPC traffic patrols
-  deterministically; owned hulls do not fly in formation/escort; loot containers exist on player hulls only (NPC
-  ships are not lootable) and yield items only; Field Guide progress is derived from state rather than a scripted
-  tutorial/quest log; relay traffic is still unencrypted and lobbies have no room password yet.
+  credit transfer yet; NPC trader raids are a host-validated action rather than full trader combat AI; station
+  collision uses sphere clusters rather than mesh-accurate volumes; stations in interiors are walk-through props;
+  passengers do not get a helm/flight HUD aboard another ship; traffic hails are comms-menu actions (no dialogue
+  trees, escorts or boardable civilian AI); owned hulls do not fly in formation/escort; loot containers exist on
+  player hulls only (NPC ships are not lootable) and yield items only; Cargo Links route only to local outpost
+  storage (no multi-hop inter-outpost networks yet); Field Guide progress is derived from state rather than a
+  scripted tutorial/quest log; relay traffic is still unencrypted and lobbies have no room password yet.
 - Commands and chat are trusted from the host's perspective; add per-player permissions/rate limits and optional
   password-authenticated TLS for public relays.
 - Full snapshots at 10 Hz are fine for small sandbox worlds; switch to entity deltas/dirty sets when prop/ship counts

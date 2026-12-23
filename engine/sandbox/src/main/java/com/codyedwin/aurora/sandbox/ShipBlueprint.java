@@ -336,6 +336,39 @@ public final class ShipBlueprint {
         return bp;
     }
 
+    /** v1.1 ambient Helios Authority patrol cutter: fast interceptor with twin cannons. */
+    public static ShipBlueprint patrolCutter() {
+        ShipBlueprint bp = new ShipBlueprint();
+        bp.name = "Patrol Cutter";
+        bp.cells.put(key(0, 0, 0), ShipModule.COCKPIT);
+        bp.cells.put(key(0, 0, 1), ShipModule.HULL);
+        bp.cells.put(key(0, 0, -1), ShipModule.ENGINE);
+        bp.cells.put(key(1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(-1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(0, 1, 0), ShipModule.SHIELD);
+        bp.cells.put(key(1, 0, -1), ShipModule.CANNON);
+        bp.cells.put(key(-1, 0, -1), ShipModule.CANNON);
+        bp.cells.put(key(0, -1, 1), ShipModule.THRUSTER);
+        return bp;
+    }
+
+    /** v1.1 independent mining barge: broad cargo hull with a belt mining laser. */
+    public static ShipBlueprint minerBarge() {
+        ShipBlueprint bp = new ShipBlueprint();
+        bp.name = "Prospector Barge";
+        bp.cells.put(key(0, 0, 0), ShipModule.COCKPIT);
+        bp.cells.put(key(0, 0, 1), ShipModule.HULL);
+        bp.cells.put(key(0, 0, -1), ShipModule.HULL);
+        bp.cells.put(key(0, 0, -2), ShipModule.ENGINE);
+        bp.cells.put(key(1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(-1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(0, 1, 0), ShipModule.SHIELD);
+        bp.cells.put(key(0, -1, 0), ShipModule.CARGO);
+        bp.cells.put(key(0, -1, 1), ShipModule.CARGO);
+        bp.cells.put(key(1, 0, -1), ShipModule.MINER);
+        return bp;
+    }
+
     /** NPC trader hauler: two reactors, shields and a cargo hold (fills the cargo interior room). */
     public static ShipBlueprint traderHauler() {
         ShipBlueprint bp = new ShipBlueprint();

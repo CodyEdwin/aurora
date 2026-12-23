@@ -43,26 +43,31 @@ public final class SandboxHud {
     public String locationName = "HELIOS OUTPOST";
 
     public static float[] craftTouchRect(float w, float h, float s) {
-        return new float[] {26f * s, 138f * s, 132f * s, 38f * s};
+        return new float[] {26f * s, 132f * s, 132f * s, 36f * s};
     }
 
     public static float[] shipTouchRect(float w, float h, float s) {
-        return new float[] {26f * s, 184f * s, 132f * s, 38f * s};
+        return new float[] {26f * s, 172f * s, 132f * s, 36f * s};
     }
 
     /** v0.8 BASE storage collect button (Android on-foot overlay, below SHIPWORKS). */
     public static float[] collectTouchRect(float w, float h, float s) {
-        return new float[] {26f * s, 230f * s, 132f * s, 38f * s};
+        return new float[] {26f * s, 212f * s, 132f * s, 36f * s};
     }
 
     /** v0.9 CAREER shortcut button (Android on-foot overlay, below COLLECT). */
     public static float[] careerTouchRect(float w, float h, float s) {
-        return new float[] {26f * s, 276f * s, 132f * s, 38f * s};
+        return new float[] {26f * s, 252f * s, 132f * s, 36f * s};
     }
 
     /** v1.0 FIELD GUIDE shortcut button (Android on-foot overlay, below CAREER). */
     public static float[] guideTouchRect(float w, float h, float s) {
-        return new float[] {26f * s, 322f * s, 132f * s, 38f * s};
+        return new float[] {26f * s, 292f * s, 132f * s, 36f * s};
+    }
+
+    /** v1.1 OUTPOST shortcut button (Android on-foot overlay, below GUIDE). */
+    public static float[] outpostTouchRect(float w, float h, float s) {
+        return new float[] {26f * s, 332f * s, 132f * s, 36f * s};
     }
 
     /** v1.0 next-objective card (top-centre, between the session header and the crew roster). */
@@ -148,8 +153,8 @@ public final class SandboxHud {
         // ---- Android on-foot shortcut buttons (CRAFT / SHIPWORKS) ----
         if (showTouchButtons) {
             float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s), collectTouchRect(w, h, s), careerTouchRect(w, h, s),
-                    guideTouchRect(w, h, s)};
-            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]", "COLLECT [V]", "CAREER [K]", "GUIDE [F1]"};
+                    guideTouchRect(w, h, s), outpostTouchRect(w, h, s)};
+            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]", "COLLECT [V]", "CAREER [K]", "GUIDE [F1]", "OUTPOST [O]"};
             for (int i = 0; i < rects.length; i++) {
                 float[] r = rects[i];
                 b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.72f);
@@ -212,7 +217,8 @@ public final class SandboxHud {
         }
         // ---- bottom-left: vitals (lifted above the touch stick on Android) ----
         if (sim != null) {
-            float vx = 26f * s, vy = showTouchButtons ? h - 350f * s : h - 106f * s;
+            // On touch, vitals sit between the six-button shortcut column (ends 368*s) and the stick top.
+            float vx = 26f * s, vy = showTouchButtons ? h - 342f * s : h - 106f * s;
             font.draw(b, "HP", vx, vy, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
             bar(b, vx + 34f * s, vy + 5f * s, 170f * s, 6f * s, sim.stats.health / sim.stats.maxHealth, Palette.GREEN, 0.95f);
             font.draw(b, "SHD", vx, vy + 26f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);

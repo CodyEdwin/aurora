@@ -26,6 +26,8 @@ import com.codyedwin.aurora.sandbox.ShipLoot;
 import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.TradeOffer;
+import com.codyedwin.aurora.sandbox.Traffic;
+import com.codyedwin.aurora.ui.CommsScreen;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.OrbitHud;
 import com.codyedwin.aurora.ui.Palette;
@@ -129,6 +131,18 @@ public final class OrbitSession implements Disposable {
     private final Matrix4 walkShipRot = new Matrix4();
     private final Matrix4 walkLocalRot = new Matrix4();
     private final Vector3 walkDir = new Vector3();
+
+    // ---- v1.1 Living Frontier: ambient lane traffic & comms ----
+    private static final class TrafficView {
+        Traffic.Contact contact;
+        float x, y, z, yawDeg;
+    }
+
+    private final CommsScreen.State commsState = new CommsScreen.State();
+    private boolean commsOpen;
+    private final List<Traffic.Contact> trafficContacts = new ArrayList<>();
+    private final List<TrafficView> trafficViews = new ArrayList<>();
+    private int trafficLocationKey = Integer.MIN_VALUE;
 
     // ---- v0.8 Procedural Frontier: star map, grav travel, asteroid mining ----
     private final StarMapScreen.State starMapState = new StarMapScreen.State();
@@ -309,6 +323,25 @@ public final class OrbitSession implements Disposable {
 
     /** Accepts a mouse/touch click anywhere on the orbit UI; returns true when consumed. */
     public boolean handleUiClick(float mx, float my, float w, float h, float s) {
+        if (commsOpen) {
+            updateCommsState();
+            int hit = CommsScreen.hitTest(mx, my, w, h, s, commsState);
+            if (hit >= CommsScreen.HIT_ROW_BASE && hit < CommsScreen.HIT_ROW_BASE + commsState.rows.size()) {
+                commsSelect(hit - CommsScreen.HIT_ROW_BASE);
+            } else if (hit == CommsScreen.HIT_ACTION) {
+                commsAction(false);
+            } else if (hit == CommsScreen.HIT_ALT) {
+                commsAction(true);
+            } else if (hit == CommsScreen.HIT_CLOSE) {
+                commsOpen = false;
+                audio.play(SoundId.UI_CLICK, 0.5f, 0.9f);
+            }
+            return true;
+        }
+        if (OrbitHud.commsButtonAt(mx, my, w, h, s)) {
+            toggleComms();
+            return true;
+        }
         if (OrbitHud.guideButtonAt(mx, my, w, h, s)) {
             guideOpenRequested = true;
             return true;
@@ -386,6 +419,22 @@ public final class OrbitSession implements Disposable {
 
     /** Keyboard shortcuts routed from the game's input processor while in ORBIT. */
     public boolean handleKey(int keycode) {
+        if (commsOpen) {
+            switch (keycode) {
+                case com.badlogic.gdx.Input.Keys.UP, com.badlogic.gdx.Input.Keys.W -> commsSelect(commsState.selected - 1);
+                case com.badlogic.gdx.Input.Keys.DOWN, com.badlogic.gdx.Input.Keys.S -> commsSelect(commsState.selected + 1);
+                case com.badlogic.gdx.Input.Keys.ENTER, com.badlogic.gdx.Input.Keys.SPACE, com.badlogic.gdx.Input.Keys.E,
+                     com.badlogic.gdx.Input.Keys.NUMPAD_ENTER -> commsAction(false);
+                case com.badlogic.gdx.Input.Keys.NUM_2, com.badlogic.gdx.Input.Keys.D -> commsAction(true);
+                case com.badlogic.gdx.Input.Keys.ESCAPE, com.badlogic.gdx.Input.Keys.BACK, com.badlogic.gdx.Input.Keys.H -> {
+                    commsOpen = false;
+                    audio.play(SoundId.UI_CLICK, 0.5f, 0.9f);
+                }
+                default -> {
+                }
+            }
+            return true;
+        }
         if (keycode == com.badlogic.gdx.Input.Keys.M) {
             toggleStarMap();
             return true;
@@ -409,6 +458,10 @@ public final class OrbitSession implements Disposable {
                 default -> {
                 }
             }
+            return true;
+        }
+        if (keycode == com.badlogic.gdx.Input.Keys.H) {
+            toggleComms();
             return true;
         }
         if (keycode == com.badlogic.gdx.Input.Keys.X) {
@@ -651,7 +704,8 @@ public final class OrbitSession implements Disposable {
         } else {
             localState = null;
         }
-        InputState modeIn = starMapOpen ? neutralInput : in;
+        refreshTraffic();
+        InputState modeIn = starMapOpen || commsOpen ? neutralInput : in;
         updateMode(dt, modeIn);
         updateMining(dt, modeIn);
         processEvents();
@@ -717,6 +771,7 @@ public final class OrbitSession implements Disposable {
                     dockPanelOpen = false;
                     dockPassengerPanel = false;
                     starMapOpen = false;
+                    commsOpen = false;
                     snapCamera();
                     spot("ARRIVED: " + sim.planetName.toUpperCase(Locale.ROOT) + "  |  "
                             + sim.systemName.toUpperCase(Locale.ROOT) + " SYSTEM", 4f);
@@ -740,7 +795,8 @@ public final class OrbitSession implements Disposable {
     /** Selects the nearest live shared-belt asteroid in range and handles mining input. */
     private void updateMining(float dt, InputState in) {
         mineTargetId = -1;
-        if (link == null || localState == null || interiorMode || isAboardOther() || starMapOpen || dockPanelOpen) {
+        if (link == null || localState == null || interiorMode || isAboardOther() || starMapOpen || commsOpen
+                || dockPanelOpen) {
             return;
         }
         float best = SandboxWorld.MINE_RANGE * SandboxWorld.MINE_RANGE;
@@ -846,6 +902,181 @@ public final class OrbitSession implements Disposable {
             p.r = 0.35f; p.g = 0.95f; p.b = 1.0f;
             p.additive = true;
         }
+    }
+
+    public boolean isCommsOpen() {
+        return commsOpen;
+    }
+
+    /** v1.1: rebuilds deterministic traffic contacts/poses and the comms panel view state. */
+    private void refreshTraffic() {
+        if (link == null || localState == null || localState.universe == null) {
+            trafficContacts.clear();
+            trafficViews.clear();
+            trafficLocationKey = Integer.MIN_VALUE;
+            commsState.online = false;
+            commsState.rows.clear();
+            return;
+        }
+        int locKey = (localState.systemId * 31 + localState.planetId) * 31
+                ^ (int) (localState.worldSeed ^ (localState.worldSeed >>> 32));
+        if (locKey != trafficLocationKey) {
+            trafficLocationKey = locKey;
+            trafficContacts.clear();
+            trafficContacts.addAll(Traffic.contactsFor(localState.universe, localState.systemId,
+                    localState.planetId, localState.worldSeed));
+            commsOpen = false;
+        }
+        float[] pose = new float[4];
+        trafficViews.clear();
+        for (Traffic.Contact c : trafficContacts) {
+            Traffic.orbitPose(c, localState.orbitTime, pose);
+            TrafficView v = new TrafficView();
+            v.contact = c;
+            v.x = pose[0];
+            v.y = pose[1];
+            v.z = pose[2];
+            v.yawDeg = pose[3];
+            trafficViews.add(v);
+        }
+        updateCommsState();
+    }
+
+    private static boolean commsFailure(String msg) {
+        if (msg == null) {
+            return false;
+        }
+        return msg.startsWith("REJECTED") || msg.startsWith("CHANNEL BUSY") || msg.startsWith("OUT OF COMMS")
+                || msg.startsWith("UNKNOWN") || msg.startsWith("ACTION UNAVAILABLE")
+                || msg.startsWith("TAKE THE PILOT SEAT") || msg.startsWith("LAUNCH TO ORBIT")
+                || msg.startsWith("ONLY THE SHIP'S HELM") || msg.startsWith("TRADE REJECTED");
+    }
+
+    /** Refreshes the comms panel data from live traffic contacts, poses and host-replicated state. */
+    private void updateCommsState() {
+        boolean online = link != null && localState != null && !trafficContacts.isEmpty();
+        commsState.online = online;
+        commsState.rows.clear();
+        if (!online) {
+            return;
+        }
+        for (int i = 0; i < trafficContacts.size() && i < trafficViews.size(); i++) {
+            Traffic.Contact c = trafficContacts.get(i);
+            TrafficView v = trafficViews.get(i);
+            CommsScreen.Row row = new CommsScreen.Row();
+            row.contactId = c.id;
+            row.name = c.name;
+            row.role = c.roleLabel();
+            row.callSign = c.callSign;
+            row.kind = c.kind;
+            row.dist = sim.position.dst(v.x, v.y, v.z);
+            row.cooldown = c.id < localState.trafficCooldown.length ? localState.trafficCooldown[c.id] : 0f;
+            commsState.rows.add(row);
+        }
+        if (commsState.selected < 0) {
+            commsState.selected = 0;
+        }
+        if (commsState.selected >= commsState.rows.size()) {
+            commsState.selected = commsState.rows.size() - 1;
+        }
+        CommsScreen.Row row = commsState.rows.get(commsState.selected);
+        Traffic.Contact c = trafficContacts.get(commsState.selected);
+        int price = c.id < localState.trafficPrice.length ? localState.trafficPrice[c.id] : 0;
+        commsState.title = c.name;
+        commsState.role = c.roleLabel();
+        commsState.faction = c.faction.displayName;
+        commsState.detail = c.hailLine;
+        commsState.offer = Traffic.offerSummary(c, price);
+        commsState.actionLabel = c.primaryAction().label + "  [ENTER]";
+        Traffic.Action alt = c.altAction();
+        commsState.altLabel = alt == null ? "" : alt.label + "  [2]";
+        float cd = c.id < localState.trafficCooldown.length ? localState.trafficCooldown[c.id] : 0f;
+        commsState.actionEnabled = cd <= 0f;
+        commsState.altEnabled = cd <= 0f;
+        commsState.cooldownLine = cd > 0f ? String.format(Locale.ROOT, "CHANNEL COOLDOWN %.0fs", Math.ceil(cd)) : "";
+        commsState.ambushLine = localState.trafficAmbush > 0f
+                ? String.format(Locale.ROOT, "CORSAIR AMBUSH ACTIVE %.0fs  |  +%d CR PER KILL",
+                Math.ceil(localState.trafficAmbush), SandboxWorld.TRAFFIC_AMBUSH_KILL_CREDITS) : "";
+        commsState.status = localState.trafficMessage == null ? "" : localState.trafficMessage;
+        commsState.statusError = commsFailure(commsState.status);
+        commsState.locationLine = "LANE " + Math.round(row.dist) + " m";
+    }
+
+    public void toggleComms() {
+        if (commsOpen) {
+            commsOpen = false;
+            audio.play(SoundId.UI_CLICK, 0.5f, 0.9f);
+            return;
+        }
+        if (interiorMode || isAboardOther()) {
+            spot("COMMS OFFLINE - RETURN TO THE HELM", 2.2f);
+            return;
+        }
+        if (link == null || localState == null) {
+            spot("COMMS ARRAY OFFLINE - join a host world in orbit", 2.2f);
+            return;
+        }
+        starMapOpen = false;
+        dockPanelOpen = false;
+        dockPassengerPanel = false;
+        commsOpen = true;
+        commsState.selected = 0;
+        updateCommsState();
+        audio.play(SoundId.UI_CLICK, 0.5f, 1.05f);
+    }
+
+    private void commsSelect(int index) {
+        int n = commsState.rows.size();
+        if (n <= 0) {
+            return;
+        }
+        int next = ((index % n) + n) % n;
+        if (next != commsState.selected) {
+            commsState.selected = next;
+            updateCommsState();
+            audio.play(SoundId.UI_HOVER, 0.5f, 1f);
+        }
+    }
+
+    /** Sends the selected contact's primary (or alt = DEFY for raiders) host-validated hail. */
+    public boolean commsAction(boolean alt) {
+        if (!commsOpen || link == null || localState == null) {
+            return false;
+        }
+        updateCommsState();
+        if (commsState.selected < 0 || commsState.selected >= trafficContacts.size()) {
+            return false;
+        }
+        Traffic.Contact c = trafficContacts.get(commsState.selected);
+        float cd = c.id < localState.trafficCooldown.length ? localState.trafficCooldown[c.id] : 0f;
+        if (cd > 0f) {
+            audio.play(SoundId.UI_CLICK, 0.4f, 0.72f);
+            return false;
+        }
+        Traffic.Action action = alt ? c.altAction() : c.primaryAction();
+        if (action == null) {
+            return false;
+        }
+        link.requestHail(c.id, action);
+        audio.play(SoundId.UI_CLICK, 0.55f, action == Traffic.Action.DEFY ? 0.82f : 1.05f);
+        return true;
+    }
+
+    /** Harness/test helper: selects a contact row by id (1-based) and updates the panel state. */
+    public boolean commsSelectContact(int contactId) {
+        for (int i = 0; i < trafficContacts.size(); i++) {
+            if (trafficContacts.get(i).id == contactId) {
+                commsState.selected = i;
+                updateCommsState();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public CommsScreen.State commsState() {
+        updateCommsState();
+        return commsState;
     }
 
     public boolean isStarMapOpen() {
@@ -1519,6 +1750,11 @@ public final class OrbitSession implements Disposable {
                     audio.play(SoundId.HIT_WORLD, 0.4f, 1.1f);
                     spawnSparks(e.x, e.y, e.z, 0.75f, 0.68f, 0.58f, 9, 4f, 0.4f);
                 }
+                case HIT_STATION -> {
+                    audio.play(SoundId.HIT_WORLD, 0.5f, 0.8f);
+                    spawnSparks(e.x, e.y, e.z, 0.85f, 0.8f, 0.7f, 12, 5f, 0.5f);
+                    spot("STATION COLLISION - HULL DAMAGE", 1.8f);
+                }
                 case DOCK -> audio.play(SoundId.INTERACT, 0.8f, 1f);
                 case PLAYER_DIED -> audio.play(SoundId.PLAYER_DIED, 0.9f, 0.85f);
             }
@@ -1632,6 +1868,13 @@ public final class OrbitSession implements Disposable {
                 // Draw NPC vessels as their blueprint hulls (traders / raiders) wherever they orbit.
                 sceneBuilder.drawBlueprintShip(n.trader ? ShipBlueprint.traderHauler() : ShipBlueprint.raiderSkiff(),
                         n.x, n.y, n.z, n.yawDeg, 0f, 0f, scene);
+            }
+            // v1.1 ambient lane traffic hulls follow the deterministic seeded lanes.
+            for (TrafficView v : trafficViews) {
+                if (v == null || v.contact == null) {
+                    continue;
+                }
+                sceneBuilder.drawBlueprintShip(v.contact.blueprint(), v.x, v.y, v.z, v.yawDeg, 0f, 0f, scene);
             }
         } else {
             sceneBuilder.populate(sim, scene, null, null, hideLocal);
@@ -1965,6 +2208,13 @@ public final class OrbitSession implements Disposable {
                     }
                 }
             }
+            for (TrafficView v : trafficViews) {
+                if (v == null || v.contact == null) {
+                    continue;
+                }
+                float[] tc = trafficColor(v.contact.kind);
+                radarBlips.add(new OrbitHud.Blip(v.x, v.z, tc[0], tc[1], tc[2]));
+            }
             radarBlips.add(new OrbitHud.Blip(OrbitSimulation.DOCK_POS.x, OrbitSimulation.DOCK_POS.z, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2]));
             hud.renderCockpit(ui, font, boldFont, sim, hudTargets, cockpitFrameTexture, w, h, s, time, projector, lobbyCode, dockHint, radarBlips, crewLine);
         } else {
@@ -1984,13 +2234,37 @@ public final class OrbitSession implements Disposable {
                 ui.line(pt[0], pt[1] + 3f * s, pt[0], pt[1] + 12f * s, 1.5f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.7f);
             }
         }
-        if (touchInput != null && touchInput.isVisible() && !starMapOpen) {
+        // v1.1 ambient traffic markers: call sign, role and distance on vessels within comms range.
+        for (TrafficView v : trafficViews) {
+            if (v == null || v.contact == null) {
+                continue;
+            }
+            float dist = sim.position.dst(v.x, v.y, v.z);
+            if (dist > Traffic.HAIL_RANGE) {
+                continue;
+            }
+            float[] pt = new float[2];
+            if (!projector.project(v.x, v.y + 4f, v.z, pt)) {
+                continue;
+            }
+            float[] col = trafficColor(v.contact.kind);
+            float a = Math.max(0.55f, Math.min(0.95f, 1f - dist / (Traffic.HAIL_RANGE * 1.4f)));
+            String tag = v.contact.callSign + "  " + v.contact.roleLabel() + "  " + Math.round(dist) + "m";
+            float tw = font.width(tag, 0.22f * s) + 16f * s;
+            ui.rect(pt[0] - tw * 0.5f, pt[1] - 20f * s, tw, 20f * s, Palette.PANEL[0], Palette.PANEL[1],
+                    Palette.PANEL[2], 0.7f * a);
+            ui.frame(pt[0] - tw * 0.5f, pt[1] - 20f * s, tw, 20f * s, 1f * s, col[0], col[1], col[2], 0.6f * a);
+            ui.line(pt[0], pt[1], pt[0], pt[1] + 10f * s, 1.2f * s, col[0], col[1], col[2], 0.7f * a);
+            font.drawCentered(ui, tag, pt[0], pt[1] - 19f * s, 0.22f * s, col[0], col[1], col[2], a);
+        }
+        if (touchInput != null && touchInput.isVisible() && !starMapOpen && !commsOpen) {
             OrbitHud.drawTouch(ui, font, boldFont, touchInput, w, h, s);
         }
         drawBeltMarkers(w, h, s, projector);
         OrbitHud.drawStarMapButton(ui, boldFont, w, h, s, starMapOpen);
         OrbitHud.drawCareerButton(ui, boldFont, w, h, s);
         OrbitHud.drawGuideButton(ui, boldFont, w, h, s);
+        OrbitHud.drawCommsButton(ui, boldFont, w, h, s, commsOpen);
         if (dockPanelOpen) {
             updateDockPanelState();
             hud.renderDockPanel(ui, font, boldFont, dockState, w, h, s);
@@ -1999,6 +2273,18 @@ public final class OrbitSession implements Disposable {
             updateStarMapState();
             StarMapScreen.draw(ui, boldFont, font, starMapState, w, h, s);
         }
+        if (commsOpen) {
+            updateCommsState();
+            CommsScreen.draw(ui, boldFont, font, commsState, w, h, s);
+        }
+    }
+
+    private static float[] trafficColor(Traffic.Kind kind) {
+        return switch (kind) {
+            case PATROL -> Palette.ACCENT;
+            case RAIDER -> Palette.RED;
+            default -> Palette.GREEN;
+        };
     }
 
     /** Projects shared-belt asteroid markers with resource labels and the current [X] MINE target. */

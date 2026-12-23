@@ -19,7 +19,31 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v1.0.1)
+## Current status (v1.1.0)
+- v1.1.0 Living Frontier: `engine:sandbox/Traffic` (5 deterministic lane contacts per world — TRADER/PATROL/MINER/
+  SMUGGLER/RAIDER, `Action` TRADE/SCAN/BUY_ORE/BUY_CONTRABAND/PAY_TOLL/DEFY, seeded names/callsigns/goods/prices/lanes,
+  `contactsFor(universe, sys, body, seed)`, `orbitPose`, `offerSummary`, cached `blueprint()`); `ShipBlueprint.
+  patrolCutter()/minerBarge()`; `SandboxWorld` `trafficForPlayer/trafficPrice/trafficCooldown/trafficMessage/
+  trafficAmbushTimer/hailBlockReason/hailTraffic`, `hail:<contactId>,<action>` command, `runContrabandScan` shared by
+  `scanAtOutpost` and patrol SCAN, ambush kill bounty in `applyOrbitHit`, TreeMap traffic state persisted in optional
+  `J|player|ambush|base64msg` and `X|key|seconds` rows, ticked in `stepOrbit` (0.25 s clamp). Per-rig extractors:
+  `Structure.rigResource`, `PlanetBase.buffers/rigCarry` (+ synced legacy `buffer/bufferItem/carry`), `extractorRigs`,
+  `rigResource`, `rigRateMultiplier` (1.0 primary → 0.4 scarce by rawWeight ratio), `rigCycleBlockReason`,
+  `setRigResource`/`cycleRigResource`, `rig:<structureId>[,<itemId>]`; `stepOutposts` per-powered-rig production,
+  Cargo Links route all buffer maps, total buffer cap `EXTRACTOR_BUFFER_CAP`; `T|` optional 11th rig column, `B|`
+  optional 11th buffer + 12th carry maps (legacy compatible). `engine:gameplay/OrbitSimulation.StationProp` /
+  `stationProps()` / `stationYawDeg(t)` / `stationPropWorld(p,t,out)` (core r40, 8 ring segments r8 at radius 82,
+  4 wing spheres r12 at ±58/±28, visible cargo pods r9, solar arrays r11, comms mast r10); two-pass push-out collision
+  in `update`, 14 dmg, 1.2 s hit cooldown, `OrbitEvent.Type.HIT_STATION`; `OrbitScene` draws visible props in the
+  station frame. `engine:ui/CommsScreen` + `OrbitHud.commsButtonRect/At/drawCommsButton` (y=358*s) and
+  `OutpostScreen` + `SandboxHud.outpostTouchRect` (six-button column at 132/172/212/252/292/332*s, 36*s high;
+  touch vitals at h-342*s) + `SandboxHud` six shortcuts. `game/OrbitSession` `commsOpen`/`commsState`/`refreshTraffic`
+  (cached by seed+location), traffic rendering/markers/radar blips, `toggleComms/commsSelect/commsAction/
+  commsSelectContact`, H/Up/Down/Enter/E/2/D/Esc keys + `HIT_STATION` FX; `SharedOrbitLink.LocalState` adds
+  `worldSeed/orbitTime/trafficMessage/trafficAmbush/trafficCooldown[]/trafficPrice[]` + `requestHail(id, action)`;
+  `SandboxSession` fills them and submits `hail:`; `StarfallGame` `State.OUTPOST` (O key, touch button, render in
+  script + interactive frames) + scripts `traffic_comms`, `traffic_lanes`, `outpost_rigs`; `Screens.ENGINE_VERSION
+  = "v1.1.0"`. 210 tests, 47-image gallery, APK 1.1.0 (versionCode 13).
 - v1.0.1 touch fix patch: `TouchInputSource` look Y sign corrected (positive `lookDeltaY` = up, matching mouse);
   `session.touch` visible by default on Android (`showPlatformTouchOverlay` at create/enterSandboxGameplay/startNewGame);
   sandbox HUD draws the touch overlay via `SurfaceSession.drawTouchOverlay`/`Hud.drawTouchOnly`; `GameInputProcessor.
@@ -139,12 +163,13 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
   shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power|star_map|jump|orbit_mining|
   planet_surface|outpost_v2|background_select|career|career_skills|crew|market|contraband_scan|colonist_outpost|
-  field_guide|fleet|interior_loot|star_map_moon --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
+  field_guide|fleet|interior_loot|star_map_moon|traffic_comms|traffic_lanes|outpost_rigs --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 187 (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 59
-  incl. FieldGuide/Fleet/Loot/moon coverage, ui 20 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen/OverlayClose
-  geometry and main-menu hit geometry at 3 resolutions, world 8, game 14 incl. Career/Fleet/Loot local-host + relay e2e). Run `./gradlew test` (includes real
-  TCP loopback Netty tests in engine:net + game and `TextureGenSeamTest`).
+- Unit tests: 210 (core 17, assets 5, assetgen 2, audio 2, gameplay 40, net 5, physics 5, render 16, sandbox 71
+  incl. FieldGuide/Fleet/Loot/moon/Traffic/Rigs coverage, ui 25 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen/
+  OverlayClose/CommsScreen/OutpostScreen geometry and main-menu hit geometry at 3 resolutions, world 8, game 16 incl.
+  Career/Fleet/Loot/Traffic local-host + relay e2e). Run `./gradlew test` (includes real TCP loopback Netty tests in
+  engine:net + game and `TextureGenSeamTest`).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
@@ -211,6 +236,29 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `OrbitSession` via `sandboxSession.localShipPose/localActiveShipId`. `InteriorScene` needs the fixed-exposure lift
   (`+0.55 EV`) + point lights to pass the ImgCheck clipLow ≤ 0.28 gate; keep that when tuning interior visuals. If
   changing `NpcShip` count, remember `SandboxSessionTest` expects 4 wing raiders + 2 NPC raider targets.
+- v1.1.0 gotchas: `Traffic.contactsFor` is a pure function of (universe, system, body, worldSeed) — never store
+  contact lists across a location/seed change (`OrbitSession.refreshTraffic` caches on seed+system+body and closes the
+  comms panel when it changes). `SandboxWorld.stepOrbit` clamps dt to 0.25 s, so cooldown/ambush tests must tick in
+  <=0.25 steps; `hail:` command intentionally returns true whenever the contact/action parses so rejected outcomes
+  (insufficient credits, cargo full, channel busy) still broadcast their `trafficMessage`; use `hailTraffic`'s boolean
+  for success. Traffic cooldown keys are `player:system:planet:contact`; `J|`/`X|` rows are optional and transient
+  state is TreeMap-ordered for deterministic saves; the last comms result line is persisted in `J|` (base64), so
+  message rows appear whenever anyone has hailed. `SCAN` reuses `runContrabandScan` (same scanCount/worldTime RNG as
+  the outpost checkpoint and increments `career.scanCount`). `Traffic.HAIL_RANGE` is 1400 m; `hailBlockReason` also
+  rejects interior/aboard-other/non-pilot seats. Station prop spheres are deliberately spaced so exclusions don't
+  overlap (core r40 +4.5, ring r8 at radius 82, wings r12 at ±58,±28, cargo/solar/mast out past ~108 m); if you move
+  or resize them re-run `StationPropsTest` and check two-pass relaxation doesn't trap a ship. `OrbitScene` must use
+  `OrbitSimulation.stationYawDeg(sim.time)` and `stationProps()` local offsets so visuals and collisions agree; visible
+  props only draw when `model` is non-empty and `sim.stationPresent`. Per-rig selection: `extractorRigs` order is by
+  structure id and solar power feeds the first `outpostPoweredExtractors`; `rigResource(st)` falls back to primary if
+  the stored item isn't in the planet profile; `rigCycleBlockReason` requires surface, same system/body and not
+  interior/aboard; `rig:<id>,<item>` uses item ids (`cobalt_ore`), unknown/non-raw items reject; `rig:` returns false
+  for non-extractors or unknown rigs. `PlanetBase.buffer`/`bufferItem`/`carry` are legacy mirrors synced by
+  `syncLegacyBuffer` after load/step/save — keep them aligned; `B|` field 10 is buffer map, field 11 carry map;
+  legacy 7–10 column rows load into the primary buffer. `OutpostScreen.sync` preserves `status`; game sets
+  `outpostStatus` separately. Android touch shortcuts: six buttons at 132/172/212/252/292/332*s (36*s high); touch
+  vitals moved to `h-342*s`; keep the 40 px pitch, `GuideHudTest`/`OutpostScreenTest` assert non-overlap and
+  clearance from the stick top (`h-246*s`).
 - v1.0.0 gotchas: Field Guide completion is derived (no progress rows) — keep `V|` counters incremented in
   `gather`/`orbit:`/`mineAsteroid`/`jumpTo`/`tradeWithNpc`/`buyGoods`/`sellGoods`/`commandeerNpc` and keep
   `applyLegacyGuideDefaults` conservative (fresh backgrounds with starting items must not count as gathered).
@@ -277,6 +325,6 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 ## Verification
 - `./gradlew test` — unit + simulation tests.
 - `./gradlew :tools:glslcheck:run` — real EGL/GLES 3.0 shader compilation of every shader pair.
-- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (44 images) via the deterministic harness.
+- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (47 images) via the deterministic harness.
 - `scripts/verify-headless.sh` — deterministic screenshots + image QC (gallery + smoke) + tests (uses weston/Xwayland).
 - `./gradlew :android:assembleDebug && scripts/verify-apk.sh` — APK build + badging/asset inspection.

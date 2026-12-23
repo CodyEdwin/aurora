@@ -1,10 +1,18 @@
-# Starfall: Helios Reach — Gameplay (v1.0.1)
+# Starfall: Helios Reach — Gameplay (v1.1.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
 unit tests, the scripted screenshot harness and the live game.
 
 ## Controls (KBM primary, touch secondary)
+- **v1.1 Living Frontier additions:** in orbit `H` (or the tappable COMMS button — top-right stack below GUIDE) opens
+  the COMMS ARRAY: `W/S` or click a contact, `Enter`/`E`/click hails with its primary action (trade / submit to scan /
+  buy ore / buy contraband / pay toll), `2`/`D`/click DEFY corsairs, `H`/`Esc`/CLOSE closes. Hails need piloting your
+  own orbiting ship within 1400 m of the contact; cooldowns are 22 s (60 s after a toll/defy). On foot `O` (or the
+  Android OUTPOST button, the sixth top-left shortcut) opens OUTPOST CONTROL: `W/S` or click a rig, `Enter`/click
+  CYCLES its raw resource through the planet's richness profile (`rig:<id>`), `O`/`Esc`/CLOSE closes. The relay
+  station is solid — its core, habitat ring, solar wings, cargo pods, solar arrays and comms mast push the ship clear
+  and deal 14 damage on impact (1.2 s cooldown).
 - **v1.0 Field Guide & fleet additions:** `F1` (or the tappable GUIDE button — Android on-foot column below CAREER,
   orbit stack below CAREER) opens the Field Guide overlay from on-foot sandbox or orbit: `W/S` or click a step,
   `Home`/`End` jump to the first/last step, `Enter` jumps to the current objective, `F1`/`Esc`/CLOSE closes. The
@@ -122,7 +130,27 @@ Star Map, grav jumps, frontier planets, moons, asteroid mining and outposts v2; 
 backgrounds/traits, faction contract boards, market/fence, contraband checkpoint scans with the Shielded Cargo Hold,
 crew stations, colonist outpost tiers and use-based skills; v1.0.0 adds the Field Guide (F1), next-objective HUD
 cards + completion toasts, fleet switching (Career FLEET tab / `ship:<id>`), landable moons and searchable interior
-loot containers (`E` / tappable prompt). Known limits are recorded in docs/ROADMAP.md.
+loot containers (`E` / tappable prompt); v1.1.0 adds ambient lane traffic and COMMS ARRAY hailing (H), solid station
+collision props with visible exterior pods/arrays/mast, and per-rig extractor resource selection in OUTPOST CONTROL (O)
+with mixed Cargo Link routing. Known limits are recorded in docs/ROADMAP.md.
+
+## v1.1.0 Living Frontier — lane traffic, station collision props & per-rig extractors — see docs/SANDBOX.md
+Every orbit hosts five deterministic seeded traffic contacts — a Free Traders hauler, a Helios Authority patrol cutter,
+an independent mining barge, a Blackwake smuggler and a corsair raider — each with a call sign, hull, offer and lane.
+Press `H` or tap **COMMS [H]** below GUIDE in the chase/cockpit HUD stack to open the COMMS ARRAY: the left column
+lists contacts with distance or remaining cooldown, the right column shows the selected contact's dossier, hail offer
+and host-authoritative result. Actions: traders sell two legal goods at market price; patrols run a voluntary
+contraband scan (clean pass grants +2 Authority standing, contraband uses the same caught/fooled odds and fines as the
+outpost checkpoint); miners sell three raw ore; smugglers sell one contraband unit off the books; raiders demand a
+credit toll (60 s stand-down) or can be defied, which scrambles the shared corsair wing for 60 s and pays 25 cr per
+raider kill. Contacts render as ships with call-sign/role/distance HUD markers and coloured cockpit radar blips.
+The relay station is now solid: its core, habitat ring segments and solar wings have collision volumes, and two cargo
+pods, two solar arrays and a comms mast are visibly bolted around it, all rotating with the station. Impacts push the
+ship clear, deal 14 damage (`HIT_STATION`) with a 1.2 s cooldown and show `STATION COLLISION - HULL DAMAGE`.
+Each extractor rig can be switched to another raw resource from its planet's richness profile from OUTPOST CONTROL
+(`O` or the on-foot Android OUTPOST button): `W/S` select a rig, `Enter` cycles its resource (`rig:<id>`); the richest
+resource yields 100% while scarcer ones fall toward 40% by planet wealth. Solar power feeds rigs in id order, Cargo
+Links route every per-resource buffer into storage, and the overlay lists rigs, power/yield, buffer and storage.
 
 ## v0.5.0 From Scratch — survival crafting, starbases & simple ship assembly — see docs/SANDBOX.md
 The default sandbox is now a survival progression: gather raw resources with `E` at 21 hand-gather nodes around Helios

@@ -79,7 +79,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   with bonuses/wages, six use-based skills (ranks 0–4), `CareerScreen` 5-tab overlay + HUD lines/Android/orbit CAREER
   buttons + scan banner, host-authoritative snapshot rows `time=/E|/F|/Y|/Q|/H|` + `B|` tier/owner, 165 tests,
   40-image gallery, glslcheck 25/25, APK 0.9.0 (versionCode 10). Deferrals recorded under "What v0.9.0 is".
-- **v1.0.1 (this release) — touch hotfix:** fixed inverted on-foot touch look Y, made on-foot touch controls visible
+- **v1.0.1 — touch hotfix:** fixed inverted on-foot touch look Y, made on-foot touch controls visible
   from launch on Android (sandbox HUD draws the shared overlay), multi-touch pointer forwarding, working II pause
   button, caught Android Back, compact touch HUD layout, tappable CLOSE buttons on Career/Field Fabricator/
   STARBASE SHIPWORKS, main-menu hit boxes matched to the visible left-column buttons, Android touch no longer counts
@@ -94,14 +94,37 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   containers with host-validated `loot:<containerId>`, `InteriorScene` opened/unopened rendering + E/tap prompt,
   optional `L|` snapshot row and `LocalState` replication; 185 tests, 44-image gallery, glslcheck 25/25, APK 1.0.0
   (versionCode 11). Deferrals recorded under "What v1.0.0 is".
-- **v1.0.x / v1.1+ — Community & polish.**
+- **v1.1.0 — Living Frontier (living lanes, solid stations, selectable rigs).** Shipped: deterministic five-contact
+  `Traffic` per world (Free Traders hauler, Helios Authority patrol cutter, independent mining barge, Blackwake
+  smuggler, corsair raider) with seeded call signs/offers/lanes/poses; `ShipBlueprint.patrolCutter()/minerBarge()`;
+  host-validated `hail:<contactId>,<action>` actions TRADE (2 legal goods, credits + cargo), SCAN (voluntary
+  contraband checkpoint sharing the caught/fooled roll; clean pass +2 Authority), BUY_ORE (3 raw for credits),
+  BUY_CONTRABAND (1 contraband, cargo slot, scan risk), PAY_TOLL (60 s stand-down) and DEFY (60 s corsair ambush with
+  +25 cr per raider kill and +3 Authority), 22 s/60 s cooldowns, 1400 m comms range; `CommsScreen` overlay (`H` /
+  COMMS button in chase + cockpit) with contacts, dossier, offer, host status, action/alt buttons and 3-resolution
+  geometry tests; orbit world call-sign markers + cockpit radar blips; `SharedOrbitLink.LocalState` traffic fields
+  (`worldSeed`, `orbitTime`, `trafficMessage`, `trafficAmbush`, cooldown/price arrays) and optional `J|`/`X|` snapshot
+  rows (legacy-compatible); `OrbitSimulation.StationProp` deterministic station-frame collision spheres (core, 8 ring
+  segments, 4 wing volumes + visible cargo pods, solar arrays, comms mast using existing models) rotating with the
+  station, push-out collision, 14 damage, 1.2 s cooldown, `HIT_STATION` sparks/audio/HUD status, two-pass relaxation
+  and spacing so adjacent props cannot trap a ship; per-rig extractor selection (`Structure.rigResource`,
+  `PlanetBase.buffers/rigCarry`, `extractorRigs`, `rigResource`, `rigRateMultiplier` primary 1.0 → scarce 0.4 by
+  planet wealth, `rigCycleBlockReason`, `cycleRigResource`/`setRigResource`; commands `rig:<id>` / `rig:<id>,<item>`,
+  id-ordered solar power, mixed-resource Cargo Link routing; optional 11th `T|` rig column and `B|` buffer/carry
+  maps with legacy loads); `OutpostScreen` overlay (`O` / on-foot OUTPOST touch button, six-button column at 40 px
+  pitch with relocated vitals, rig list, power/yield/resource, buffer/storage lists, cycle action, 3-resolution
+  geometry tests). 210 tests (+23), 47-image gallery (`traffic_comms`, `traffic_lanes`, `outpost_rigs`), glslcheck
+  25/25, APK 1.1.0 (versionCode 13). Deferrals: traffic is comms-menu driven (no dialogue trees, escorts or boardable
+  civilian AI); DEFY scrambles the shared raider wing rather than spawning traffic-only fighters; station volumes
+  are sphere clusters, not mesh-accurate collision; Cargo Links route only to the local world's outpost storage (no
+  multi-hop inter-outpost logistics yet).
+- **v1.1+ — Community & polish.**
   - P2P hosting polish: relay server browser, optional room passwords/TLS, host migration-like rejoin/grace,
     snapshot deltas for bigger universes, seed-sharing/join-by-copying universe seed.
   - Authored/CC0 PBR assets + cockpit/interior models, TAA, clustered lights, ASTC/ETC2 mobile textures, device
     benchmark suite, moddable data files for recipes/items/contracts.
-  - Living-frontier follow-ups: NPC trader/raider traffic AI and hailing, passenger helm view, per-rig extractor
-    selection + multi-hop cargo routing, station collision props, encrypted relay traffic, bespoke frontier terrain
-    texture sets, hand-authored quest chains/encounters.
+  - Living-frontier follow-ups: deeper NPC traffic/combat AI and scripts, passenger helm view, multi-hop cargo
+    routing, encrypted relay traffic, bespoke frontier terrain texture sets, hand-authored quest chains/encounters.
 
 ### Technical notes for v0.8.0 (Procedural Frontier)
 - Universe: `engine:sandbox/Universe` (systems, planets, belts, drives, scans) seeded from world seed; snapshots gain
@@ -111,6 +134,34 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
 - Living Ship follow-ups to fold in if time allows: room container/loot UI, station collision volumes, fleet switching
   between owned hulls (after commandeering), NPC trader/raider traffic AI and hailing, passenger helm view, interior
   variants per module arrangement (rooms are currently derived from module presence/counts), encrypted relay option.
+
+## What v1.1.0 is
+**Living Frontier** — the orbital lanes and outposts feel inhabited and controllable. Every world's orbit gets five
+deterministic seeded `Traffic` contacts (Free Traders hauler, Helios Authority patrol cutter, independent mining
+barge, Blackwake smuggler, corsair raider) with unique call signs, offers, lanes and poses driven by the shared orbit
+clock. `CommsScreen` (keyboard `H` or the COMMS button in the chase/cockpit HUD; top-right stack below GUIDE) lists
+contacts with distance and cooldown, shows the selected dossier, offer and host-authoritative status, and exposes the
+host-validated actions: TRADE legal cargo, submit to a patrol SCAN, BUY_ORE, BUY_CONTRABAND, PAY_TOLL or DEFY the
+corsairs (scrambles the raider wing for 60 s and pays +25 cr per kill). Hails need an orbiting pilot seat, are inside
+1400 m comms range and cool down for 22 s (60 s for toll/defy); every outcome is logged and written to
+`trafficMessage`, replicated to clients through `LocalState` and persisted in optional `J|`/`X|` rows. Traffic hulls
+are drawn from their blueprints, tagged in the HUD with call sign/role/distance and shown as coloured radar blips.
+The relay station is solid: deterministic sphere volumes wrap its core, habitat ring and solar wings, and five visible
+exterior props (two cargo containers, two solar arrays, a comms mast) are bolted around it, all rotating with the
+station. Impacts push the ship clear (two relaxation passes), deal 14 damage on a 1.2 s cooldown and emit
+`HIT_STATION` FX/audio plus a HUD status. Extractor rigs can each select a raw resource from their planet's richness
+profile (`rig:<id>` cycles, `rig:<id>,<item>` sets): the richest resource yields 100%, scarcer ones fall toward 40%
+by planet wealth, solar power feeds rigs in id order and Cargo Links route every per-resource buffer (total cap 30)
+into storage. The new `OutpostScreen` (`O` / on-foot OUTPOST touch button) shows the rigs, yield/power state, buffer
+and storage; the touch shortcut column now holds six buttons with vitals lifted clear of it. 210 tests (+23),
+47-image gallery (+ `traffic_comms`, `traffic_lanes`, `outpost_rigs`), glslcheck 25/25, version 1.1.0
+(versionCode 13).
+
+Deferred honestly for v1.1+: traffic hails are comms-menu actions (no full dialogue trees, wing escorts or boardable
+civilian AI); DEFY scrambles the shared raider wing instead of spawning traffic-only fighters; station collision uses
+generous sphere clusters instead of mesh-accurate hit volumes; Cargo Links still route only to local outpost storage
+(no multi-hop inter-outpost networks); the market still has four goods with unlimited supply; crew remain stat
+companions; and the community/polish items above remain open.
 
 ## What v1.0.0 is
 **A Living Universe** — the cohesive 1.0 release: everything shipped from v0.1 to v0.9 plus the onboarding,
@@ -363,6 +414,11 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
   Career FLEET tab, landable moons in the Star Map/jump/surface/outpost pipeline, deterministic searchable interior
   loot containers with host-validated `loot:<id>`, E/tap prompt, opened/unopened rendering, optional `L|` row and
   `LocalState` replication, 185 tests, 44-image gallery, glslcheck 25/25, APK 1.0.0 (versionCode 11).
+- **v1.1.0 — Living Frontier**: ambient five-contact seeded lane traffic and COMMS ARRAY hailing (trades, patrol
+  scans, ore/contraband sales, corsair tolls/defy ambush, replicated cooldowns/messages, optional `J|`/`X|` rows),
+  solid relay-station collision props with visible exterior cargo pods/arrays/comms mast, per-rig extractor
+  resource selection with weighted yields and mixed Cargo Link buffers, OUTPOST CONTROL overlay + Android OUTPOST
+  button, 210 tests, 47-image gallery, glslcheck 25/25, APK 1.1.0 (versionCode 13).
 
 ## Known limitations of v0.1.0
 - Screenshots on this machine come from Mesa **llvmpipe software rendering** (no GPU); frame time ~1.6 s at 1280×720 is

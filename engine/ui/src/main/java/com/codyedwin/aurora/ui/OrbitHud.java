@@ -194,6 +194,25 @@ public final class OrbitHud {
                 0.23f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.96f);
     }
 
+    /** v1.1 COMMS button: top-right, directly below the FIELD GUIDE button. */
+    public static float[] commsButtonRect(float w, float h, float s) {
+        return new float[] {w - 26f * s - VIEW_BTN_W * s, 358f * s, VIEW_BTN_W * s, VIEW_BTN_H * s};
+    }
+
+    public static boolean commsButtonAt(float mx, float my, float w, float h, float s) {
+        float[] r = commsButtonRect(w, h, s);
+        return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
+    public static void drawCommsButton(UiBatch b, FontAtlas bold, float w, float h, float s, boolean open) {
+        float[] r = commsButtonRect(w, h, s);
+        b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.66f);
+        b.frame(r[0], r[1], r[2], r[3], 1.3f, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.7f);
+        bold.drawCentered(b, open ? "CLOSE  [H]" : "COMMS  [H]", r[0] + r[2] * 0.5f,
+                r[1] + (r[3] - bold.cellH * 0.23f * s) * 0.5f, 0.23f * s, Palette.GREEN[0], Palette.GREEN[1],
+                Palette.GREEN[2], 0.96f);
+    }
+
     /** v1.0 next-objective card rect: top-centre in chase view, below the ship tag in cockpit view. */
     public static float[] guideCardRect(float w, float h, float s, boolean cockpit) {
         return new float[] {w * 0.5f - 215f * s, (cockpit ? 200f : 118f) * s, 430f * s, 58f * s};
@@ -423,8 +442,8 @@ public final class OrbitHud {
         }
         drawPowerWidget(b, font, bold, sim.power, sim.gravCharge, w, h, s, false, selectedPowerChannel, time);
         // ---- control hints ----
-        font.drawCentered(b, "MOUSE steer | W/S throttle | A/D roll | SHIFT boost | LMB fire | X mine | M map | V view | F interior | E dock | 1-4/[ ] power",
-                cx, h - 34f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        font.drawCentered(b, "MOUSE steer | W/S throttle | A/D roll | SHIFT boost | LMB fire | X mine | M map | H comms | V view | F interior | E dock | 1-4/[ ] power",
+                cx, h - 34f * s, 0.21f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
         font.drawCentered(b, "ESC leave orbit", cx, h - 58f * s, 0.21f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.7f);
     }
 
@@ -622,8 +641,8 @@ public final class OrbitHud {
         }
         drawGuideCard(b, font, bold, w, h, s, true);
         drawPowerWidget(b, font, bold, sim.power, sim.gravCharge, w, h, s, true, selectedPowerChannel, time);
-        font.drawCentered(b, "MOUSE steer | W/S throttle | A/D roll | SHIFT boost | LMB fire | X mine | M map | V chase | F interior | E dock | 1-4/[ ] power",
-                cx, h - 24f * s, 0.2f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawCentered(b, "MOUSE steer | W/S throttle | A/D roll | SHIFT boost | LMB fire | X mine | M map | H comms | V chase | F interior | E dock | 1-4/[ ] power",
+                cx, h - 24f * s, 0.19f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
         font.drawCentered(b, "ESC leave orbit", cx, h - 46f * s, 0.19f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.65f);
     }
 

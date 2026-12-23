@@ -51,12 +51,14 @@ import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.Skill;
 import com.codyedwin.aurora.sandbox.StructureType;
+import com.codyedwin.aurora.sandbox.Traffic;
 import com.codyedwin.aurora.sandbox.Universe;
 import com.codyedwin.aurora.ui.CareerScreen;
 import com.codyedwin.aurora.ui.CraftingScreen;
 import com.codyedwin.aurora.ui.FieldGuideScreen;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.OrbitHud;
+import com.codyedwin.aurora.ui.OutpostScreen;
 import com.codyedwin.aurora.ui.UiBatch;
 import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.SandboxHud;
@@ -84,7 +86,7 @@ import java.util.Locale;
  */
 public class StarfallGame extends ApplicationAdapter {
     public enum State {
-        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, CRAFTING, CAREER, GUIDE, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
+        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, CRAFTING, CAREER, GUIDE, OUTPOST, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
     }
 
     /** Vistas are camera + lighting presets; anything else is a gameplay script. */
@@ -93,7 +95,8 @@ public class StarfallGame extends ApplicationAdapter {
             "sandbox", "shipyard", "crafting", "host", "join", "direct", "orbit", "orbit_combat", "orbit_cockpit",
             "orbit_interior", "orbit_dock", "orbit_power", "star_map", "jump", "orbit_mining", "planet_surface",
             "outpost_v2", "background_select", "career", "career_skills", "crew", "market", "contraband_scan",
-            "colonist_outpost", "field_guide", "fleet", "interior_loot", "star_map_moon"};
+            "colonist_outpost", "field_guide", "fleet", "interior_loot", "star_map_moon", "traffic_comms",
+            "traffic_lanes", "outpost_rigs"};
     /** Prop models available to the toolgun spawn mode. */
     private static final String[] TOOL_PROPS = {"cargo_container", "habitat_dome", "solar_array", "alien_tree", "crystal_cluster", "rock_formation", "monolith_arch"};
     private static final String[] TOOL_MODES = {"OFF", "SPAWN", "REMOVE", "EXPLODE"};
@@ -194,6 +197,11 @@ public class StarfallGame extends ApplicationAdapter {
     private int guideSelected;
     private String guideToast = "";
     private float guideToastTimer;
+
+    // ---- v1.1 Living Frontier: Outpost Control overlay ----
+    private State outpostReturnState = State.PLAYING;
+    private String outpostStatus = "";
+    private final OutpostScreen.State outpostState = new OutpostScreen.State();
     private boolean[] lastGuideDone;
     private int lastGuidePlayer = -1;
     private SandboxSession lastGuideSession;
@@ -388,6 +396,9 @@ public class StarfallGame extends ApplicationAdapter {
             case "fleet" -> setupFleetScript();
             case "interior_loot" -> setupInteriorLootScript();
             case "star_map_moon" -> setupStarMapMoonScript();
+            case "traffic_comms" -> setupTrafficCommsScript();
+            case "traffic_lanes" -> setupTrafficLanesScript();
+            case "outpost_rigs" -> setupOutpostRigsScript();
             case "hud" -> {
                 state = State.PLAYING;
                 sim.player.teleport(sim.player.position.x, sim.player.position.y, sim.player.position.z, sim.layout.spawnYawDeg, 2.5f);
@@ -2090,6 +2101,7 @@ public class StarfallGame extends ApplicationAdapter {
             case CRAFTING -> closeCrafting();
             case CAREER -> closeCareer();
             case GUIDE -> closeGuide();
+            case OUTPOST -> closeOutpost();
             case PAUSED -> setState(State.PLAYING);
             case INVENTORY -> setState(State.PLAYING);
             case HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT -> leaveSandboxToMenu();
@@ -2300,17 +2312,24 @@ public class StarfallGame extends ApplicationAdapter {
             if (state == State.GUIDE) {
                 return guideKey(keycode);
             }
+            if (state == State.OUTPOST) {
+                return outpostKey(keycode);
+            }
+            if (state == State.ORBIT && orbitSession != null && orbitSession.isCommsOpen()) {
+                orbitSession.handleKey(keycode);
+                return true;
+            }
             if (state == State.ORBIT && (keycode == Input.Keys.K || keycode == Input.Keys.N || keycode == Input.Keys.T
                     || keycode == Input.Keys.J || keycode == Input.Keys.U)) {
                 openCareer(careerHotkeyTab(keycode));
                 return true;
             }
             if (state == State.ORBIT && orbitSession != null) {
-                if (orbitSession.isStarMapOpen()) {
+                if (orbitSession.isStarMapOpen() || orbitSession.isCommsOpen()) {
                     orbitSession.handleKey(keycode);
                     return true;
                 }
-                if (keycode == Input.Keys.M || keycode == Input.Keys.X) {
+                if (keycode == Input.Keys.M || keycode == Input.Keys.X || keycode == Input.Keys.H) {
                     if (orbitSession.handleKey(keycode)) {
                         return true;
                     }
@@ -2543,6 +2562,12 @@ public class StarfallGame extends ApplicationAdapter {
                         collectBaseAction();
                         return true;
                     }
+                    if (keycode == Input.Keys.O) {
+                        click();
+                        hideSoftKeyboard();
+                        openOutpost();
+                        return true;
+                    }
                     if (keycode == Input.Keys.K || keycode == Input.Keys.N || keycode == Input.Keys.T
                             || keycode == Input.Keys.J || keycode == Input.Keys.U) {
                         click();
@@ -2702,6 +2727,12 @@ public class StarfallGame extends ApplicationAdapter {
                             openGuide();
                             return true;
                         }
+                        if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.outpostTouchRect(w, h, s))) {
+                            click();
+                            hideSoftKeyboard();
+                            openOutpost();
+                            return true;
+                        }
                     }
                     session.touch.touchDown(pointer, screenX, screenY);
                     return true;
@@ -2749,6 +2780,10 @@ public class StarfallGame extends ApplicationAdapter {
                     guideClick(screenX, screenY, w, h, s);
                     return true;
                 }
+                case OUTPOST -> {
+                    outpostClick(screenX, screenY, w, h, s);
+                    return true;
+                }
                 case PAUSED -> {
                     int hit = Screens.menuItemAt(screenX, screenY, w, h, s, Screens.PAUSE_ITEMS.length);
                     if (hit >= 0) {
@@ -2788,7 +2823,8 @@ public class StarfallGame extends ApplicationAdapter {
         public boolean touchDragged(int screenX, int screenY, int pointer) {
             pointerX = screenX;
             pointerY = screenY;
-            if (state == State.SHIPYARD || state == State.CRAFTING || state == State.CAREER || state == State.GUIDE) {
+            if (state == State.SHIPYARD || state == State.CRAFTING || state == State.CAREER || state == State.GUIDE
+                    || state == State.OUTPOST) {
                 return true;
             }
             if (state == State.ORBIT) {
@@ -3087,6 +3123,28 @@ public class StarfallGame extends ApplicationAdapter {
             stateTime += tiny;
             return;
         }
+        if (state == State.OUTPOST) {
+            if (sandboxActive) {
+                syncSurfacePlanet(false);
+            }
+            session.update(tiny, idleInput);
+            lastScriptedInputReset();
+            session.bindProjection(scene);
+            configureShipyardBay(w, h, s);
+            session.populateScene(scene, tiny);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                session.populateSandbox(scene, sandboxSession.world, sandboxSession.localPlayerId);
+            }
+            renderer.render(scene, tiny);
+            session.beginUi(w, h);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                syncOutpost();
+                OutpostScreen.draw(session.ui(), session.boldFont(), session.font(), outpostState, w, h, s);
+            }
+            session.endUi();
+            stateTime += tiny;
+            return;
+        }
         if (state == State.PLAYING && sandboxActive) {
             if (sandboxActive) {
                 syncSurfacePlanet(false);
@@ -3315,6 +3373,20 @@ public class StarfallGame extends ApplicationAdapter {
                         sandboxSession.localPlayerId, guideSelected, w, h, s, pointerX, pointerY, true);
                 session.endUi();
             }
+            case OUTPOST -> {
+                if (sandboxSession == null || sandboxSession.world == null) {
+                    state = State.PLAYING;
+                    return;
+                }
+                if (sandboxActive) {
+                    sandboxSession.tick(dt, null, session.world);
+                }
+                renderGameplay(0f, w, h, true);
+                syncOutpost();
+                session.beginUi(w, h);
+                OutpostScreen.draw(session.ui(), session.boldFont(), session.font(), outpostState, w, h, s);
+                session.endUi();
+            }
             case CAREER -> {
                 if (sandboxSession == null || sandboxSession.world == null) {
                     state = State.PLAYING;
@@ -3492,6 +3564,116 @@ public class StarfallGame extends ApplicationAdapter {
         stateTime = 0f;
         careerStatus = "";
         applyCursorCapture(state == State.PLAYING || state == State.ORBIT);
+    }
+
+    // ------------------------------------------------------------------ v1.1 Outpost Control overlay
+
+    private void openOutpost() {
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        if (state == State.OUTPOST) {
+            return;
+        }
+        outpostReturnState = state;
+        state = State.OUTPOST;
+        outpostStatus = "";
+        outpostState.selected = 0;
+        syncOutpost();
+        chatTyping = false;
+        hideSoftKeyboard();
+        applyCursorCapture(false);
+        session.touch.cancelAll();
+    }
+
+    private void closeOutpost() {
+        if (state != State.OUTPOST) {
+            return;
+        }
+        state = outpostReturnState == State.OUTPOST ? State.PLAYING : outpostReturnState;
+        stateTime = 0f;
+        outpostStatus = "";
+        applyCursorCapture(state == State.PLAYING || state == State.ORBIT);
+    }
+
+    private void syncOutpost() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        OutpostScreen.sync(outpostState, sandboxSession.world, sandboxSession.localPlayerId);
+        outpostState.status = outpostStatus == null ? "" : outpostStatus;
+    }
+
+    private void outpostSelect(int index) {
+        syncOutpost();
+        int n = outpostState.rigs.size();
+        if (n <= 0) {
+            return;
+        }
+        int next = ((index % n) + n) % n;
+        if (next != outpostState.selected) {
+            outpostState.selected = next;
+            outpostStatus = "";
+            syncOutpost();
+            hover();
+        }
+    }
+
+    private void outpostCycle() {
+        syncOutpost();
+        if (outpostState.rigs.isEmpty()) {
+            outpostStatus = "NO EXTRACTOR RIGS ON THIS WORLD";
+            return;
+        }
+        OutpostScreen.RigRow row = outpostState.rigs.get(outpostState.selected);
+        boolean ok = sandboxSession.submitCommand("rig:" + row.structureId);
+        syncOutpost();
+        if (ok && outpostState.selected < outpostState.rigs.size()) {
+            OutpostScreen.RigRow after = outpostState.rigs.get(outpostState.selected);
+            outpostStatus = "RIG " + after.structureId + " NOW EXTRACTS "
+                    + (after.resource == null ? "-" : after.resource.displayName.toUpperCase(Locale.ROOT));
+            click();
+        } else {
+            outpostStatus = "HOST REJECTED RIG CHANGE";
+        }
+        syncOutpost();
+    }
+
+    private boolean outpostKey(int keycode) {
+        syncOutpost();
+        if (keycode == Input.Keys.O || keycode == Input.Keys.ESCAPE || keycode == Input.Keys.BACK) {
+            closeOutpost();
+            return true;
+        }
+        if (keycode == Input.Keys.W || keycode == Input.Keys.UP) {
+            outpostSelect(outpostState.selected - 1);
+            return true;
+        }
+        if (keycode == Input.Keys.S || keycode == Input.Keys.DOWN) {
+            outpostSelect(outpostState.selected + 1);
+            return true;
+        }
+        if (keycode == Input.Keys.ENTER || keycode == Input.Keys.SPACE || keycode == Input.Keys.NUMPAD_ENTER) {
+            outpostCycle();
+            return true;
+        }
+        return true;
+    }
+
+    private void outpostClick(float mx, float my, float w, float h, float s) {
+        syncOutpost();
+        int hit = OutpostScreen.hitTest(mx, my, w, h, s, outpostState);
+        if (hit == OutpostScreen.HIT_CLOSE) {
+            click();
+            closeOutpost();
+        } else if (hit == OutpostScreen.HIT_CYCLE) {
+            outpostCycle();
+        } else if (hit >= OutpostScreen.HIT_RIG_BASE && hit < OutpostScreen.HIT_RIG_BASE + outpostState.rigs.size()) {
+            outpostState.selected = hit - OutpostScreen.HIT_RIG_BASE;
+            outpostStatus = "";
+            syncOutpost();
+            click();
+        }
     }
 
     // ------------------------------------------------------------------ v1.0 Field Guide overlay
@@ -3760,6 +3942,102 @@ public class StarfallGame extends ApplicationAdapter {
         orbitSession.bindCamera(scene.camera);
         applyCursorCapture(true);
         session.touch.cancelAll();
+    }
+
+    /** v1.1 gallery script: COMMS ARRAY open on the trader after a host-validated trade hail. */
+    private void setupTrafficCommsScript() {
+        closeNetworking();
+        OrbitSession os = stageFrontierOrbitScript(false, -20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        SandboxWorld w = sandboxSession.world;
+        w.chooseBackground(0, Background.TRADER);
+        w.players().get(0).career.earn(420);
+        os.toggleComms();
+        os.commsSelectContact(1);
+        os.commsAction(false);
+        InputState in = new InputState();
+        for (int i = 0; i < 6; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        os.commsSelectContact(1);
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** v1.1 gallery script: flying beside a seeded trader lane contact with HUD call-sign markers. */
+    private void setupTrafficLanesScript() {
+        closeNetworking();
+        OrbitSession os = stageFrontierOrbitScript(false, -20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        SandboxWorld w = sandboxSession.world;
+        w.chooseBackground(0, Background.EXPLORER);
+        InputState in = new InputState();
+        for (int i = 0; i < 4; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        Traffic.Contact target = null;
+        for (Traffic.Contact c : Traffic.contactsFor(w.universe(), 0, 0, w.seed)) {
+            if (c.kind == Traffic.Kind.TRADER) {
+                target = c;
+                break;
+            }
+        }
+        if (target != null) {
+            float[] pose = new float[4];
+            Traffic.orbitPose(target, w.orbitTime, pose);
+            float sx = pose[0] + 58f, sy = pose[1] + 5f, sz = pose[2] + 92f;
+            float horiz = (float) Math.hypot(pose[0] - sx, pose[2] - sz);
+            float yaw = (float) Math.toDegrees(Math.atan2(pose[0] - sx, -(pose[2] - sz)));
+            float pitch = (float) Math.toDegrees(Math.atan2(pose[1] - sy, Math.max(1f, horiz)));
+            w.applyCommand(0, String.format(Locale.ROOT, "orbit:%.2f,%.2f,%.2f,%.2f,%.2f,0,0.22",
+                    sx, sy, sz, yaw, pitch));
+            os.placeShip(sx, sy, sz, yaw, pitch, 0f, 0.22f);
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+            os.snapCamera();
+        }
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** v1.1 gallery script: OUTPOST CONTROL with mixed extractor rigs and buffer/storage output. */
+    private void setupOutpostRigsScript() {
+        closeNetworking();
+        Universe u = Universe.fromSeed(1867L);
+        Planet planet = u.startSystem().planet(1);
+        stageFrontierSurface(planet, new float[][] {
+                {-10f, 12f, StructureType.EXTRACTOR.ordinal()},
+                {9f, 12f, StructureType.EXTRACTOR.ordinal()},
+                {-16f, 15f, StructureType.SOLAR_ARRAY.ordinal()},
+                {-6f, 17f, StructureType.SOLAR_ARRAY.ordinal()},
+                {6f, 17f, StructureType.SOLAR_ARRAY.ordinal()},
+                {15f, 15f, StructureType.SOLAR_ARRAY.ordinal()},
+                {-2f, 19f, StructureType.CARGO_LINK.ordinal()},
+                {13f, 20f, StructureType.STORAGE_LOCKER.ordinal()}
+        }, 0f);
+        SandboxWorld w = sandboxSession.world;
+        w.chooseBackground(0, Background.COLONIST);
+        List<SandboxWorld.Structure> rigs = w.extractorRigs(planet.systemId, planet.id);
+        List<Item> profile = planet.resourceProfile();
+        if (rigs.size() >= 2) {
+            w.applyCommand(0, "rig:" + rigs.get(0).id + "," + profile.get(1).id());
+            w.applyCommand(0, "rig:" + rigs.get(1).id + "," + profile.get(2).id());
+        }
+        w.stepOutposts(240f);
+        pointerX = -100f;
+        pointerY = -100f;
+        outpostReturnState = State.PLAYING;
+        outpostStatus = "RIG SELECTION APPLIED - MIXED BUFFER ROUTED TO STORAGE";
+        outpostState.selected = 0;
+        state = State.OUTPOST;
+        stateTime = 0f;
+        syncOutpost();
     }
 
     private void careerSelectTab(int tab) {

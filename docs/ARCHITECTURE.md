@@ -3,8 +3,8 @@
 ```
 game (StarfallGame, SurfaceScene, Content, Vistas)
   ├── engine:world      TerrainField (+ TerrainProfile), Regions, WorldLayout, TerrainChunk, TerrainStreamer, GrassField
-  ├── engine:sandbox    Universe/StarSystem/Planet catalogs, SandboxWorld (host-authoritative frontier state), ShipBlueprint/ShipModule/ShipPower, Item/Recipe/GatherNode/StructureType
-  ├── engine:ui         StarMapScreen, OrbitHud/SandboxHud/CraftingScreen/ShipyardScreen/SandboxScreens, UiBatch, FontAtlas
+  ├── engine:sandbox    Universe/StarSystem/Planet catalogs, SandboxWorld (host-authoritative frontier state), Traffic (v1.1), ShipBlueprint/ShipModule/ShipPower, Item/Recipe/GatherNode/StructureType
+  ├── engine:ui         StarMapScreen, CommsScreen, OutpostScreen, OrbitHud/SandboxHud/CraftingScreen/ShipyardScreen/SandboxScreens, UiBatch, FontAtlas
   ├── engine:render     Renderer, RenderScene, Environment, QualitySettings, GpuModel, MaterialLibrary, Camera, GL wrappers, ShaderLibrary
   ├── engine:assets     GltfLoader/GltfAsset, AnimationEvaluator, ImageLoader, HdrLoader, AssetStore
   ├── engine:physics    CollisionWorld, Obb, RayHit, HeightSampler
@@ -295,6 +295,42 @@ See docs/WORLD.md.
   `OrbitSession` career line/button request.
 - **Tests (165 total, +18):** `CareerTest` (14), `CareerScreenTest` (2), `CareerSessionTest` (2 incl. relay e2e);
   updated catalog-count assertions in `CraftingTest`/`SandboxTest`/`UiLogicTest`.
+
+## v1.1.0 additions — Living Frontier
+- **`engine:sandbox` — `Traffic` (pure):** `Kind` ×5 (TRADER, PATROL, MINER, SMUGGLER, RAIDER), `Action` ×6 (TRADE,
+  SCAN, BUY_ORE, BUY_CONTRABAND, PAY_TOLL, DEFY), `Contact` (id, kind, faction, name, callSign, shipName, hailLine,
+  goods, itemCount, basePrice, phase, radius, altitude, angularSpeed, primaryAction/altAction, cached blueprint);
+  `contactsFor(universe, systemId, planetId, worldSeed)` seeds names/callsigns/offers/lanes via
+  `CareerMath.hash(seed, system*7919+body, 5500)`; `orbitPose(contact, t, out)` circles the relay station;
+  `offerSummary`. `ShipBlueprint.patrolCutter()`/`minerBarge()`. `SandboxWorld` traffic state: TreeMap
+  `trafficCooldowns`/`trafficAmbush`/`trafficMessages`, `trafficForPlayer`, `trafficPrice`, `trafficCooldown`,
+  `trafficMessage`, `trafficAmbushTimer`, `hailBlockReason`, `hailTraffic`, `hail:` command; `runContrabandScan`
+  factored out of `scanAtOutpost` so patrol SCAN shares the deterministic checkpoint roll; ambush kills pay
+  `TRAFFIC_AMBUSH_KILL_CREDITS` in `applyOrbitHit`; optional `J|`/`X|` rows; `stepOrbit` ticks cooldowns/ambushes.
+- **`engine:sandbox` — per-rig extractors:** `Structure.rigResource`; `extractorRigs`, `rigResource`,
+  `rigRateMultiplier`, `rigCycleBlockReason`, `setRigResource`, `cycleRigResource`, `rig:` command; `PlanetBase`
+  `buffers`/`rigCarry` maps with `syncLegacyBuffer`/`baseIsEmpty`; `stepOutposts` produces per-powered-rig resources
+  and routes all buffers through Cargo Links; optional 11th `T|` column and 11th/12th `B|` columns.
+- **`engine:gameplay` — `OrbitSimulation`:** `StationProp` (model, local xyz, radius, modelScale, yawDeg),
+  `STATION_PROPS`, `stationProps()`, `stationYawDeg(time)`, `stationPropWorld(prop, t, out)`, two-pass collision in
+  `update` (push-out, 14 damage, 1.2 s hit cooldown, `OrbitEvent.Type.HIT_STATION`). Validated `stationPresent=false`
+  skips props.
+- **`engine:ui`:** `CommsScreen` (State/Row, panel/left/right/row/detail/close/action/alt rects, state-aware
+  `hitTest`, draw with wrapped copy and status/cooldown/ambush lines); `OutpostScreen` (`sync(State, world, playerId)`
+  builds rows/power/storage/buffer/selected copy; `rigRowHeight` compacts many rigs; rects/hitTest/draw);
+  `OrbitHud.commsButtonRect/At/drawCommsButton` (y=358*s below GUIDE) + updated control hints;
+  `SandboxHud.outpostTouchRect` (y=332*s) + six-button touch column + relocated touch vitals (`h-342*s`).
+- **`game`:** `OrbitSession` traffic views refresh from `LocalState` (seed/clock cached by location key), traffic
+  blueprint rendering in `populateScene`, call-sign/role/distance markers + radar blips, `commsOpen`/`commsState`,
+  `toggleComms/commsSelect/commsAction/commsSelectContact`, H/Up/Down/Enter/2/Esc key routing, mouse/touch routing,
+  comms panel drawing, `HIT_STATION` FX; `SharedOrbitLink.LocalState` traffic fields + `requestHail(contactId, action)`;
+  `SandboxSession` fills prices/cooldowns/messages/ambush and submits `hail:<id>,<action>`;
+  `OrbitScene.populate` draws visible station props parented to the station frame; `StarfallGame` `State.OUTPOST`
+  (O key, touch button, outpostKey/outpostClick/outpostCycle/syncOutpost, script + interactive render branches) and
+  scripts `traffic_comms`, `traffic_lanes`, `outpost_rigs`; H key forwarded to OrbitSession.
+- **Tests (210 total, +23):** `TrafficTest` (7), `RigsTest` (5), `StationPropsTest` (4), `CommsScreenTest` (2),
+  `OutpostScreenTest` (3), `TrafficSessionTest` (2, local-host + real relay e2e), plus updated existing counts
+  (sandbox 71, gameplay 40, ui 25, game 16).
 
 ## v1.0.0 additions — A Living Universe
 - **`engine:sandbox` — `FieldGuide` (pure):** `Chapter` ×4 (FIRST_STEPS, SHIPWRIGHT, FRONTIER, LIVING), `Step` with

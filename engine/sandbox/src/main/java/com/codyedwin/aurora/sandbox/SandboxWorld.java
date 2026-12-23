@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Host-authoritative shared sandbox world state: players, physics props, player ships (built from
@@ -90,6 +91,8 @@ public final class SandboxWorld {
         public float x, y, z, yawDeg;
         /** v0.8: planet this structure was placed on (legacy default 0:0 = Vesper/Helios). */
         public int systemId, planetId;
+        /** v1.1 per-rig extractor selection (null = planet primary resource). */
+        public Item rigResource;
     }
 
     /** v0.8 shared asteroid belt node (positions mirror OrbitSimulation's seed-20261 field). */
@@ -112,11 +115,15 @@ public final class SandboxWorld {
     public static final class PlanetBase {
         /** Collected raw resources waiting in the outpost storage net. */
         public final Map<Item, Integer> storage = new EnumMap<>(Item.class);
-        /** Extractor output not yet routed by a Cargo Link. */
+        /** Extractor output not yet routed by a Cargo Link (legacy mirror: total across {@link #buffers}). */
         public int buffer;
         public Item bufferItem;
-        /** Fractional production carried between ticks. */
+        /** Fractional production carried between ticks (legacy mirror of the primary resource's carry). */
         public float carry;
+        /** v1.1 per-resource extractor buffers (total capped at {@link #EXTRACTOR_BUFFER_CAP}). */
+        public final Map<Item, Integer> buffers = new EnumMap<>(Item.class);
+        /** v1.1 per-resource fractional production carry. */
+        public final Map<Item, Float> rigCarry = new EnumMap<>(Item.class);
         public float simulatedSeconds;
         /** v0.9 colonist outpost tier (0..{@link #COLONY_MAX_TIER}); each tier enlarges storage/output. */
         public int tier;
@@ -284,6 +291,16 @@ public final class SandboxWorld {
     public static final float RAID_COOLDOWN = 60f;
     public static final int SURFACE_BOUNTY_CREDITS = 25;
 
+    // ---- v1.1 Living Frontier constants ----
+    /** Cooldown after a traffic contact handles one hail (seconds). */
+    public static final float TRAFFIC_COOLDOWN = 22f;
+    /** Longer cooldown after a raider toll is paid or defied (seconds). */
+    public static final float TRAFFIC_TOLL_COOLDOWN = 60f;
+    /** Duration of a corsair ambush after defying a raider toll (seconds). */
+    public static final float TRAFFIC_AMBUSH_SECONDS = 60f;
+    /** Bonus credits for each raider kill while a corsair ambush is active. */
+    public static final int TRAFFIC_AMBUSH_KILL_CREDITS = 25;
+
     public String worldName = "Vesper Yard";
     public long seed = 1867L;
     public boolean creative;
@@ -315,6 +332,12 @@ public final class SandboxWorld {
     /** v0.9 deterministic pirate-raid sequence counter (persisted for repeatable loot). */
     public int raidCount;
     private float wageCarrySeconds;
+    /** v1.1 traffic contact cooldowns keyed by "player:system:planet:contact". */
+    private final Map<String, Float> trafficCooldowns = new TreeMap<>();
+    /** v1.1 corsair ambush timers by player id. */
+    private final Map<Integer, Float> trafficAmbush = new TreeMap<>();
+    /** v1.1 last comms result line per player (replicated through LocalState). */
+    private final Map<Integer, String> trafficMessages = new TreeMap<>();
 
     public SandboxWorld() {
     }
@@ -667,10 +690,180 @@ public final class SandboxWorld {
                 planet != null ? planet.primaryResource().displayName : "-");
     }
 
+    /** v1.1: extractor rigs on a planet in stable id order (first N powered by shared solar). */
+    public List<Structure> extractorRigs(int systemId, int planetId) {
+        List<Structure> out = new ArrayList<>();
+        for (Structure st : structures.values()) {
+            if (st.type == StructureType.EXTRACTOR && st.systemId == systemId && st.planetId == planetId) {
+                out.add(st);
+            }
+        }
+        out.sort((a, b) -> Integer.compare(a.id, b.id));
+        return out;
+    }
+
+    /** Resource a rig currently extracts (defaults to the planet's primary raw resource). */
+    public Item rigResource(Structure st) {
+        if (st == null) {
+            return null;
+        }
+        Planet planet = universe().planet(st.systemId, st.planetId);
+        if (planet == null) {
+            return null;
+        }
+        if (st.type == StructureType.EXTRACTOR && st.rigResource != null
+                && planet.resourceProfile().contains(st.rigResource)) {
+            return st.rigResource;
+        }
+        return planet.primaryResource();
+    }
+
     /**
-     * Host outpost tick: powered extractors accumulate the planet's primary raw resource; a Cargo
-     * Link route moves the buffer into the planet's storage (capacity from base + lockers). Deterministic.
-     * Returns true when anything was produced or routed.
+     * Yield multiplier for a rig's selected resource: 1.0 for the planet's richest resource,
+     * falling toward 0.4 for scarce resources in its profile (wealth-weighted selection).
+     */
+    public float rigRateMultiplier(Structure st) {
+        Planet planet = st == null ? null : universe().planet(st.systemId, st.planetId);
+        if (planet == null) {
+            return 1f;
+        }
+        Item sel = rigResource(st);
+        Item primary = planet.primaryResource();
+        if (sel == null || sel == primary) {
+            return 1f;
+        }
+        float pw = planet.rawWeight(primary);
+        float sw = planet.rawWeight(sel);
+        if (pw <= 1e-4f) {
+            return 1f;
+        }
+        return Math.max(0.4f, Math.min(1f, 0.4f + 0.6f * (sw / pw)));
+    }
+
+    private static int bufferTotal(PlanetBase base) {
+        int total = 0;
+        for (Integer v : base.buffers.values()) {
+            if (v != null && v > 0) {
+                total += v;
+            }
+        }
+        return total;
+    }
+
+    /** Keeps the legacy single-item buffer fields in sync with the per-resource buffer map. */
+    private static void syncLegacyBuffer(PlanetBase base, Item primary) {
+        int total = 0;
+        Item dominant = null;
+        int best = 0;
+        var it = base.buffers.entrySet().iterator();
+        while (it.hasNext()) {
+            var en = it.next();
+            int v = en.getValue() == null ? 0 : en.getValue();
+            if (v <= 0) {
+                it.remove();
+                continue;
+            }
+            total += v;
+            if (v > best) {
+                best = v;
+                dominant = en.getKey();
+            }
+        }
+        base.buffer = total;
+        base.bufferItem = dominant;
+        if (primary != null) {
+            base.carry = base.rigCarry.getOrDefault(primary, 0f);
+        }
+    }
+
+    private static boolean baseIsEmpty(PlanetBase base) {
+        if (base == null) {
+            return true;
+        }
+        if (base.buffer != 0 || base.storageTotal() != 0 || base.carry != 0f || base.simulatedSeconds != 0f
+                || base.bufferItem != null || base.tier != 0 || base.ownerId >= 0) {
+            return false;
+        }
+        if (bufferTotal(base) != 0) {
+            return false;
+        }
+        for (Float f : base.rigCarry.values()) {
+            if (f != null && f != 0f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Plain-language reason a rig cannot be selected/cycled, or null when allowed. */
+    public String rigCycleBlockReason(int playerId, int structureId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        Structure st = structures.get(structureId);
+        if (st == null || st.type != StructureType.EXTRACTOR) {
+            return "No extractor rig there";
+        }
+        if (st.systemId != p.systemId || st.planetId != p.planetId) {
+            return "Rig is not on this world";
+        }
+        Ship ship = playerShip(playerId);
+        if (ship != null && ship.inOrbit) {
+            return "Land at the outpost first";
+        }
+        if (p.interior) {
+            return "Leave the ship interior first";
+        }
+        return null;
+    }
+
+    /** v1.1: selects a rig's output resource from the planet's raw profile (surface, same world). */
+    public boolean setRigResource(int playerId, int structureId, Item item) {
+        if (rigCycleBlockReason(playerId, structureId) != null || item == null) {
+            return false;
+        }
+        Structure st = structures.get(structureId);
+        Planet planet = universe().planet(st.systemId, st.planetId);
+        if (planet == null || !planet.resourceProfile().contains(item)) {
+            return false;
+        }
+        if (st.rigResource == item) {
+            return false;
+        }
+        st.rigResource = item;
+        PlanetBase base = planetBase(st.systemId, st.planetId);
+        base.bufferItem = item; // legacy mirror refresh until the next sync
+        log.add("rig:" + playerId + ":" + structureId + ":" + item.id());
+        return true;
+    }
+
+    /** v1.1: cycles a rig to the next raw resource in the planet's richness profile. */
+    public boolean cycleRigResource(int playerId, int structureId) {
+        if (rigCycleBlockReason(playerId, structureId) != null) {
+            return false;
+        }
+        Structure st = structures.get(structureId);
+        Planet planet = universe().planet(st.systemId, st.planetId);
+        if (planet == null) {
+            return false;
+        }
+        List<Item> profile = planet.resourceProfile();
+        Item current = rigResource(st);
+        int idx = profile.indexOf(current);
+        Item next = profile.get((idx + 1) % profile.size());
+        st.rigResource = next;
+        PlanetBase base = planetBase(st.systemId, st.planetId);
+        base.bufferItem = next;
+        log.add("rig:" + playerId + ":" + structureId + ":" + next.id());
+        return true;
+    }
+
+    /**
+     * Host outpost tick: each powered extractor rig accumulates its selected raw resource (the
+     * planet's primary by default, or a chosen profile resource at a wealth-weighted rate). Cargo
+     * Links route every buffered resource into the planet's storage (capacity from base + lockers).
+     * Deterministic; returns true when anything was produced or routed.
      */
     public boolean stepOutposts(float dt) {
         if (dt <= 0f || Float.isNaN(dt)) {
@@ -678,35 +871,51 @@ public final class SandboxWorld {
         }
         boolean[] changed = {false};
         forEachBasePlanet((systemId, planetId) -> {
-            int extractors = structureCountOnPlanet(StructureType.EXTRACTOR, systemId, planetId);
-            if (extractors <= 0) {
-                return;
-            }
             Planet planet = universe().planet(systemId, planetId);
             if (planet == null) {
                 return;
             }
-            Item item = planet.primaryResource();
+            List<Structure> rigs = extractorRigs(systemId, planetId);
+            if (rigs.isEmpty()) {
+                return;
+            }
+            Item primary = planet.primaryResource();
             PlanetBase base = planetBase(systemId, planetId);
-            base.bufferItem = item;
             base.simulatedSeconds += dt;
             int links = structureCountOnPlanet(StructureType.CARGO_LINK, systemId, planetId);
-            // Cargo Links route the existing extractor buffer first.
-            if (links > 0 && base.buffer > 0) {
-                int free = Math.max(0, outpostStorageCapacity(systemId, planetId) - base.storageTotal());
-                int moved = Math.min(base.buffer, free);
-                if (moved > 0) {
-                    base.storage.merge(item, moved, Integer::sum);
-                    base.buffer -= moved;
-                    changed[0] = true;
+            // Cargo Links route the existing extractor buffer first (all resource buffers, in order).
+            if (links > 0 && bufferTotal(base) > 0) {
+                for (Map.Entry<Item, Integer> en : new ArrayList<>(base.buffers.entrySet())) {
+                    int have = en.getValue() == null ? 0 : en.getValue();
+                    if (have <= 0) {
+                        continue;
+                    }
+                    int free = Math.max(0, outpostStorageCapacity(systemId, planetId) - base.storageTotal());
+                    int moved = Math.min(have, free);
+                    if (moved > 0) {
+                        base.storage.merge(en.getKey(), moved, Integer::sum);
+                        base.buffers.put(en.getKey(), have - moved);
+                        changed[0] = true;
+                    }
+                    if (free <= 0) {
+                        break;
+                    }
                 }
+                syncLegacyBuffer(base, primary);
             }
             int powered = outpostPoweredExtractors(systemId, planetId);
-            if (powered > 0) {
-                base.carry += powered * EXTRACTOR_RATE * outpostProductionMultiplier(systemId, planetId) * dt;
-                int made = (int) Math.floor(base.carry);
+            float mult = outpostProductionMultiplier(systemId, planetId);
+            for (int i = 0; i < rigs.size() && i < powered; i++) {
+                Structure rig = rigs.get(i);
+                Item item = rigResource(rig);
+                if (item == null) {
+                    continue;
+                }
+                float rate = EXTRACTOR_RATE * mult * rigRateMultiplier(rig);
+                float carry = base.rigCarry.getOrDefault(item, 0f) + rate * dt;
+                int made = (int) Math.floor(carry);
+                base.rigCarry.put(item, carry - made);
                 if (made > 0) {
-                    base.carry -= made;
                     // Powered output flows straight into storage when a Cargo Link is online.
                     if (links > 0) {
                         int free = Math.max(0, outpostStorageCapacity(systemId, planetId) - base.storageTotal());
@@ -718,15 +927,16 @@ public final class SandboxWorld {
                         }
                     }
                     if (made > 0) {
-                        int room = Math.max(0, (int) EXTRACTOR_BUFFER_CAP - base.buffer);
+                        int room = Math.max(0, (int) EXTRACTOR_BUFFER_CAP - bufferTotal(base));
                         int stored = Math.min(room, made);
                         if (stored > 0) {
-                            base.buffer += stored;
+                            base.buffers.merge(item, stored, Integer::sum);
                             changed[0] = true;
                         }
                     }
                 }
             }
+            syncLegacyBuffer(base, primary);
         });
         return changed[0];
     }
@@ -1381,6 +1591,27 @@ public final class SandboxWorld {
                 n.raidCooldown = Math.max(0f, n.raidCooldown - dt);
             }
         }
+        // v1.1 traffic: comms cooldowns and corsair ambush timers tick with the shared orbit clock.
+        var cdIt = trafficCooldowns.entrySet().iterator();
+        while (cdIt.hasNext()) {
+            var en = cdIt.next();
+            float left = en.getValue() - dt;
+            if (left <= 0f) {
+                cdIt.remove();
+            } else {
+                en.setValue(left);
+            }
+        }
+        var ambIt = trafficAmbush.entrySet().iterator();
+        while (ambIt.hasNext()) {
+            var en = ambIt.next();
+            float left = en.getValue() - dt;
+            if (left <= 0f) {
+                ambIt.remove();
+            } else {
+                en.setValue(left);
+            }
+        }
         for (Map<Integer, AsteroidNode> field : asteroidFields.values()) {
             for (AsteroidNode a : field.values()) {
                 if (a.respawnTimer > 0f) {
@@ -1445,6 +1676,14 @@ public final class SandboxWorld {
             addSkillXp(playerId, Skill.COMBAT, 12);
             addReputation(playerId, Faction.HELIOS_AUTHORITY, 1);
             progressContracts(playerId, "bounty_kills", 1);
+            // v1.1: raiders killed during a traffic DEFY ambush pay a lane-defense bounty.
+            if (trafficAmbush.getOrDefault(playerId, 0f) > 0f) {
+                Player killer = players.get(playerId);
+                if (killer != null) {
+                    killer.career.earn(TRAFFIC_AMBUSH_KILL_CREDITS);
+                    log.add("ambushkill:" + playerId + ":" + raiderId + ":" + TRAFFIC_AMBUSH_KILL_CREDITS);
+                }
+            }
         }
         return true;
     }
@@ -2032,6 +2271,38 @@ public final class SandboxWorld {
         if (cmd.equals("collect")) {
             return collectBase(playerId);
         }
+        // ---- v1.1 Living Frontier commands ----
+        if (cmd.startsWith("hail:")) {
+            String[] q = cmd.substring(5).split(",");
+            if (q.length < 2) {
+                return false;
+            }
+            try {
+                int contactId = Integer.parseInt(q[0].trim());
+                Traffic.Action action = Traffic.Action.parse(q[1].trim());
+                if (action == null || trafficContact(playerId, contactId) == null) {
+                    return false;
+                }
+                hailTraffic(playerId, contactId, action);
+                // Outcome (accepted or rejected) is carried in trafficMessage / the shared log.
+                return true;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("rig:")) {
+            String[] q = cmd.substring(4).split(",", 2);
+            try {
+                int rigId = Integer.parseInt(q[0].trim());
+                if (q.length < 2 || q[1].trim().isEmpty() || q[1].trim().equalsIgnoreCase("next")) {
+                    return cycleRigResource(playerId, rigId);
+                }
+                Item it = itemById(q[1].trim());
+                return it != null && setRigResource(playerId, rigId, it);
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
         // ---- v0.9 Paths & Paychecks commands ----
         if (cmd.startsWith("background:")) {
             return chooseBackground(playerId, Background.parse(cmd.substring(11)));
@@ -2606,23 +2877,33 @@ public final class SandboxWorld {
         if (ship != null && ship.inOrbit) {
             return false;
         }
+        return runContrabandScan(playerId) == CareerState.ScanResult.CAUGHT;
+    }
+
+    /**
+     * Shared deterministic contraband inspection used by the outpost checkpoint and v1.1 patrol
+     * traffic scans. Confiscates/fines on a caught roll, awards Smuggling XP when fooled/clean.
+     */
+    private CareerState.ScanResult runContrabandScan(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return CareerState.ScanResult.NONE;
+        }
+        Ship ship = playerShip(playerId);
         CareerState c = p.career;
         int units = contrabandUnits(p);
-        String msg;
         if (units <= 0) {
             c.lastScanResult = CareerState.ScanResult.CLEAN;
-            msg = "CHECKPOINT CLEAR: no contraband aboard.";
-            c.lastScanMessage = msg;
+            c.lastScanMessage = "CHECKPOINT CLEAR: no contraband aboard.";
             log.add("scan:" + playerId + ":clean");
             c.scanCount++;
-            return false;
+            return CareerState.ScanResult.CLEAN;
         }
         float risk = inspectionChance(playerId);
         Rng rng = new Rng(CareerMath.hash(seed, playerId * 977L + 31L, c.scanCount, (long) Math.floor(worldTime * 1000f)));
         float roll = rng.nextFloat();
         c.scanCount++;
-        boolean caught = roll < risk;
-        if (caught) {
+        if (roll < risk) {
             int fine = Math.min(c.credits, units * SCAN_FINE_PER_UNIT);
             c.credits -= fine;
             p.addItem(Item.SPICE, -p.countItem(Item.SPICE));
@@ -2635,18 +2916,243 @@ public final class SandboxWorld {
             addReputation(playerId, Faction.HELIOS_AUTHORITY, -8);
             addSkillXp(playerId, Skill.SMUGGLING, 2);
             c.lastScanResult = CareerState.ScanResult.CAUGHT;
-            msg = "INSPECTION FAILED: " + units + " contraband confiscated, fined " + fine + " cr.";
-            c.lastScanMessage = msg;
+            c.lastScanMessage = "INSPECTION FAILED: " + units + " contraband confiscated, fined " + fine + " cr.";
             log.add("scan:" + playerId + ":caught:" + units + ":" + fine);
-        } else {
-            addSkillXp(playerId, Skill.SMUGGLING, 8);
-            addReputation(playerId, Faction.BLACKWAKE, 1);
-            c.lastScanResult = CareerState.ScanResult.PASSED;
-            msg = "SCANNERS FOOLED: " + units + " contraband slipped past the checkpoint.";
-            c.lastScanMessage = msg;
-            log.add("scan:" + playerId + ":passed:" + units);
+            return CareerState.ScanResult.CAUGHT;
         }
-        return caught;
+        addSkillXp(playerId, Skill.SMUGGLING, 8);
+        addReputation(playerId, Faction.BLACKWAKE, 1);
+        c.lastScanResult = CareerState.ScanResult.PASSED;
+        c.lastScanMessage = "SCANNERS FOOLED: " + units + " contraband slipped past the checkpoint.";
+        log.add("scan:" + playerId + ":passed:" + units);
+        return CareerState.ScanResult.PASSED;
+    }
+
+    // ------------------------------------------------------------------ v1.1 Living Frontier: traffic & comms
+
+    /** Orbit location (system, planet) used for traffic lanes: the orbiting ship, else the player. */
+    private int[] trafficLocation(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return null;
+        }
+        Ship own = playerShip(playerId);
+        if (own != null && own.inOrbit) {
+            return new int[] {own.systemId, own.planetId};
+        }
+        return new int[] {p.systemId, p.planetId};
+    }
+
+    /** Deterministic ambient traffic contacts in the player's current orbit. */
+    public List<Traffic.Contact> trafficForPlayer(int playerId) {
+        int[] loc = trafficLocation(playerId);
+        if (loc == null) {
+            return List.of();
+        }
+        return Traffic.contactsFor(universe(), loc[0], loc[1], seed);
+    }
+
+    private Traffic.Contact trafficContact(int playerId, int contactId) {
+        for (Traffic.Contact c : trafficForPlayer(playerId)) {
+            if (c.id == contactId) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private String trafficKey(int playerId, int contactId) {
+        int[] loc = trafficLocation(playerId);
+        if (loc == null) {
+            return playerId + ":?:?:" + contactId;
+        }
+        return playerId + ":" + loc[0] + ":" + loc[1] + ":" + contactId;
+    }
+
+    /** Remaining comms cooldown for a contact (seconds; 0 = ready). */
+    public float trafficCooldown(int playerId, int contactId) {
+        return trafficCooldowns.getOrDefault(trafficKey(playerId, contactId), 0f);
+    }
+
+    /** Last host-authoritative comms result line for a player (empty before first hail). */
+    public String trafficMessage(int playerId) {
+        return trafficMessages.getOrDefault(playerId, "");
+    }
+
+    /** Remaining corsair ambush timer for a player (seconds; 0 = none). */
+    public float trafficAmbushTimer(int playerId) {
+        return trafficAmbush.getOrDefault(playerId, 0f);
+    }
+
+    /** Effective credit price of a traffic contact's offer (0 for patrol scans). */
+    public int trafficPrice(int playerId, int contactId) {
+        Traffic.Contact c = trafficContact(playerId, contactId);
+        Player p = players.get(playerId);
+        int[] loc = trafficLocation(playerId);
+        if (c == null || p == null || loc == null) {
+            return 0;
+        }
+        return switch (c.kind) {
+            case TRADER -> c.goods != null ? Market.buyPrice(this, playerId, loc[0], loc[1], c.goods) * c.itemCount : 0;
+            case MINER, SMUGGLER, RAIDER -> c.basePrice;
+            case PATROL -> 0;
+        };
+    }
+
+    /** Plain-language reason a player cannot hail a contact, or null when the channel is open. */
+    public String hailBlockReason(int playerId, int contactId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        Ship own = playerShip(playerId);
+        if (own == null || !own.inOrbit) {
+            return "Launch to orbit first";
+        }
+        if (p.seat != Seat.PILOT || p.interior) {
+            return "Take the pilot seat to hail";
+        }
+        if (p.aboardShipId != 0 && p.aboardShipId != own.id) {
+            return "Only the ship's helm can hail";
+        }
+        Traffic.Contact c = trafficContact(playerId, contactId);
+        if (c == null) {
+            return "Unknown contact";
+        }
+        float cd = trafficCooldown(playerId, contactId);
+        if (cd > 0f) {
+            return String.format(java.util.Locale.ROOT, "CHANNEL BUSY - %.0fs", Math.ceil(cd));
+        }
+        float[] pose = new float[4];
+        Traffic.orbitPose(c, orbitTime, pose);
+        float dist = dist3(own.x, own.y, own.z, pose[0], pose[1], pose[2]);
+        if (dist > Traffic.HAIL_RANGE) {
+            return "OUT OF COMMS RANGE (" + Math.round(dist) + " m)";
+        }
+        return null;
+    }
+
+    /**
+     * Host-validated comms hail. Each contact kind exposes its own action: traders sell legal
+     * cargo, patrols run a voluntary contraband scan, miners sell raw ore, smugglers sell
+     * contraband and raiders demand a toll (or can be defied, scrambling the corsair wing).
+     * The outcome is always written to {@link #trafficMessage(int)} for the comms panel.
+     */
+    public boolean hailTraffic(int playerId, int contactId, Traffic.Action action) {
+        Player p = players.get(playerId);
+        if (p == null || action == null) {
+            return false;
+        }
+        Traffic.Contact c = trafficContact(playerId, contactId);
+        if (c == null) {
+            trafficMessages.put(playerId, "UNKNOWN CONTACT");
+            return false;
+        }
+        String block = hailBlockReason(playerId, contactId);
+        if (block != null) {
+            trafficMessages.put(playerId, block.toUpperCase(java.util.Locale.ROOT));
+            log.add("hailfail:" + playerId + ":" + contactId + ":" + action.id);
+            return false;
+        }
+        int price = trafficPrice(playerId, contactId);
+        boolean ok = false;
+        float cooldown = TRAFFIC_COOLDOWN;
+        String msg = "ACTION UNAVAILABLE";
+        switch (c.kind) {
+            case TRADER -> {
+                if (action == Traffic.Action.TRADE && c.goods != null) {
+                    if (buyGoods(playerId, c.goods, c.itemCount)) {
+                        addReputation(playerId, Faction.FREE_TRADERS, 1);
+                        msg = "TRADED: +" + c.itemCount + " " + c.goods.displayName.toUpperCase(java.util.Locale.ROOT)
+                                + " FOR " + price + " CR";
+                        ok = true;
+                    } else if (!p.career.canAfford(price)) {
+                        msg = "REJECTED - NEED " + price + " CR";
+                    } else if (tradeCargoUsed(p) + c.itemCount > cargoCapacity(playerId)) {
+                        msg = "REJECTED - CARGO HOLD FULL";
+                    } else {
+                        msg = "TRADE REJECTED";
+                    }
+                }
+            }
+            case PATROL -> {
+                if (action == Traffic.Action.SCAN) {
+                    CareerState.ScanResult res = runContrabandScan(playerId);
+                    if (res == CareerState.ScanResult.CLEAN) {
+                        addReputation(playerId, Faction.HELIOS_AUTHORITY, 2);
+                    }
+                    msg = "PATROL SCAN: " + p.career.lastScanMessage;
+                    ok = true;
+                }
+            }
+            case MINER -> {
+                if (action == Traffic.Action.BUY_ORE && c.goods != null) {
+                    if (!p.career.canAfford(price)) {
+                        msg = "REJECTED - NEED " + price + " CR";
+                    } else {
+                        p.career.spend(price);
+                        p.addItem(c.goods, c.itemCount);
+                        addSkillXp(playerId, Skill.TRADE, 3);
+                        addReputation(playerId, Faction.FREE_TRADERS, 1);
+                        msg = "BOUGHT: +" + c.itemCount + " " + c.goods.displayName.toUpperCase(java.util.Locale.ROOT)
+                                + " FOR " + price + " CR";
+                        ok = true;
+                    }
+                }
+            }
+            case SMUGGLER -> {
+                if (action == Traffic.Action.BUY_CONTRABAND && c.goods != null) {
+                    if (!p.career.canAfford(price)) {
+                        msg = "REJECTED - NEED " + price + " CR";
+                    } else if (tradeCargoUsed(p) + c.itemCount > cargoCapacity(playerId)) {
+                        msg = "REJECTED - CARGO HOLD FULL";
+                    } else {
+                        p.career.spend(price);
+                        p.addItem(c.goods, c.itemCount);
+                        addSkillXp(playerId, Skill.SMUGGLING, 4);
+                        addReputation(playerId, Faction.BLACKWAKE, 1);
+                        msg = "OFF THE BOOKS: +" + c.itemCount + " "
+                                + c.goods.displayName.toUpperCase(java.util.Locale.ROOT) + " FOR " + price
+                                + " CR - SCAN RISK UP";
+                        ok = true;
+                    }
+                }
+            }
+            case RAIDER -> {
+                if (action == Traffic.Action.PAY_TOLL) {
+                    if (!p.career.canAfford(price)) {
+                        msg = "REJECTED - NEED " + price + " CR";
+                    } else {
+                        p.career.spend(price);
+                        addReputation(playerId, Faction.BLACKWAKE, 1);
+                        cooldown = TRAFFIC_TOLL_COOLDOWN;
+                        msg = "TOLL PAID: " + price + " CR - CORSAIRS STAND DOWN";
+                        ok = true;
+                    }
+                } else if (action == Traffic.Action.DEFY) {
+                    ensureOrbitRaiders();
+                    for (OrbitRaider r : orbitRaiders.values()) {
+                        r.alive = true;
+                        r.hp = r.maxHp;
+                        r.respawnTimer = 0f;
+                    }
+                    trafficAmbush.put(playerId, TRAFFIC_AMBUSH_SECONDS);
+                    addReputation(playerId, Faction.HELIOS_AUTHORITY, 3);
+                    cooldown = TRAFFIC_TOLL_COOLDOWN;
+                    msg = "CORSAIRS SCRAMBLED - +" + TRAFFIC_AMBUSH_KILL_CREDITS + " CR PER KILL FOR "
+                            + Math.round(TRAFFIC_AMBUSH_SECONDS) + "s";
+                    ok = true;
+                }
+            }
+            default -> {
+            }
+        }
+        trafficMessages.put(playerId, msg);
+        if (ok) {
+            trafficCooldowns.put(trafficKey(playerId, contactId), cooldown);
+        }
+        log.add("hail:" + playerId + ":" + contactId + ":" + action.id + ":" + (ok ? "ok" : "rejected"));
+        return ok;
     }
 
     // ---- pirate raids & surface bounties ----
@@ -3499,6 +4005,22 @@ public final class SandboxWorld {
         sb.append("time=").append(worldTime).append(',').append(raidCount).append('\n');
         ensureOrbitRaiders();
         sb.append("orbit=").append(orbitTime).append(',').append(orbitKills).append('\n');
+        // v1.1 optional traffic rows: cooldowns (X|), corsair ambushes and last comms result (J|).
+        java.util.TreeSet<Integer> trafficPlayers = new java.util.TreeSet<>();
+        trafficPlayers.addAll(trafficAmbush.keySet());
+        trafficPlayers.addAll(trafficMessages.keySet());
+        for (int pid : trafficPlayers) {
+            String msg = trafficMessages.getOrDefault(pid, "");
+            String encoded = msg.isEmpty() ? "-"
+                    : Base64.getEncoder().encodeToString(msg.getBytes(StandardCharsets.UTF_8));
+            sb.append("J|").append(pid).append('|').append(trafficAmbush.getOrDefault(pid, 0f)).append('|')
+                    .append(encoded).append('\n');
+        }
+        for (Map.Entry<String, Float> en : trafficCooldowns.entrySet()) {
+            if (en.getValue() != null && en.getValue() > 0f) {
+                sb.append("X|").append(en.getKey()).append('|').append(en.getValue()).append('\n');
+            }
+        }
         ensureNpcShips();
         for (NpcShip n : npcShips.values()) {
             sb.append("N|").append(n.id).append('|').append(n.hp).append('|').append(n.maxHp).append('|')
@@ -3540,7 +4062,11 @@ public final class SandboxWorld {
         for (Structure st : structures.values()) {
             sb.append("T|").append(st.id).append('|').append(st.ownerId).append('|').append(st.type.name()).append('|')
                     .append(st.x).append('|').append(st.y).append('|').append(st.z).append('|').append(st.yawDeg)
-                    .append('|').append(st.systemId).append('|').append(st.planetId).append('\n');
+                    .append('|').append(st.systemId).append('|').append(st.planetId);
+            if (st.type == StructureType.EXTRACTOR && st.rigResource != null) {
+                sb.append('|').append(st.rigResource.id());
+            }
+            sb.append('\n');
         }
         for (Map.Entry<Integer, Float> en : gatherCooldowns.entrySet()) {
             if (en.getValue() != null && en.getValue() > 0f) {
@@ -3559,10 +4085,13 @@ public final class SandboxWorld {
         }
         for (Map.Entry<String, PlanetBase> world : new java.util.TreeMap<>(planetBases).entrySet()) {
             PlanetBase base = world.getValue();
-            if (base == null || (base.buffer == 0 && base.storageTotal() == 0 && base.carry == 0f
-                    && base.simulatedSeconds == 0f && base.bufferItem == null && base.tier == 0 && base.ownerId < 0)) {
+            if (baseIsEmpty(base)) {
                 continue;
             }
+            syncLegacyBuffer(base, universe().planet(Integer.parseInt(world.getKey().split(":")[0]),
+                    Integer.parseInt(world.getKey().split(":")[1])) != null
+                    ? universe().planet(Integer.parseInt(world.getKey().split(":")[0]),
+                    Integer.parseInt(world.getKey().split(":")[1])).primaryResource() : null);
             String[] sp = world.getKey().split(":");
             StringBuilder inv = new StringBuilder();
             for (Map.Entry<Item, Integer> en : base.storage.entrySet()) {
@@ -3573,11 +4102,30 @@ public final class SandboxWorld {
                     inv.append(en.getKey().id()).append(':').append(en.getValue());
                 }
             }
+            StringBuilder bufStr = new StringBuilder();
+            for (Map.Entry<Item, Integer> en : base.buffers.entrySet()) {
+                if (en.getValue() != null && en.getValue() > 0) {
+                    if (bufStr.length() > 0) {
+                        bufStr.append(',');
+                    }
+                    bufStr.append(en.getKey().id()).append(':').append(en.getValue());
+                }
+            }
+            StringBuilder carryStr = new StringBuilder();
+            for (Map.Entry<Item, Float> en : base.rigCarry.entrySet()) {
+                if (en.getValue() != null && en.getValue() != 0f) {
+                    if (carryStr.length() > 0) {
+                        carryStr.append(',');
+                    }
+                    carryStr.append(en.getKey().id()).append(':').append(en.getValue());
+                }
+            }
             sb.append("B|").append(sp[0]).append('|').append(sp[1]).append('|')
                     .append(base.bufferItem == null ? "-" : base.bufferItem.id()).append('|')
                     .append(base.buffer).append('|').append(base.carry).append('|')
                     .append(base.simulatedSeconds).append('|').append(inv).append('|')
-                    .append(base.tier).append('|').append(base.ownerId).append('\n');
+                    .append(base.tier).append('|').append(base.ownerId).append('|')
+                    .append(bufStr).append('|').append(carryStr).append('\n');
         }
         for (Map.Entry<Integer, Map<Integer, AsteroidNode>> fieldEn : new java.util.TreeMap<>(asteroidFields).entrySet()) {
             for (AsteroidNode a : new java.util.TreeMap<>(fieldEn.getValue()).values()) {
@@ -3829,6 +4377,12 @@ public final class SandboxWorld {
                             st.systemId = Integer.parseInt(p[8].trim());
                             st.planetId = Integer.parseInt(p[9].trim());
                         }
+                        if (p.length >= 11 && type == StructureType.EXTRACTOR) {
+                            Item rig = itemById(p[10].trim());
+                            if (rig != null) {
+                                st.rigResource = rig;
+                            }
+                        }
                         w.structures.put(st.id, st);
                         w.nextStructureId = Math.max(w.nextStructureId, st.id + 1);
                     }
@@ -3849,7 +4403,7 @@ public final class SandboxWorld {
                         }
                     }
                 } else if (line.startsWith("B|")) {
-                    String[] p = line.split("\\|", 10);
+                    String[] p = line.split("\\|", 12);
                     if (p.length >= 7) {
                         int sys = Integer.parseInt(p[1].trim()), body = Integer.parseInt(p[2].trim());
                         PlanetBase base = w.planetBase(sys, body);
@@ -3874,6 +4428,45 @@ public final class SandboxWorld {
                                 }
                             }
                         }
+                        // v1.1 optional per-resource buffers (field 10) and fractional carries (field 11).
+                        if (p.length >= 11 && !p[10].isEmpty()) {
+                            for (String token : p[10].split(",")) {
+                                String[] kv = token.split(":", 2);
+                                if (kv.length == 2) {
+                                    Item it = itemById(kv[0]);
+                                    if (it != null) {
+                                        base.buffers.put(it, Integer.parseInt(kv[1].trim()));
+                                    }
+                                }
+                            }
+                        } else if (base.buffer > 0 && base.bufferItem != null) {
+                            base.buffers.put(base.bufferItem, base.buffer);
+                        }
+                        if (p.length >= 12 && !p[11].isEmpty()) {
+                            for (String token : p[11].split(",")) {
+                                String[] kv = token.split(":", 2);
+                                if (kv.length == 2) {
+                                    Item it = itemById(kv[0]);
+                                    if (it != null) {
+                                        float v = Float.parseFloat(kv[1].trim());
+                                        if (v != 0f) {
+                                            base.rigCarry.put(it, v);
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (base.carry != 0f) {
+                            Item carryItem = base.bufferItem;
+                            if (carryItem == null) {
+                                Planet pl = w.universe().planet(sys, body);
+                                carryItem = pl != null ? pl.primaryResource() : null;
+                            }
+                            if (carryItem != null) {
+                                base.rigCarry.put(carryItem, base.carry);
+                            }
+                        }
+                        Planet loadedPlanet = w.universe().planet(sys, body);
+                        syncLegacyBuffer(base, loadedPlanet != null ? loadedPlanet.primaryResource() : null);
                     }
                 } else if (line.startsWith("D|")) {
                     String[] p = line.split("\\|");
@@ -3895,6 +4488,28 @@ public final class SandboxWorld {
                     w.orbitTime = Float.parseFloat(p[0]);
                     if (p.length > 1) {
                         w.orbitKills = Integer.parseInt(p[1]);
+                    }
+                } else if (line.startsWith("J|")) {
+                    // v1.1 optional traffic row: J|playerId|ambushSeconds|base64Message (or -)
+                    String[] p = line.split("\\|", 4);
+                    if (p.length >= 3) {
+                        int pid = Integer.parseInt(p[1].trim());
+                        float ambush = Float.parseFloat(p[2].trim());
+                        if (ambush > 0f) {
+                            w.trafficAmbush.put(pid, ambush);
+                        }
+                        if (p.length >= 4 && !p[3].isEmpty() && !"-".equals(p[3])) {
+                            w.trafficMessages.put(pid, new String(Base64.getDecoder().decode(p[3]), StandardCharsets.UTF_8));
+                        }
+                    }
+                } else if (line.startsWith("X|")) {
+                    // v1.1 optional traffic cooldown row: X|player:system:planet:contact|seconds
+                    String[] p = line.split("\\|", 3);
+                    if (p.length >= 3) {
+                        float left = Float.parseFloat(p[2].trim());
+                        if (left > 0f) {
+                            w.trafficCooldowns.put(p[1], left);
+                        }
                     }
                 } else if (line.startsWith("O|")) {
                     String[] p = line.split("\\|", 7);

@@ -40,6 +40,75 @@ public final class OrbitSimulation {
         public float yawDeg;
     }
 
+    /**
+     * v1.1 solid station collision prop: a sphere in the relay station's local frame (rotated with
+     * the station's slow spin). Model is empty for invisible collision volumes that wrap existing
+     * station geometry (core, habitat ring, solar wings) and names a GLB for the extra pods, arrays
+     * and comms mast bolted around the station.
+     */
+    public static final class StationProp {
+        public final String model;
+        public final float localX, localY, localZ;
+        public final float radius;
+        public final float modelScale;
+        public final float yawDeg;
+
+        StationProp(String model, float localX, float localY, float localZ, float radius, float modelScale,
+                    float yawDeg) {
+            this.model = model;
+            this.localX = localX;
+            this.localY = localY;
+            this.localZ = localZ;
+            this.radius = radius;
+            this.modelScale = modelScale;
+            this.yawDeg = yawDeg;
+        }
+    }
+
+    /** Station spin around Y (degrees) at simulation time t; OrbitScene shares this transform. */
+    public static float stationYawDeg(float time) {
+        return 25f + time * 6f;
+    }
+
+    private static final List<StationProp> STATION_PROPS = buildStationProps();
+
+    private static List<StationProp> buildStationProps() {
+        List<StationProp> out = new ArrayList<>();
+        // Existing hull geometry: core spine, eight habitat-ring segments and four solar wing panels
+        // (spaced so neighbouring collision spheres do not overlap and trap a ship between them).
+        out.add(new StationProp("", 0f, 0f, 0f, 40f, 1f, 0f));
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4.0;
+            out.add(new StationProp("", (float) (Math.cos(a) * 82f), 0f, (float) (Math.sin(a) * 82f),
+                    8f, 1f, 0f));
+        }
+        for (int sx = -1; sx <= 1; sx += 2) {
+            out.add(new StationProp("", sx * 58f, 0f, 28f, 12f, 1f, 0f));
+            out.add(new StationProp("", sx * 58f, 0f, -28f, 12f, 1f, 0f));
+        }
+        // v1.1 exterior props bolted around the station: cargo pods, solar arrays and a comms mast.
+        out.add(new StationProp("cargo_container", -108f, -14f, 28f, 9f, 6f, 20f));
+        out.add(new StationProp("cargo_container", 108f, 18f, -30f, 9f, 6f, 200f));
+        out.add(new StationProp("solar_array", -112f, 6f, -44f, 11f, 8f, -35f));
+        out.add(new StationProp("solar_array", 112f, -4f, 48f, 11f, 8f, 145f));
+        out.add(new StationProp("comms_tower", 0f, 58f, 62f, 10f, 5f, 0f));
+        return java.util.Collections.unmodifiableList(out);
+    }
+
+    /** All station collision props (invisible hull volumes plus visible exterior props). */
+    public static List<StationProp> stationProps() {
+        return STATION_PROPS;
+    }
+
+    /** World-space centre of a station prop at simulation time t (matches OrbitScene's transform). */
+    public static void stationPropWorld(StationProp p, float t, Vector3 out) {
+        float yaw = (float) Math.toRadians(stationYawDeg(t));
+        float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
+        float rx = p.localX * c + p.localZ * s;
+        float rz = -p.localX * s + p.localZ * c;
+        out.set(STATION_POS.x + rx, STATION_POS.y + p.localY, STATION_POS.z + rz);
+    }
+
     public static final class Raider {
         public int id;
         public final Vector3 position = new Vector3();
@@ -103,6 +172,7 @@ public final class OrbitSimulation {
     private Rng rng;
     private final long seed;
     private final Vector3 tmp = new Vector3();
+    private final Vector3 tmpProp = new Vector3();
 
     /** Defaults to the free starter ship (Aurora-7) so tests and demos work without a shipyard. */
     public OrbitSimulation(long seed) {
@@ -418,6 +488,35 @@ public final class OrbitSimulation {
                     ev.ny = tmp.y;
                     ev.nz = tmp.z;
                     emit(ev);
+                }
+            }
+        }
+        // ---- v1.1 station collision props (core/ring/wings + visible pods, arrays and mast) ----
+        if (stationPresent) {
+            // Two relaxation passes settle a ship wedged between adjacent hull/ring volumes.
+            for (int pass = 0; pass < 2; pass++) {
+                for (StationProp prop : STATION_PROPS) {
+                    stationPropWorld(prop, time, tmpProp);
+                    float min = prop.radius + 4.5f;
+                    float d2 = position.dst2(tmpProp);
+                    if (d2 < min * min) {
+                        if (d2 < 1e-6f) {
+                            tmp.set(1f, 0f, 0f);
+                        } else {
+                            tmp.set(position).sub(tmpProp).nor();
+                        }
+                        position.set(tmpProp).mulAdd(tmp, min);
+                        if (hitCooldown <= 0f) {
+                            hitCooldown = 1.2f;
+                            damage(14f);
+                            OrbitEvent ev = OrbitEvent.at(OrbitEvent.Type.HIT_STATION, tmpProp.x, tmpProp.y, tmpProp.z);
+                            ev.nx = tmp.x;
+                            ev.ny = tmp.y;
+                            ev.nz = tmp.z;
+                            ev.text = prop.model;
+                            emit(ev);
+                        }
+                    }
                 }
             }
         }
