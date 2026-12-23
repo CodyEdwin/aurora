@@ -87,27 +87,140 @@ class UiLogicTest {
             float gap = SandboxScreens.menuItemY(1, SandboxScreens.MAIN_ITEMS.length, hh, scale, SandboxScreens.MAIN_MENU_CENTER_Y) - firstY;
             assertTrue(gap >= SandboxScreens.MAIN_MENU_ITEM_H * scale, "rows must not overlap");
         }
-        // Shipyard grid: every cell centre maps back to its blueprint coordinates and outside is null.
-        float cell = ShipyardScreen.cellPx(s);
-        float gx = ShipyardScreen.gridX(w, s), gy = ShipyardScreen.gridY(h, s);
-        for (int r = 0; r < ShipyardScreen.ROWS; r++) {
-            for (int c = 0; c < ShipyardScreen.COLS; c++) {
-                int[] hit = ShipyardScreen.cellAt(gx + (c + 0.5f) * cell, gy + (r + 0.5f) * cell, w, h, s);
-                assertTrue(hit != null);
-                assertEquals(c + ShipyardScreen.GRID_X0, hit[0]);
-                assertEquals(r + ShipyardScreen.GRID_Z0, hit[1]);
+        // STARBASE SHIPWORKS layout: eight system rows, an INSTALL button and the live hangar bay.
+        assertEquals(8, ShipyardScreen.SYSTEMS.length);
+        assertEquals(8, ShipyardScreen.COLS);
+        for (float scale : new float[] {1f, 1080f / 720f}) {
+            float hh = 720f * scale;
+            float ww = 1280f * scale * (scale > 1f ? 0.9f : 1f); // 1280x720 and a narrow-ish 1152x1080 phone aspect
+            for (int i = 0; i < ShipyardScreen.SYSTEMS.length; i++) {
+                float ry = ShipyardScreen.rowTop(i, scale);
+                assertTrue(ry > ShipyardScreen.panelY() * scale, "row inside panel");
+                assertTrue(ry + ShipyardScreen.rowH(scale) <= ShipyardScreen.panelY() * scale + ShipyardScreen.panelH(hh, scale) - 36f * scale,
+                        "rows leave room for the tip line");
+                float cx = ShipyardScreen.rowX(scale) + ShipyardScreen.rowW(scale) * 0.5f;
+                float cy = ry + ShipyardScreen.rowH(scale) * 0.5f;
+                assertEquals(i, ShipyardScreen.systemAt(cx, cy, ww, hh, scale));
+                assertEquals(i, ShipyardScreen.systemOrInstallAt(cx, cy, ww, hh, scale));
+                if (i > 0) {
+                    float prevBottom = ShipyardScreen.rowTop(i - 1, scale) + ShipyardScreen.rowH(scale);
+                    assertTrue(ry >= prevBottom, "rows must not overlap");
+                }
             }
+            assertTrue(ShipyardScreen.systemAt(ShipyardScreen.rowX(scale) - 5f * scale, 200f * scale, ww, hh, scale) == -1);
+            float[] br = ShipyardScreen.installButtonRect(ww, hh, scale);
+            assertTrue(br[0] > ShipyardScreen.detailX(scale) && br[0] + br[2] <= ShipyardScreen.detailX(scale) + ShipyardScreen.detailW(scale) + 0.01f);
+            assertTrue(br[1] > ShipyardScreen.panelY() * scale && br[1] + br[3] <= ShipyardScreen.panelY() * scale + ShipyardScreen.panelH(hh, scale));
+            float bcx = br[0] + br[2] * 0.5f, bcy = br[1] + br[3] * 0.5f;
+            assertTrue(ShipyardScreen.installButtonAt(bcx, bcy, ww, hh, scale));
+            assertEquals(100, ShipyardScreen.systemOrInstallAt(bcx, bcy, ww, hh, scale));
+            assertEquals(-1, ShipyardScreen.systemOrInstallAt(5f, 5f, ww, hh, scale));
+            // The hangar bay window sits right of the detail panel without overlapping it.
+            float bx = ShipyardScreen.bayX(scale), by = ShipyardScreen.bayY(hh, scale);
+            float bw = ShipyardScreen.bayW(ww, scale), bh = ShipyardScreen.bayH(hh, scale);
+            assertTrue(bx > ShipyardScreen.detailX(scale) + ShipyardScreen.detailW(scale));
+            assertTrue(bx + bw <= ww);
+            assertTrue(by > 0f && by + bh <= hh);
+            assertTrue(bw > 100f * scale && bh > 200f * scale);
         }
-        assertEquals(null, ShipyardScreen.cellAt(gx - 10f, gy + 10f, w, h, s));
-        assertEquals(null, ShipyardScreen.cellAt(gx + ShipyardScreen.COLS * cell + 10f, gy, w, h, s));
-        // Every module has a distinct palette colour.
+        // Every system has flavour copy, effects and a distinct palette colour.
         java.util.Set<Integer> colors = new java.util.HashSet<>();
-        for (com.codyedwin.aurora.sandbox.ShipModule m : com.codyedwin.aurora.sandbox.ShipModule.values()) {
+        for (com.codyedwin.aurora.sandbox.ShipModule m : ShipyardScreen.SYSTEMS) {
+            assertFalse(ShipyardScreen.title(m).isBlank());
+            assertFalse(ShipyardScreen.flavour(m).isBlank());
+            assertTrue(ShipyardScreen.effects(m).length >= 1);
+            assertTrue(ShipyardScreen.shortEffects(m).length >= 1);
             float[] col = ShipyardScreen.moduleColor(m);
             colors.add(java.util.Arrays.hashCode(col));
             assertTrue(col.length == 3);
         }
-        assertEquals(com.codyedwin.aurora.sandbox.ShipModule.values().length, colors.size());
+        assertEquals(ShipyardScreen.SYSTEMS.length, colors.size());
+        assertEquals(1, ShipyardScreen.SYSTEMS[0].ordinal() == com.codyedwin.aurora.sandbox.ShipModule.COCKPIT.ordinal() ? 1 : 0);
+    }
+
+    @Test
+    void craftingScreenGeometryInventorySummaryAndRowStatusAreConsistent() {
+        float w = 1280f, h = 720f, s = 1f;
+        // Tabs hit-test one-to-one and stay inside the panel width.
+        for (int i = 0; i < CraftingScreen.TABS.length; i++) {
+            float tx = CraftingScreen.tabX(i, s), ty = CraftingScreen.tabY(s);
+            assertTrue(tx >= CraftingScreen.panelX() * s);
+            assertTrue(tx + CraftingScreen.tabW(s) <= w - CraftingScreen.panelX() * s);
+            assertEquals(i, CraftingScreen.tabAt(tx + CraftingScreen.tabW(s) * 0.5f, ty + CraftingScreen.tabH(s) * 0.5f, w, h, s));
+            assertEquals(CraftingScreen.HIT_TAB_BASE + i,
+                    CraftingScreen.hitTest(tx + 10f, ty + 10f, w, h, s, 8));
+        }
+        assertEquals(-1, CraftingScreen.tabAt(5f, 5f, w, h, s));
+        // Recipe rows for the largest tab (8 ship kits) fit above the list footer and map back exactly.
+        int maxRows = 0;
+        for (com.codyedwin.aurora.sandbox.Recipe.Tab tab : CraftingScreen.TABS) {
+            maxRows = Math.max(maxRows, com.codyedwin.aurora.sandbox.Recipe.inTab(tab).size());
+        }
+        assertTrue(maxRows <= 8, "largest tab has " + maxRows + " recipes");
+        float panelBottom = h - 72f * s;
+        for (int i = 0; i < maxRows; i++) {
+            float ry = CraftingScreen.rowTop(i, s);
+            assertTrue(ry + CraftingScreen.rowH(s) <= panelBottom - 36f * s, "row " + i + " overlaps the list footer");
+            float cx = CraftingScreen.rowX(s) + 30f * s, cy = ry + CraftingScreen.rowH(s) * 0.5f;
+            assertEquals(i, CraftingScreen.recipeAt(cx, cy, w, h, s, maxRows));
+            assertEquals(i, CraftingScreen.hitTest(cx, cy, w, h, s, maxRows));
+            if (i > 0) {
+                assertTrue(ry >= CraftingScreen.rowTop(i - 1, s) + CraftingScreen.rowH(s));
+            }
+        }
+        assertEquals(-1, CraftingScreen.recipeAt(CraftingScreen.rowX(s) - 2f, 200f, w, h, s, 3));
+        assertEquals(-1, CraftingScreen.recipeAt(CraftingScreen.rowX(s) + 10f, CraftingScreen.rowTop(7, s) + 40f, w, h, s, 2));
+        // CRAFT and PLACE buttons live at the bottom-right of the detail panel without overlapping.
+        float[] cr = CraftingScreen.craftButtonRect(w, h, s);
+        float[] pr = CraftingScreen.placeButtonRect(w, h, s);
+        assertTrue(cr[0] + cr[2] <= CraftingScreen.detailX(s) + CraftingScreen.detailW(w, s));
+        assertTrue(cr[1] + cr[3] <= CraftingScreen.detailY(s) + CraftingScreen.detailH(h, s));
+        assertTrue(pr[0] >= CraftingScreen.detailX(s));
+        assertTrue(pr[0] + pr[2] < cr[0], "PLACE sits left of CRAFT");
+        assertEquals(CraftingScreen.HIT_CRAFT, CraftingScreen.hitTest(cr[0] + cr[2] * 0.5f, cr[1] + cr[3] * 0.5f, w, h, s, 5));
+        assertEquals(CraftingScreen.HIT_PLACE, CraftingScreen.hitTest(pr[0] + pr[2] * 0.5f, pr[1] + pr[3] * 0.5f, w, h, s, 5));
+        assertEquals(CraftingScreen.HIT_NONE, CraftingScreen.hitTest(5f, 5f, w, h, s, 5));
+        // Phone scale (1080p / 720 = 1.5) keeps the same structure.
+        float s2 = 1.5f, w2 = 1920f, h2 = 1080f;
+        float[] cr2 = CraftingScreen.craftButtonRect(w2, h2, s2);
+        assertTrue(CraftingScreen.inRect(cr2[0] + 4f, cr2[1] + 4f, cr2));
+        assertTrue(cr2[0] + cr2[2] <= w2);
+        // Inventory summary wording and empty-state onboarding.
+        com.codyedwin.aurora.sandbox.SandboxWorld world = new com.codyedwin.aurora.sandbox.SandboxWorld("UI", 1L, false);
+        world.join(1, "Alex");
+        com.codyedwin.aurora.sandbox.SandboxWorld.Player pl = world.players().get(1);
+        assertEquals("NO SUPPLIES - GATHER RAW NODES [E]", CraftingScreen.inventorySummary(pl, 5));
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE, 5);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.HULL_PLATE, 2);
+        assertEquals("COBALT 5  PLATE 2", CraftingScreen.inventorySummary(pl, 5));
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.CRYSTAL_CORE, 1);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.COBALT_INGOT, 3);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.PULSE_CELL, 1);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.CARBON_WEAVE, 1);
+        assertTrue(CraftingScreen.inventorySummary(pl, 5).endsWith("+more"));
+        // Row status wording matches host-authoritative recipe reasons.
+        com.codyedwin.aurora.sandbox.Recipe ingot = com.codyedwin.aurora.sandbox.Recipe.byId("cobalt_ingot");
+        com.codyedwin.aurora.sandbox.Recipe plate = com.codyedwin.aurora.sandbox.Recipe.byId("hull_plate");
+        com.codyedwin.aurora.sandbox.Recipe circuit = com.codyedwin.aurora.sandbox.Recipe.byId("control_circuit");
+        assertEquals("READY", CraftingScreen.rowStatus(world, 1, ingot), "7 ore already in the inventory");
+        assertEquals("LOCKED", CraftingScreen.rowStatus(world, 1, plate));
+        com.codyedwin.aurora.sandbox.SandboxWorld empty = new com.codyedwin.aurora.sandbox.SandboxWorld("Empty", 2L, false);
+        empty.join(1, "Alex");
+        assertEquals("MISSING", CraftingScreen.rowStatus(empty, 1, ingot), "no ore yet");
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE, 10);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.CRYSTAL_SHARD, 10);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.ICE, 10);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.SALVAGE, 10);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.ALIEN_FIBER, 10);
+        pl.addItem(com.codyedwin.aurora.sandbox.Item.REGOLITH, 10);
+        assertTrue(world.craft(1, ingot) && world.craft(1, plate) && world.craft(1, ingot));
+        assertTrue(world.craft(1, com.codyedwin.aurora.sandbox.Recipe.byId("crystal_core")));
+        assertTrue(world.craft(1, com.codyedwin.aurora.sandbox.Recipe.byId("carbon_weave")));
+        assertTrue(world.craft(1, com.codyedwin.aurora.sandbox.Recipe.byId("pulse_cell")));
+        assertTrue(world.craft(1, com.codyedwin.aurora.sandbox.Recipe.byId("fabricator")));
+        assertEquals("NEEDS FABRICATOR", CraftingScreen.rowStatus(world, 1, circuit));
+        assertTrue(CraftingScreen.canPlace(world, 1, com.codyedwin.aurora.sandbox.Recipe.byId("fabricator")), "crafted kit can be placed");
+        assertFalse(CraftingScreen.canPlace(world, 1, ingot), "refined materials are not placeable");
     }
 
     @Test

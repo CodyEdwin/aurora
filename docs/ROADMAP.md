@@ -1,5 +1,96 @@
 # Roadmap & Gap Analysis — Aurora Engine / Starfall: Helios Reach
 
+## North Star — "Living Universe" (user vision, Starfield-inspired sandbox)
+
+The long-term goal is a **co-op Starfield-style space life sandbox** hosted peer-to-peer: you wake up on a random
+starter planet with nothing, scavenge, craft and build a base, assemble a ship, and eventually leave the planet to
+roam a procedurally generated universe of star systems. You can fly your ship from the **inside — a real first-person
+cockpit** — or switch to third-person chase; land on other planets for rarer resources; mine asteroids; dock with,
+board and even crew each other's ships; walk around inside your own ship while it drifts in orbit; build starbases on
+any planet; and choose your own path like in Starfield (bounty hunter, smuggler, trader, explorer, pirate, colonist)
+with credits, factions, contracts and consequences. No central server is required: any player hosts, friends join via
+relay rendezvous (no port forwarding), LAN discovery or direct IP, and every universe is seeded so friends share the
+same worlds.
+
+Reference systems studied (Starfield): seeded systems/planets + planet scanning/survey data, landing spots and
+outposts with extractors/cargo links, modular ship building and power allocation, grav-drive star-system jumps,
+first-person/third-person toggle and physical ship interiors (cockpits, habs, cargo holds), docking/boarding and ship
+commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty missions, faction questlines
+(Freestar Rangers / UC Vanguard / Crimson Fleet), backgrounds + traits, and skill challenges.
+
+### Milestones
+
+- **v0.5.0 (this release) — From Scratch: survival crafting, starbases & STARBASE SHIPWORKS.** 21 hand-gather nodes
+  (6 raw resources, respawns), 24-recipe prerequisite/station crafting chain, 30 items, Field Fabricator + Storage
+  Locker + Solar Array + Habitat Pod + Starbase Core placed in the world, simple 8-system STARBASE SHIPWORKS with
+  live hangar bay and crafted kits, launch gating on flight readiness, host-authoritative multiplayer replication,
+  Android touch controls + on-foot CRAFT/SHIPWORKS buttons, gallery 24 images, 110 tests, APK 0.5.0 (versionCode 6).
+- **v0.6.0 — Cockpit & Living Ship (next).**
+  - *First-person cockpit view:* `V`/`C` toggles between chase camera and a pilot-seat camera (camera at cockpit
+    position, subtle head-drift/g-force shake, FOV kick), with a bespoke procedural cockpit overlay: canopy frame and
+    struts, dashboard gauges (speed/throttle/hull/shield/boost/power), radar/compass strip, weapon heat/cooldown,
+    target lead reticle, cockpit glass reflections; same physics and HUD data as chase view; touch button + knob.
+  - *Walk-around ship interior:* `F` unbuckles from the pilot seat into a first-person cabin view (cockpit, reactor
+    corridor, cargo hold rooms assembled from the installed modules, landing gear/hangar pad view) while the ship keeps
+    coasting in orbit; sit back down to fly. Simple walk/collide inside a procedural interior module; shows crew and
+    passengers aboard. Docked players can come aboard and look around with you.
+  - *Docking, boarding & commandeering:* hail/dock with other player ships and NPC traders/raiders; docked panel to
+    trade, board (crew walks aboard), or commandeer captured raiders; shared "my ship" ownership, passenger list and
+    multi-crew pilot/gunner seats.
+  - *Ship systems depth:* power allocation (engines/weapons/shields/grav drive), weapon groups, hull/shield readouts
+    in both views; advanced ship workshop stays optional beneath the simple STARBASE SHIPWORKS flow.
+- **v0.7.0 — Procedural Frontier.**
+  - Seeded `StarSystem`/`Universe` (3–5 systems, each 2–5 planets + moons + asteroid belts, resource/atmosphere/hazard
+    profiles) derived from the world seed; star map with scan/survey info; grav-drive jump range from reactor/grav
+    modules.
+  - Surface sites: land on any planet to a procedurally generated biome (parameterised TerrainField seed/palette/
+    hazards/resources/outcrops) with persistent per-planet outposts/bases and gather nodes; asteroid belt mining in
+    orbit with the ship mining laser feeding refined resources.
+  - Outposts v2: extractors that produce while you are away (step on host / catch-up on load), storage, cargo links,
+    solar power management; ships can land at a planet base.
+- **v0.8.0 — Paths & Paychecks (play your way).**
+  - Credits/economy, background + traits chosen at start (small, meaningful modifiers: e.g. Bounty Hunter, Scrapper,
+    Smuggler, Explorer, Settler, Trader).
+  - Contract boards at outposts/stations: **Bounty Hunter** (hunt raider captains in space or surface bounties, board
+    & capture), **Smuggler** (craft/hold contraband, shielded cargo holds, outpost scanner checkpoints with random
+    inspection, black-market fences), **Explorer/Surveyor** (scan planets/flora/resource veins, sell survey data),
+    **Trader/Hauler** (buy low/sell high between outposts), **Pirate** (raid NPC shipping lanes, fence cargo),
+    **Colonist** (larger bases, hired crew, cargo links). Faction reputation and simple rewards/outcomes.
+  - Crew & companions with bonuses, ship crew stations, and skill challenges (use-to-improve ranks).
+- **v0.9.0+ — Community & polish.**
+  - P2P hosting polish: relay server browser, optional room passwords/TLS, host migration-like rejoin/grace,
+    snapshot deltas for bigger universes, seed-sharing/join-by-copying universe seed.
+  - Authored/CC0 PBR assets + cockpit/interior models, TAA, clustered lights, ASTC/ETC2 mobile textures, device
+    benchmark suite, moddable data files for recipes/items/contracts.
+
+### Near-term technical notes for v0.6.0
+- Orbit camera/rendering: add `CockpitView` presentation layer in `OrbitSession` (camera local pose = cockpit module
+  position + look deltas, no ship model near-plane clipping, FX origin adjusted, weapon tracers from cockpit), with
+  `OrbitHud` cockpit skin drawn from pure geometry in `engine:ui` (tested hit/geometry and view toggles). Keep chase cam
+  as default and remember the choice.
+- Interiors: pure `ShipInteriorLayout` (rooms/stations derived from installed modules) in `engine:sandbox`, rendered
+  by a small `InteriorScene` (reuse world/deck materials + module GLBs, or a dedicated procedural cabin with walls/
+  consoles/windows) and a lightweight first-person controller; ship pose keeps integrating while walking. Multiplayer
+  replicates `interior:playerId,room,x,z,yaw` + aboard-ship id; docking via `dock:<playerId>` commands with host
+  validation.
+- Universe: `engine:sandbox/Universe` (systems, planets, belts, drives, scans) seeded from world seed; snapshots gain
+  `U|`/`P|` planet/base rows; surface scene rebuilt per planet from a palette/seed descriptor without breaking the
+  Vesper outpost experience; jump travel via `jump:<systemId>` with drive range + fuel/time cost; asteroid mining via
+  existing mining laser stats.
+
+## What v0.4.0 is
+**Shared Orbit & Shipyard Polish** — the multiplayer sandbox becomes a shared space sim: `SandboxWorld` stores ship
+orbit poses and a shared wing of 4 co-op `OrbitRaider`s with a host `stepOrbit` (patrol clock, 14 s respawn, hit
+validation/clamping, shared kills) and new `orbit:`/`orbitdock`/`orbithit:`/`shipstarter` commands; `OrbitSimulation`
+gains an external-target mode that emits `SHARED_HIT` for aim-cone hits (no local raider AI); `SharedOrbitLink` /
+`SandboxSession` bridge replicates remote ships, pose uploads (12.5 Hz), hits and dock flags end-to-end (relay test);
+`OrbitScene`/`OrbitSession`/`OrbitHud` draw remote ships, shared target brackets/HP, name tags and a pure-logic
+`OrbitTouchInput` overlay (floating left stick + FIRE/BOOST/DOCK/THR ±/ROLL L/R) wired through `GameInputProcessor`.
+Built ships hover live above the outpost pad; the shipyard gains a right-side **HANGAR VIEW** bay with a framed
+presentation camera; the main menu adds **CONTINUE SANDBOX** and host lobby **`L`** loads `saves/sandbox_slot1.txt`
+(`prepareForHost`, legacy v0.3 snapshot compatible), regolith tile-seam fix (seamless ground; `TextureGenSeamTest`).
+103 tests, glslcheck 25/25, gallery 23 images + QC, MOBILE QC, APK v0.4.0 (versionCode 5).
+
 ## What v0.4.0 is
 **Shared Orbit & Shipyard Polish** — the multiplayer sandbox becomes a shared space sim: `SandboxWorld` stores ship
 orbit poses and a shared wing of 4 co-op `OrbitRaider`s with a host `stepOrbit` (patrol clock, 14 s respawn, hit
@@ -77,10 +168,15 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
   co-op raiders, pose uploads, shared hits/kills, dock flags), live parked ship preview above the pad + shipyard
   HANGAR VIEW bay camera, CONTINUE SANDBOX + host lobby `L` snapshot loading (legacy-compatible), Android orbit touch
   controls + HUD overlay, snapshot/API tests, docs, gallery & APK refresh.
-- **v0.5.0 — Sandbox Tools & Community**: toolgun constraints/weld/dup, entity picker/permissions/creative rules UI,
-  raider AI attacking players in shared orbit + more modules/weapons, blueprint sharing/duplication, community server
-  list through the relay, optional TLS/account-less room passwords, authored/CC0 PBR assets, TAA, clustered lights,
-  mobile texture compression, device benchmarks.
+- **v0.5.0 (this release) — From Scratch**: survival gathering → 24-recipe crafting chain → starbases → simple
+  STARBASE SHIPWORKS ship assembly from crafted kits, launch gating, multiplayer replication, touch UI fixes, 24-image
+  gallery, 110 tests, APK 0.5.0 (versionCode 6).
+- **v0.6.0 — Cockpit & Living Ship**: first-person cockpit view, walk-around ship interiors, docking/boarding/
+  commandeering, power allocation and multi-crew ships.
+- **v0.7.0 — Procedural Frontier**: seeded star systems, planet scanning, grav jumps, procedural surface sites,
+  asteroid mining, outposts with extractors/cargo links.
+- **v0.8.0 — Paths & Paychecks**: credits, backgrounds/traits, contracts & factions (bounty hunter, smuggler,
+  explorer, trader, pirate, colonist), contraband scans, crew, use-based skills.
 
 ## Known limitations of v0.1.0
 - Screenshots on this machine come from Mesa **llvmpipe software rendering** (no GPU); frame time ~1.6 s at 1280×720 is

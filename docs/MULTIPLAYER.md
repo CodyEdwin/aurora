@@ -1,13 +1,15 @@
-# Multiplayer — Sandbox Protocol (v0.4.0)
+# Multiplayer — Sandbox Protocol (v0.5.0)
 
 Starfall turns the game into a **multiplayer sandbox**: host a shared Vesper world (and now a shared Vesper Orbit)
 and let friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via
 LAN discovery, or by direct IP. The host is authoritative for the world; clients receive snapshots and send commands.
 
 > **Status:** the transport, lobby, relay, LAN discovery, authoritative world state, remote players, props, chat,
-> shipyard builds and **shared orbit** (remote ships, co-op raiders, pose uploads, shared hits/kills, dock flags) are
-> implemented and covered by real-socket loopback tests (including a full relay shared-orbit scenario). Passphrases
-> gate lobby entry; traffic is **not encrypted** yet.
+> **survival crafting** (gather nodes, inventories, crafted unlock history, placed structures, ship kit installs) and
+> **shared orbit** (remote ships, co-op raiders, pose uploads, shared hits/kills, dock flags) are implemented and
+> covered by real-socket loopback tests, including relay survival gather/craft/place/install and shared-orbit
+> scenarios. Passphrases gate lobby entry; traffic is **not encrypted** yet. Hosting stays peer-to-peer style: any
+> player can host, others join via relay (no port forwarding), LAN discovery or direct IP.
 
 ## Modules
 
@@ -68,13 +70,18 @@ background and lists `host  port  world  players/capacity  code`.
 - **Authoritative host:** `SandboxWorld` lives on the host. Clients never mutate it directly. Commands are plain
   text strings (`move:x,y,z,yaw,pitch`, `spawn:model,x,y,z,yaw`, `remove:id`, `explode:x,y,z,radius`,
   `build:x,y,z,MODULE`, `unbuild:x,y,z`, `orbit:x,y,z,yaw,pitch,roll,throttle`, `orbitdock`, `orbithit:raiderId,damage`,
-  `shipstarter`) sent over the `COMMAND` packet. `orbithit` validates player/raider/damage host-side (0 < damage ≤ 200,
-  dead raiders ignored); `orbit:` auto-grants the starter blueprint on a player's first launch.
+  `shipstarter`, `gather:nodeId`, `craft:recipeId`, `install:MODULE`, `place:STRUCTURE_ITEM`) sent over the `COMMAND`
+  packet. Host validation: `orbithit` checks player/raider/damage (0 < damage ≤ 200, dead raiders ignored); `orbit:`
+  and `shipstarter` require a flight-ready/creative ship; `gather:` checks node cooldown + 3.4 m range; `craft:`
+  checks unlock prerequisites, station (placed Field Fabricator) and inputs (creative is free); `install:` checks
+  placed Starbase Core (survival), slot caps, free cell and a crafted kit in the inventory; `place:` checks a crafted
+  structure kit and spacing between structures. Legacy `build:`/`unbuild:` are creative-only since v0.5.
 - **Lobby handshake:** `JOIN_REQUEST {name, code}` → `JOIN_ACCEPT {playerId, worldName, seed, capacity, creative}`
   + `SNAPSHOT` (full deterministic `SandboxWorld.save()` text), or `JOIN_REJECT {reason}` for a wrong code or a full
   lobby. `NetHost` drops rejected relay slots without closing the shared relay link.
-- **State snapshots:** `SandboxWorld.save()` is a deterministic text snapshot (`SANDBOX1` header, players with
-  resources, props with physics state, ships with pose/throttle/blueprint, orbit clock/kills and `O|` raider rows). The
+- **State snapshots:** `SandboxWorld.save()` is a deterministic text snapshot (`SANDBOX1` header, players with legacy
+  resources + `I|` crafting inventory + `C|` crafted history, props with physics state, ships with
+  pose/throttle/blueprint, orbit clock/kills and `O|` raider rows, `T|` placed structures and `G|` gather cooldowns). The
   host broadcasts a fresh snapshot at 10 Hz whenever the world is dirty (commands, joins, host movement, orbit hits)
   and immediately after each accepted command; while any ship is in orbit it also marks the world dirty every 0.25 s so
   raider HP/respawn/pose and remote ships stay current. Clients replace their world view with the latest snapshot and
@@ -85,6 +92,11 @@ background and lists `host  port  world  players/capacity  code`.
   with projected name tags; props are drawn from replicated `SandboxWorld.Props`; parked built ships hover above the
   outpost pad (local at centre, crew on flanking pads); in orbit remote ships are assembled from their replicated
   blueprints at smoothed poses with projected name tags, and shared raiders come from `OrbitTarget` views.
+- **Survival crafting replication:** the host runs `world.stepGather(dt)` each tick (marking dirty when a node
+  respawns); clients predict cooldown timers locally. Gather/craft/install/place commands are host-authoritative and
+  validated before a fresh snapshot is broadcast, so inventories, unlock history, structures, gather nodes and ship
+  assembly stay in sync for every player. Station access (Field Fabricator) and the Starbase Core assembly gate are
+  shared across the crew.
 - **Shared orbit bridge:** `SharedOrbitLink` (implemented by `SandboxSession`) exposes `refreshTargets`,
   `remoteShips`, `onSharedHit`, `publishOrbitPose`, `setInOrbit`, `sharedKills` and `ensureOrbitShip`.
   `OrbitSimulation` runs in external-target mode: it freezes local raider AI and emits `SHARED_HIT` for aim-cone hits;
@@ -114,12 +126,17 @@ background and lists `host  port  world  players/capacity  code`.
 - `engine:net/NetSessionTest` (5 tests, real TCP loopback): lobby code format/normalization; direct host + 2 clients
   with roster/snapshot/state/chat/commands; wrong-code and full-lobby rejection; relay host + 2 clients through
   `RelayServer`; LAN beacon round-trip.
-- `game/SandboxSessionTest` (4 tests): parses addresses; verifies host prop physics runs at real time via fixed 0.05 s
+- `game/SandboxSessionTest` (5 tests): parses addresses; verifies host prop physics runs at real time via fixed 0.05 s
   substeps; starts a real `RelayServer`, hosts with `SandboxSession`, joins with a second `SandboxSession`, verifies
   roster/snapshot convergence, guest spawn + build commands applied on the host and replicated back, host commands,
   chat both ways, movement replication and wrong-code rejection without disturbing the lobby; **shared orbit end-to-end**
-  (`ensureOrbitShip` on both sides, guest `orbit:` pose applied on host, host pose replicated, symmetric remote ship
-  lists, 4 shared raider targets, guest `orbithit` HP/kill replication, `orbitdock` clearing `inOrbit`).
+  (both sides craft + install a flight-ready ship, guest `orbit:` pose applied on host, host pose replicated, symmetric
+  remote ship lists, 4 shared raider targets, guest `orbithit` HP/kill replication, `orbitdock` clearing `inOrbit`);
+  **survival gather/craft/place/install over relay** (legacy build rejected, out-of-range gather rejected, range
+  gather with cooldown replicated, craft consumes ore and unlocks the next recipe, host-validated structure placement,
+  Starbase Core gate + kit installs producing a replicated flight-ready ship).
+- `engine:sandbox/CraftingTest` (5 tests) covers catalog integrity/acyclic unlocks, gathering, survival progression,
+  creative crafting and empty-hangar readiness; `UiLogicTest` (5 tests) covers crafting and shipworks geometry.
 - `engine:sandbox/SandboxTest` (9 tests) cover shared orbit stepping/respawn/hit validation/commands/save-load
   determinism, `prepareForHost` and legacy v0.3.0 snapshot loading; `OrbitSimulationTest` (10 tests) covers shared-target
   mode; `OrbitTouchInputTest` (4 tests) covers orbit touch geometry/steering/buttons/multi-touch.
@@ -127,13 +144,15 @@ background and lists `host  port  world  players/capacity  code`.
   Netty code tested on desktop loopback. On-device two-phone play is not reproducible from this single-device
   environment — run `tools:relay` on a reachable host and use Join Lobby from a second device to play.
 
-## Known limitations / next steps (v0.5+)
+## Known limitations / next steps (v0.6+)
 
 - Passphrases gate lobby entry but traffic is not encrypted; there is no hosted public relay or community server
   browser yet (self-host `tools:relay` + `relay.txt`).
 - Orbit positions are replicated in 10 Hz snapshots and smoothed on receivers; there is no client-side prediction of
   your own ship (local flight is simulated locally and only its pose is published). Raider AI does not attack players
   in shared mode yet (co-op target practice with patrol/respawn/kill counter).
+- v0.5 still has one planet and one orbit instance; the multi-planet star system, ship interiors, docking/boarding and
+  Starfield-style profession paths are planned in docs/ROADMAP.md (v0.6.0+).
 - Commands and chat are trusted from the host's perspective; add per-player permissions/rate limits and optional
   password-authenticated TLS for public relays.
 - Full snapshots at 10 Hz are fine for small sandbox worlds; switch to entity deltas/dirty sets when prop/ship counts

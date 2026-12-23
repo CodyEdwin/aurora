@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.5.0 — 2026-12-23
+### Added
+- **ARK-style survival progression — everything is crafted ("From Scratch"):**
+  - `engine:sandbox` catalog: `Item` (30 items across RAW / REFINED / COMPONENT / SHIP_KIT / STRUCTURE), `Recipe`
+    (24 recipes across SURVIVAL / COMPONENTS / SHIP KITS / STRUCTURES with explicit inputs, HAND vs FIELD FABRICATOR
+    station, prerequisite recipe unlocks and flavour text), `GatherNode` (deterministic 21-node ring around Helios
+    Outpost: 6 raw resources with 3-item yields and 20 s respawns, starter nodes close to spawn) and `StructureType`
+    (Field Fabricator, Storage Locker, Solar Array, Habitat Pod, Starbase Core mapped to procedural GLB models + glow).
+  - Unlock chain: Cobalt Ingot + Crystal Core/Hull Plate → Carbon Weave/Pulse Cell → hand-crafted Field Fabricator →
+    Control Circuit/Power Coupler/Thruster Nozzle/Shield Emitter/Cannon Assembly/Mining Laser Head → 8 ship kits →
+    Storage/Solar/Habitat/Starbase Core. `SandboxWorld.recipeUnlocked/recipeStationReady/canCraft/
+    recipeBlockReason/craft` are host-authoritative and expose plain-language blockers ("LOCKED - craft Cobalt Ingot
+    first", "NEEDS A PLACED FIELD FABRICATOR", "MISSING 2 COBALT ORE").
+  - `SandboxWorld.Player` inventory (`items`), crafted history (`crafted`), placed `Structure` records and gather
+    cooldowns; `gather/second` (range 3.4 m, cooldown, yield), `craft:<recipe>`, `install:<MODULE>`,
+    `place:<STRUCTURE_ITEM>` commands; `stepGather(dt)` returns true when a node respawns (host marks dirty, clients
+    predict cooldown). Snapshot gains `I|`, `C|`, `T|`, `G|` sections and a 4th `next=` column; v0.4 snapshots load
+    with empty inventory/structures (backward compatible, tested).
+  - Survival worlds start from nothing: legacy grid `build:`/`unbuild:` and `shipstarter` are creative-only, `orbit:`
+    requires a valid assembled ship, and `prepareForHost` still lands ships for CONTINUE/lobby loads.
+- **Simple, flavourful STARBASE SHIPWORKS (replaces the grid-layer shipyard as the default builder):**
+  - Eight system cards (Cockpit Frame, Ion Engine, Maneuver Thruster, Fusion Reactor, Deflector Shield, Pulse Cannon,
+    Cargo Bay, Mining Laser) each with flavour text, plain effects, installed/max counters, kit ownership and one big
+    INSTALL button; `SandboxWorld.installModule` consumes the crafted kit and auto-lays-out a valid `ShipBlueprint`
+    (cockpit centre, engine/thruster fore/aft, two reactor slots, shield/cannon/cargo/miner around the frame) so
+    `OrbitSimulation`/`OrbitScene` work unchanged. Starbase Core must be placed first in survival; creative is free.
+  - Live right-hand **HANGAR VIEW** bay camera retained; header shows FLIGHT READY / NOT FLIGHT READY with plain
+    reasons; locked onboarding explains how to craft/place the Starbase Core; keyboard (`W/S`, `1-8`, `Enter`, `B`,
+    `Esc`) + mouse/touch hit tests via `ShipyardScreen.systemAt/installButtonAt/systemOrInstallAt`.
+  - Launching from the outpost pad is gated on `SandboxSession.hasFlightReadyShip()` with a clear status message;
+    `SharedOrbitLink.ensureOrbitShip()` no longer grants a free starter ship.
+- **FIELD FABRICATOR crafting & building UI (`C`):**
+  - New `CraftingScreen` (engine:ui): four tabs with recipe counts, recipe rows showing READY / MISSING / LOCKED /
+    NEEDS FABRICATOR + owned count, detail pane with flavour, inputs have/need, gives, unlock-after list, blocker/hint
+    box, big CRAFT and PLACE buttons, status toast and full keyboard (`W/S`, `A/D`/`Tab`, `Enter`, `P`, `C`/`Esc`),
+    mouse and touch routing (`CraftingScreen.tabAt/recipeAt/hitTest/craftButtonRect/placeButtonRect`).
+  - New `StarfallGame` state `CRAFTING` with `openCrafting/closeCrafting/craftingSelectTab/craftingMove/craftingCraft/
+    craftingPlace/craftingClick`; `P` places the selected crafted structure kit ~2.8 m ahead (host validates spacing
+    and inventory); toolbar hint, status toasts and chat preserved.
+  - In-world loop: `E` near a gather node sends `gather:<id>` (host checks range/cooldown); `SurfaceSession.
+    populateSandbox` renders all placed structures (with glow lights) and the 21 gather nodes (distinct models/tints,
+    dimmed while respawning); `SandboxHud` adds projected gather-node markers within 54 m, a centre `[E] GATHER ...`
+    prompt or respawn countdown, a SUPPLIES inventory summary, updated hints, and Android on-foot CRAFT / SHIPWORKS
+    shortcut buttons so touch-only players can reach both screens.
+  - Fixed on-foot Android touch overlay: `GameInputProcessor.touchDown` no longer marks every touch as mouse activity
+    (which had made `mouseActiveWithin(0.6)` always true and skipped the overlay/buttons).
+- **Tests:** 110 JUnit tests (+7): new `engine:sandbox/CraftingTest` (5 tests: catalog integrity/acyclic chain/all raw
+  gatherable, gathering range/cooldown/respawn, full survival progression + station gating + assembly gating +
+  snapshot round-trip + legacy snapshot, creative crafting, empty-hangar readiness + full 9-cell build), new
+  `SandboxSessionTest.survivalGatherCraftPlaceAndInstallFlowAcrossRelay` (5 game tests; host rejects out-of-range
+  gather and legacy build, validates craft/place/install, replicates structures + flight-ready ship), extended
+  `UiLogicTest` (CraftingScreen geometry, inventory summary, row status) and updated shipyard tests. Updated
+  `SandboxTest`/`SandboxSessionTest` for no free starter ship.
+- **Assets/harness/docs:** new deterministic `crafting` script + gallery screenshot (gallery now 24 images, ImgCheck
+  30/30); `sandbox` script shows Blake's crafted starbase around the pad; `shipyard` script shows a fully installed
+  ship and kit costs; `render-gallery.sh` includes `crafting`; README, CHANGELOG, SANDBOX, GAMEPLAY, MULTIPLAYER,
+  ARCHITECTURE, RENDERING, ROADMAP (new Starfield-inspired multi-system "Living Universe" plan), AGENTS updated;
+  version 0.5.0 (versionCode 6).
+
 ## 0.4.0 — 2026-12-23
 ### Added
 - **Shared Vesper Orbit (multiplayer & single-player sandbox):**

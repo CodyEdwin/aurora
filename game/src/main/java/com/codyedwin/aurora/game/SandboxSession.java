@@ -8,9 +8,11 @@ import com.codyedwin.aurora.net.LobbyCode;
 import com.codyedwin.aurora.net.NetClient;
 import com.codyedwin.aurora.net.NetHost;
 import com.codyedwin.aurora.net.Packet;
+import com.codyedwin.aurora.sandbox.Item;
 import com.codyedwin.aurora.sandbox.Resource;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.SandboxHud;
 import java.nio.charset.StandardCharsets;
@@ -405,6 +407,10 @@ public final class SandboxSession implements SharedOrbitLink {
                 world.step(0.05f, ground);
                 hostPhysicsAccum -= 0.05f;
             }
+            // v0.5 gather nodes: host advances respawn timers and marks the world dirty when one returns.
+            if (world.stepGather(dt)) {
+                hostDirty = true;
+            }
             // Shared orbit: advance patrol clock / respawns and keep orbit clock synced while anyone flies.
             world.stepOrbit(dt);
             boolean orbitActive = false;
@@ -432,9 +438,10 @@ public final class SandboxSession implements SharedOrbitLink {
             }
         } else {
             drainEvents();
-            // Client-side orbit clock prediction; host snapshots periodically correct drift.
+            // Client-side orbit clock + gather cooldown prediction; host snapshots correct drift.
             if (world != null) {
                 world.orbitTime += dt;
+                world.stepGather(dt);
             }
             clientMoveTimer += dt;
             if (clientMoveTimer >= CLIENT_MOVE_INTERVAL && localSim != null && client != null) {
@@ -632,13 +639,32 @@ public final class SandboxSession implements SharedOrbitLink {
 
     @Override
     public void ensureOrbitShip() {
-        if (world == null) {
-            return;
-        }
-        SandboxWorld.Ship ship = world.playerShip(localPlayerId);
-        if (ship == null || !ship.blueprint.isValid()) {
-            submitCommand("shipstarter");
-        }
+        // v0.5: ships are crafted and assembled at STARBASE SHIPWORKS; never grant a free starter.
+    }
+
+    /** True when the local player's ship is assembled and valid to launch. */
+    public boolean hasFlightReadyShip() {
+        return world != null && world.isFlightReady(localPlayerId);
+    }
+
+    /** Host-validated gathering command for the nearest node (the host checks range + cooldown). */
+    public void gatherNode(int nodeId) {
+        submitCommand("gather:" + nodeId);
+    }
+
+    /** Requests crafting one recipe from the field fabricator. */
+    public void craftRecipe(String recipeId) {
+        submitCommand("craft:" + recipeId);
+    }
+
+    /** Requests installing a ship system kit at STARBASE SHIPWORKS. */
+    public void installModule(ShipModule module) {
+        submitCommand("install:" + module.name());
+    }
+
+    /** Requests placing a crafted structure kit in front of the player. */
+    public void placeStructure(Item item) {
+        submitCommand("place:" + item.name());
     }
 
     public void close() {

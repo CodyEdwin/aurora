@@ -100,23 +100,23 @@ class SandboxTest {
         assertTrue(w.canBuild(1));
         assertFalse(w.canBuild(2));
         assertFalse(w.applyCommand(2, "spawn:cargo_container,1,8,1,0"));
-        assertFalse(w.applyCommand(2, "build:0,0,0,COCKPIT"));
-        // Host builds a ship from resources: cockpit (6 cobalt, 2 plating) + engine (4 cobalt, 1 cell, 2 plating).
-        assertTrue(w.applyCommand(1, "build:0,0,0,COCKPIT"));
-        SandboxWorld.Player host = w.players().get(1);
-        assertEquals(40 - 6, host.resources.count(Resource.COBALT));
-        assertTrue(w.applyCommand(1, "build:0,0,1,ENGINE"));
-        assertNotNull(w.playerShip(1));
-        // Unbuild refunds into the player's pool.
-        int cobaltBefore = host.resources.count(Resource.COBALT);
-        assertTrue(w.applyCommand(1, "unbuild:0,0,1"));
-        assertEquals(cobaltBefore + ShipModule.ENGINE.cost(Resource.COBALT), host.resources.count(Resource.COBALT));
+        // v0.5: survival worlds reject the legacy grid builder and the free starter ship command.
+        assertFalse(w.applyCommand(1, "build:0,0,0,COCKPIT"));
+        assertFalse(w.applyCommand(1, "shipstarter"));
+        assertFalse(w.applyCommand(1, "orbit:0,10,0,0,0,0,0"));
         // Movement allowed for non-host even when locked.
         assertTrue(w.applyCommand(2, "move:1,2,3,45,10"));
         assertEquals(45f, w.players().get(2).yawDeg, 1e-4f);
-        // Creative world lets guest build for free.
+        // Creative mode keeps the legacy grid builder for free-form tooling and scripts.
         w.creative = true;
         w.locked = false;
+        assertTrue(w.applyCommand(1, "build:0,0,0,COCKPIT"));
+        SandboxWorld.Player host = w.players().get(1);
+        assertEquals(40, host.resources.count(Resource.COBALT), "creative build is free");
+        assertTrue(w.applyCommand(1, "build:0,0,1,ENGINE"));
+        assertNotNull(w.playerShip(1));
+        assertTrue(w.applyCommand(1, "unbuild:0,0,1"));
+        assertEquals(40, host.resources.count(Resource.COBALT), "creative build/unbuild never touches the legacy pool");
         SandboxWorld.Player guest = w.players().get(2);
         int guestCobalt = guest.resources.count(Resource.COBALT);
         assertTrue(w.applyCommand(2, "build:0,0,0,COCKPIT"));
@@ -164,14 +164,15 @@ class SandboxTest {
     void sharedOrbitRaidersStepRespawnHitCommandsAndPersist() {
         SandboxWorld w = new SandboxWorld("Orbit", 1867L, true);
         w.join(1, "Alex");
-        // Launching creates a starter ship if the player never visited the shipyard.
+        // Creative worlds can grant the starter Aurora-7 via shipstarter; survival must craft.
+        assertTrue(w.applyCommand(1, "shipstarter"));
         assertTrue(w.applyCommand(1, "orbit:10,20,30,45,5,-10,0.6"));
         SandboxWorld.Ship ship = w.playerShip(1);
         assertNotNull(ship);
         assertTrue(ship.inOrbit);
         assertEquals(10f, ship.x, 1f);
         assertEquals(0.6f, ship.throttle, 1e-4f);
-        assertTrue(ship.blueprint.isValid(), "auto starter ship is flight-ready");
+        assertTrue(ship.blueprint.isValid(), "starter ship is flight-ready");
         // Shared raider wing exists deterministically and patrols with the orbital clock.
         assertEquals(4, w.orbitRaiders().size());
         SandboxWorld.OrbitRaider r1 = w.orbitRaiders().get(1);
@@ -228,6 +229,7 @@ class SandboxTest {
     void hostPreparedSnapshotRecoversHostPlayerClearsOrbitAndReadsLegacyFormat() {
         SandboxWorld w = new SandboxWorld("Orbit", 1867L, true);
         w.join(1, "Alex");
+        assertTrue(w.applyCommand(1, "shipstarter"));
         w.applyCommand(1, "orbit:10,20,30,45,0,0,0.8");
         w.stepOrbit(0.25f);
         w.stepOrbit(0.25f);

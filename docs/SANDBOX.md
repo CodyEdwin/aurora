@@ -1,176 +1,202 @@
-# Sandbox & Shipyard (v0.4.0)
+# Survival Crafting, Starbases & STARBASE SHIPWORKS (v0.5.0)
 
-Starfall is a **multiplayer sandbox in a Starfield universe**: mine resources on Vesper, build a modular ship from
-parts, watch it hover above the outpost pad, fly it into a shared Vesper Orbit with friends, and use the toolgun to
-spawn/remove props and blast them around.
+Starfall's v0.5.0 "From Scratch" milestone turns the sandbox into a **survival crafting and building game** in a
+Starfield universe. You land on Vesper with nothing: scavenge raw resources from hand-gather nodes around Helios
+Outpost, refine them one recipe after another, build a Field Fabricator and a starbase, then craft ship kits and
+assemble a flight-ready ship in the simple, flavourful STARBASE SHIPWORKS screen. The shared world stays
+host-authoritative across multiplayer — inventories, crafted history, placed structures, gather cooldowns, ships and
+shared orbit all replicate through snapshots.
 
 ## Main menu
 
 | Item | What it does |
 | --- | --- |
-| **Continue Sandbox** | Resumes `saves/sandbox_slot1.txt` as a local host (player 0 ensured, ships landed at the pad). Dimmed with `no save` when the file is missing. |
-| **Single-Player Sandbox** | Instant local world (same shared-orbit path with host-only state, no sockets). |
-| **Host Game (Multiplayer)** | Generates an `SF-XXXX-XXXX` join code, starts a direct TCP listener and registers with the configured relay. Host lobby: `C` creative/survival, `R` new code, **`L` load `saves/sandbox_slot1.txt`**, `Enter` start world. |
-| **Join Lobby** | Type a passphrase or pick a LAN-discovered lobby; matches LAN codes for direct join, otherwise connects through the relay. |
+| **Continue Sandbox** | Resumes `saves/sandbox_slot1.txt` as a local host (player 0 ensured, ships landed at the pad, inventory/crafted/structures/cooldowns restored). Dimmed with `no save` when missing. |
+| **Single-Player Sandbox** | Instant **survival** world (same shared-orbit path with host-only state, no sockets). Starts with no ship and no materials. |
+| **Host Game (Multiplayer)** | Generates `SF-XXXX-XXXX`, starts direct TCP + relay registration. Host lobby: `C` creative/survival (default survival), `R` new code, `L` load save snapshot, `Enter` start. |
+| **Join Lobby** | Type a code or pick a LAN-discovered lobby; matches LAN codes for direct join, otherwise connects through the relay. |
 | **Direct Connect** | `ip:port` + passphrase (`Tab` switches fields). |
 | **Quit** | Exits the game. |
 
-The six rows are laid out by `SandboxScreens.menuItemY` (46 px pitch, 40 px height) and fit above the footer at 720p
-and phone scales; `mainItemAt` is the shared hit test and `mainItemEnabled(i, hasSave)` gates CONTINUE.
+`SandboxScreens.mainItemAt` / `mainItemEnabled` drive hit-testing and enable rules; six rows fit above the footer at
+720p and phone scale.
 
-## Shipyard (`B` in a sandbox)
+## The survival loop
 
-Top-down blueprint grid: X across (-5..5), Z along (-6..6), one height layer at a time (`Q`/`E`, -4..4). `LMB` places
-the selected module, `RMB` removes it (full resource refund unless creative), `1-9` (or mouse wheel) selects a module.
+### 1. Gather raw resources (`E` at glowing nodes)
 
-The overlay is left-anchored so the right side stays open as a live 3D **HANGAR VIEW** window (`ShipyardScreen.bayX/
-bayY/bayW/bayH`): `SurfaceSession` drives a framed 3/4 presentation camera that auto-fits the current blueprint,
-offsets the hull into the bay rectangle and adds a soft fill light. Every placed/removed module updates grid, stats,
-wallet and the bay hull on the next snapshot/frame (the camera reads the blueprint live). Validation shows
-`FLIGHT READY` / `INCOMPLETE` with the concrete issues; power margin and resource wallet update live.
-Everything is host-authoritative and replicated; the world snapshot stores each player's ship blueprint and pose.
+Twenty-one deterministic `GatherNode`s ring Helios Outpost on the flat plateau (y = 6 m): five Cobalt Outcrops, four
+Crystal Clusters, four Regolith Mounds, four Crash Salvage piles, three Fiber Shrubs and two Ice Vents. A starter
+cluster sits right behind spawn (12–20 m from the spawn point) so the first recipe is seconds away; the outer ring
+reaches ~36–45 m. `SurfaceSession.populateSandbox` draws each node with a distinct model/tint and a soft glow light;
+depleted nodes shrink and dim while their timer runs. `SandboxHud` projects world-fixed markers within 54 m (name +
+distance, or respawn countdown while depleted) and shows a centre prompt when you are within `GATHER_RADIUS = 3.4 m`
+(`[E] GATHER COBALT OUTCROP +3 Cobalt Ore`). Gathering adds `YIELD = 3` raw items and puts the node on a
+`RESPAWN_SECONDS = 20 s` cooldown. On Android the on-foot `USE` touch button sends `INTERACT`, so the same loop works
+with touch.
 
-### Modules (costs in mined resources: COBALT / CRYSTAL CORE / CELL / PLATING)
+Host validation: `gather:<nodeId>` checks player existence, node validity, cooldown and 2D distance (plus a loose
+vertical check) before granting items. `SandboxWorld.stepGather(dt)` ticks cooldowns; it returns true when a node just
+returned so the host marks the snapshot dirty, while clients predict cooldowns locally between snapshots.
 
-| # | Module | Mass | Thrust | Power | Hull | Shield | Weapon | Cargo | Cost |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Cockpit | 8 | 0 | 4 | +40 | – | – | – | 6 COB, 2 PLT |
-| 2 | Hull Plate | 4 | 0 | 0 | +30 | – | – | – | 3 COB, 2 PLT |
-| 3 | Ion Engine | 6 | 26 | 8 | – | – | – | – | 4 COB, 1 CELL, 2 PLT |
-| 4 | Maneuver Thruster | 3 | 14 | 5 | – | – | – | – | 3 COB, 1 CELL |
-| 5 | Pulse Cannon | 4 | 0 | 6 | +5 | – | 14 dmg, 7/s | – | 4 COB, 1 CRY |
-| 6 | Deflector Shield | 5 | 0 | 8 | – | +35 | – | – | 2 COB, 1 CRY, 2 PLT |
-| 7 | Cargo Bay | 4 | 0 | 0 | – | – | – | +20 | 3 COB, 1 PLT |
-| 8 | Mining Laser | 3 | 0 | 5 | – | – | – | – | 2 COB, 1 CRY, 1 CELL |
-| 9 | Fusion Reactor | 6 | 0 | **-26** | – | – | – | – | 4 COB, 1 CRY, 2 CELL |
+### 2. Craft one recipe after another (`C` — FIELD FABRICATOR)
 
-Derived stats (`ShipBlueprint.Stats`): top speed `clamp(70 + thrust/mass*55, 80, 420)` m/s, boost multiplier
-`1.45 + min(0.45, thrust/(mass*160))`, turn rate `clamp(118 - mass*0.42, 35, 115)`, hull `60 + hull bonuses`,
-shield + regen, cannons = count (each extra cannon adds +25% folded into DPS), power produced/used/margin, cargo.
+All recipes live in `Recipe.ALL` (24 recipes). Recipe ids are the lower-case output item name (`cobalt_ingot`,
+`control_circuit`, `power_coupler`, …). Every recipe has explicit inputs, a station (`HAND` or `FABRICATOR`), and a
+list of prerequisite recipe ids that must have been crafted at least once. Tabs: **SURVIVAL** (6 hand recipes),
+**COMPONENTS** (6), **SHIP KITS** (8), **STRUCTURES** (4 station recipes; the Field Fabricator itself is in SURVIVAL
+because it is hand-crafted). Stations are shared: once any crew member places a Field Fabricator, everyone can use it.
 
-Validation: exactly one Cockpit; at least one Ion Engine; every module connected to the cockpit through 6-neighbour
-faces; power produced ≥ used. Max 120 modules. Creative host worlds ignore costs and allow free placement.
+| Tier | Recipe | Inputs | Station | Unlocks after |
+| --- | --- | --- | --- | --- |
+| Survival | Cobalt Ingot | 2 Cobalt Ore | Hand | — |
+| Survival | Crystal Core | 2 Crystal Shard + 1 Ice | Hand | Cobalt Ingot |
+| Survival | Hull Plate | 2 Regolith + 1 Cobalt Ore | Hand | Cobalt Ingot |
+| Survival | Carbon Weave | 2 Alien Fiber + 1 Salvage | Hand | Hull Plate |
+| Survival | Pulse Cell | 1 Crystal Core + 1 Cobalt Ingot + 1 Salvage | Hand | Crystal Core |
+| Survival | **Field Fabricator** (structure) | 3 Hull Plate + 1 Pulse Cell + 2 Cobalt Ingot | Hand | Pulse Cell, Hull Plate |
+| Components | Control Circuit | 1 Crystal Core + 1 Pulse Cell + 1 Carbon Weave + 1 Salvage | Fabricator | Field Fabricator |
+| Components | Power Coupler | 2 Cobalt Ingot + 1 Pulse Cell + 1 Hull Plate + 1 Control Circuit | Fabricator | Control Circuit |
+| Components | Thruster Nozzle | 2 Hull Plate + 1 Cobalt Ingot + 1 Control Circuit | Fabricator | Power Coupler |
+| Components | Shield Emitter | 1 Crystal Core + 1 Control Circuit + 1 Carbon Weave | Fabricator | Control Circuit |
+| Components | Cannon Assembly | 2 Hull Plate + 1 Power Coupler + 1 Pulse Cell | Fabricator | Power Coupler |
+| Components | Mining Laser Head | 1 Crystal Core + 1 Control Circuit + 1 Power Coupler | Fabricator | Power Coupler |
+| Ship kit | Cockpit Frame Kit | 2 Hull Plate + 1 Control Circuit + 1 Carbon Weave | Fabricator | Power Coupler |
+| Ship kit | Ion Engine Kit | 2 Hull Plate + 1 Thruster Nozzle + 1 Power Coupler | Fabricator | Thruster Nozzle |
+| Ship kit | Maneuver Thruster Kit | 1 Hull Plate + 1 Thruster Nozzle + 1 Control Circuit | Fabricator | Thruster Nozzle |
+| Ship kit | Fusion Reactor Kit | 2 Hull Plate + 2 Pulse Cell + 1 Power Coupler | Fabricator | Power Coupler |
+| Ship kit | Deflector Shield Kit | 1 Hull Plate + 1 Shield Emitter + 1 Control Circuit | Fabricator | Shield Emitter |
+| Ship kit | Pulse Cannon Kit | 1 Hull Plate + 1 Cannon Assembly + 1 Control Circuit | Fabricator | Cannon Assembly |
+| Ship kit | Cargo Bay Kit | 2 Carbon Weave + 1 Hull Plate | Fabricator | Control Circuit |
+| Ship kit | Mining Laser Kit | 1 Hull Plate + 1 Mining Laser Head + 1 Control Circuit | Fabricator | Mining Laser Head |
+| Structure | Storage Locker | 2 Hull Plate + 2 Carbon Weave | Fabricator | Field Fabricator |
+| Structure | Solar Array | 3 Hull Plate + 2 Cobalt Ingot + 1 Control Circuit | Fabricator | Control Circuit |
+| Structure | Habitat Pod | 4 Hull Plate + 2 Carbon Weave + 1 Pulse Cell + 1 Control Circuit | Fabricator | Solar Array |
+| Structure | **Starbase Core** | 4 Hull Plate + 2 Power Coupler + 2 Control Circuit + 1 Pulse Cell + 1 Carbon Weave | Fabricator | Power Coupler |
 
-### Starter ship & parked preview
+Items are grouped in `Item` (RAW / REFINED / COMPONENT / SHIP_KIT / STRUCTURE). Creative worlds treat every recipe as
+unlocked and station-ready and do not consume inputs, but crafted items still enter the inventory so the UI and
+placement code follow one path.
 
-`Aurora-7` (cockpit, 2 hull, engine, reactor, shield, cannon) is valid out of the box: `maxSpeed ≈ 109 m/s`,
-turn rate ≈ 102, hull 165, shield 35, 1 cannon (98 DPS, 14 dmg at 7/s). Launching without a ship auto-grants the
-starter blueprint. A survival player starts with 40 cobalt, 8 crystal cores, 6 cells and 20 plating.
+`SandboxWorld.recipeUnlocked / recipeStationReady / canCraft / recipeBlockReason / craft` are the single source of
+truth for host validation and UI hints:
+- `"LOCKED - craft Cobalt Ingot first"` (missing prerequisite recipe),
+- `"NEEDS A PLACED FIELD FABRICATOR"` (station missing),
+- `"MISSING 2 COBALT ORE"` (missing input, enum order),
+- `null` when craftable.
 
-In sandbox presentation (`SurfaceSession.populateSandbox` + `setSandboxPresentation(true)`) the layout's static
-Aurora-7 is hidden and **built ships that are not in orbit hover above Helios Outpost's pad**: the local player's
-ship at pad centre and other crew on flanking pads (owner-id slots), bobbing and slowly turning with a cool
-anti-grav underglow light. The preview reads live `SandboxWorld.ships()` so shipyard edits appear immediately in the
-world and in the hangar bay.
+### 3. Place your base (`P` in the crafting screen)
 
-## Flight — shared Vesper Orbit
+Crafting a structure writes a structure kit item into your inventory. With that recipe selected in the FIELD
+FABRICATOR, press `P` (or click/tap **PLACE**) to place it 2.8 m ahead of your character (`place:<STRUCTURE_ITEM>`).
+The host validates inventory, spacing (2.6 m between structures, 4 m for the Starbase Core) and ownership rules, then
+records a `SandboxWorld.Structure` and replicates it. Structures render in-world via `SurfaceSession` using existing
+procedural GLB models:
 
-`E` at the outpost pad launches into orbit with your built blueprint (or the starter ship). Launch sets the ship
-`inOrbit` + pose in the shared world (`orbit:` command); docking at the beacon (`E`, 55 m radius) or `Esc` clears it
-(`orbitdock`) and returns you to the pad.
+| Structure | Model (scale) | Glow | Purpose |
+| --- | --- | --- | --- |
+| Field Fabricator | `terminal` (2.1) | cyan | Unlocks component, kit and base recipes |
+| Storage Locker | `cargo_container` (0.6) | amber | Base storage dressing |
+| Solar Array | `solar_array` (1.0) | pale green | Powers a growing starbase |
+| Habitat Pod | `habitat_dome` (0.45) | warm | Pressurised shelter |
+| Starbase Core | `comms_tower` (0.85) | cyan | Command spire; unlocks STARBASE SHIPWORKS ship assembly |
 
-### Shared orbit model
+### 4. Assemble a ship — STARBASE SHIPWORKS (`B`)
 
-- `SandboxWorld` owns the authoritative orbital state: each `Ship` has `inOrbit`, pose (x/y/z/yaw/pitch/roll) and
-  `throttle`; a shared wing of `ORBIT_RAIDER_COUNT = 4` `OrbitRaider`s patrols the relay station on deterministic
-  inclined circles (`orbitRaiderPose(raider, orbitTime)`), tracking hp/maxHp/phase/alive/respawnTimer plus the world
-  `orbitTime` clock and `orbitKills` counter. `stepOrbit(dt)` (host only, clamped to 0.25 s steps) advances the clock
-  and respawns dead raiders after `ORBIT_RAIDER_RESPAWN = 14 s`.
-- **Co-op raiders:** firing is detected client-side by `OrbitSimulation` in external-target mode: it tests the aim
-  cone against `OrbitTarget` views built from the host world and emits `SHARED_HIT {raiderId, per-shot damage}`.
-  `SandboxSession.onSharedHit` applies `orbithit:raiderId,damage` on the host (or sends the command as a client);
-  the host validates the player, clamps damage to 200, rejects dead raiders, credits kills and broadcasts a fresh
-  snapshot. Every player sees the same HP bars, deaths, respawn timers, kill counter and patrol positions.
-- **Remote ships:** `SandboxSession.remoteShips()` exposes each other player's in-orbit ship (name, blueprint, pose);
-  `OrbitScene` assembles their modules, `OrbitSession` smooths 10 Hz poses (exponential blend, shortest-arc rotation,
-  snap on > 400 m teleports) and draws projected name tags. The local pose is uploaded at 12.5 Hz (`0.08 s`). The
-  host marks the world dirty every 0.25 s while anyone is in orbit; clients predict `orbitTime` between snapshots.
-- **Single-player sandbox** uses the same code path with `SandboxSession.startLocal` — the raider wing is host-owned
-  locally, so offline play has the same co-op targets and HUD.
+No more height layers or grid puzzles. Craft ship kits at the Field Fabricator, then open **STARBASE SHIPWORKS**:
+eight system cards on the left, a detail pane in the middle, and the live **HANGAR VIEW** bay on the right.
 
-### Controls
+| # | System | Kit | Effect | Max | Power |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Cockpit Frame | Cockpit Frame Kit | Required to fly, +40 hull | 1 | uses 4 |
+| 2 | Ion Engine | Ion Engine Kit | Required to fly, +26 thrust | 1 | uses 8 |
+| 3 | Maneuver Thruster | Maneuver Thruster Kit | +14 thrust, sharper turning | 1 | uses 5 |
+| 4 | Fusion Reactor | Fusion Reactor Kit | +26 power | 2 | produces 26 each |
+| 5 | Deflector Shield | Deflector Shield Kit | +35 shield, regenerates | 1 | uses 8 |
+| 6 | Pulse Cannon | Pulse Cannon Kit | 14 dmg × 7/s, 600 m cone | 1 | uses 6 |
+| 7 | Cargo Bay | Cargo Bay Kit | +20 cargo | 1 | none |
+| 8 | Mining Laser | Mining Laser Kit | mining laser, +5 hull | 1 | uses 5 |
 
-| Input | Action |
-| --- | --- |
-| Mouse | Steer yaw / pitch (inverted correctly: mouse up = nose up) |
-| `W` / `S` | Throttle up / down (persistent 0..100%, 40..420 m/s by ship stats) |
-| `A` / `D` | Roll |
-| `Shift` | Boost (multiplier from blueprint; drains boost energy, recharges when idle) |
-| `LMB` | Fire pulse cannons (aim-assist cone ~10°, 600 m range; cooldown = 1/weapon rate; unarmed ships can't fire) |
-| `E` | Dock when inside the dock beacon |
-| `Esc` | Leave orbit (also docks the shared ship) |
+- Selecting a card shows flavour text, effects, kit ownership and the kit recipe's inputs with have/need counts.
+- **INSTALL** (`Enter` / click / tap) consumes one kit and calls `install:<MODULE>`. In survival a placed Starbase Core
+  is required first (banner + button label explain this); creative worlds skip that gate but still require the kit.
+- `SandboxWorld.installModule` auto-places the module into a deterministic valid hull layout: cockpit (0,0,0),
+  engine (0,0,-1), thruster (0,0,1), reactors (1,0,0) and (-1,0,0), shield (0,1,0), cannon (1,0,-1), cargo (0,-1,0),
+  miner (0,-1,1). The resulting `ShipBlueprint` is validated by the existing rules and consumed unchanged by
+  `OrbitSimulation` and `OrbitScene`; the right-hand bay camera shows the hull updating live.
+- The header reports **FLIGHT READY** or **NOT FLIGHT READY** with plain-language issues (e.g. "Missing cockpit",
+  "Power deficit"). Launching with `E` at the outpost pad is gated on `SandboxSession.hasFlightReadyShip()`. A
+  recommended full build is Cockpit + Engine + two Reactors (power 52 ≥ 36 for every system) plus whichever systems
+  you want.
+- Legacy grid ships (v0.3/v0.4 saves) still load and fly unchanged; the legacy `build:`/`unbuild:` commands and
+  `shipstarter` are now creative-only so survival cannot bypass crafting.
 
-Android touch overlay (`OrbitTouchInput`, shown by default on Android, hidden in desktop harness shots):
+### 5. Fly, gather in orbit and share
 
-| Touch | Action |
-| --- | --- |
-| Left-half drag (floating stick) | Steer yaw (horizontal) / pitch (vertical); analog look deltas scaled by ship turn rate |
-| `FIRE` | Hold to fire pulse cannons |
-| `BOOST` | Hold to boost |
-| `DOCK` | Tap to dock when in the beacon radius (edge-triggered `INTERACT`) |
-| `THR +` / `THR -` | Hold to raise / lower throttle |
-| `ROLL L` / `ROLL R` | Hold to roll |
+Launching marks the ship `inOrbit` and publishes its pose (`orbit:`); docking clears it (`orbitdock`). Vesper Orbit is
+shared and host-authoritative: remote ships render from replicated blueprints, the four relay-station raiders are co-op
+targets with HP/respawn/kill counters (`orbithit:`), and the HUD shows shared target brackets + remote name tags. See
+[docs/MULTIPLAYER.md](MULTIPLAYER.md) for the transport and replication model, and the Android orbit touch overlay
+(floating left stick + FIRE / BOOST / DOCK / THR ± / ROLL L/R).
 
-The overlay geometry comes from `OrbitTouchInput.layout(w, h, s)` (stick radius 96 px at 720p, seven round buttons
-clustered bottom-right, non-overlapping at tested phone scales) and is drawn by `OrbitHud.drawTouch`; hardware
-keyboard/mouse are still polled alongside it every frame.
+## FIELD FABRICATOR screen (`C`)
 
-Orbit simulation: shared raiders patrol the relay station (standalone single-player orbit scripts still use internal
-raider AI); asteroids push the ship out and deal 10 damage (1.2 s cooldown); shields absorb damage first and
-regenerate after 4 s without hits; arena is softly clamped to 1400 m. Third-person chase camera with speed/boost FOV
-kick, engine trail, pulse bolts, impact sparks, explosions, HUD with hull/shield/boost/speed/throttle/heading/kills,
-projected target brackets + LOCK + HP, remote ship name tags, dock marker and prompt.
+- Four tabs (SURVIVAL, COMPONENTS, SHIP KITS, STRUCTURES) with recipe counts; `A/D`, `Left/Right` or `Tab` switches
+  tabs (click/tap the tab bar works too).
+- Recipe rows show the item's colour family, name, status (`READY`, `MISSING`, `LOCKED`, `NEEDS FABRICATOR`) and how
+  many you already own; `W/S` or the scroll wheel moves the selection.
+- Detail pane: name, station/category/owned, flavour paragraph, NEEDS with `have / need` counts coloured green/amber,
+  GIVES, unlock-after list for locked recipes and placement hint for structures.
+- A blocker/hint box above the buttons always states exactly why CRAFT is disabled; **CRAFT** (`Enter` or click/tap)
+  sends `craft:<recipe>`; **PLACE** (`P` or click/tap) sends `place:<STRUCTURE_ITEM>` for crafted structures.
+- Status toasts confirm crafts, placements and rejections; `C` or `Esc` closes the screen.
 
-## Toolgun (`G`)
+## Materialiser & HUD
 
-Cycles `OFF → SPAWN → REMOVE → EXPLODE`; `R` cycles the spawn model (`cargo_container`, `habitat_dome`, `solar_array`,
-`alien_tree`, `crystal_cluster`, `rock_formation`, `monolith_arch`). `LMB` applies the tool at the look ray's terrain
-hit (`aimPoint()` marches the eye ray up to 26 m). Spawn places the prop at the ground with your yaw; Remove deletes
-the nearest prop within 6 m of the aim point; Explode applies a radial impulse (radius 7.5 m, falloff 26 m/s) that
-wakes props into gravity/bounce physics (host steps props at 10 Hz in 0.05 s substeps; snapshots replicate state).
+On foot in a sandbox, `SandboxHud` shows the session header/join code, crew roster, projected remote-player tags,
+crosshair, vitals, toolgun mode, **SUPPLIES** (first five inventory items by declaration order + "+more", or
+`NO SUPPLIES - GATHER RAW NODES [E]`), projected gather-node markers, the nearby gather prompt/respawn countdown,
+status toast, chat lines and updated key hints. On Android it adds **CRAFT [C]** and **SHIPWORKS [B]** touch buttons
+(top-left) and the on-foot touch overlay works again: `GameInputProcessor.touchDown` no longer marks touches as mouse
+activity, which previously made `mouseActiveWithin(0.6)` always true and skipped the overlay.
 
-In multiplayer every tool action is a host-authoritative command: the host validates permissions (`locked` restricts
-edits to the host) and capacity (256 props), applies it, and broadcasts the new world snapshot.
+## Persistence & snapshots
 
-## Chat, roster, HUD
+`SandboxWorld.save()` remains the deterministic `SANDBOX1` text format; v0.5 adds:
+- `next=players,props,ships,structures` (4th field optional for old snapshots),
+- `I|<playerId>|<itemId>:<count>,...` inventory,
+- `C|<playerId>|<recipeId>,...` crafted recipe history (unlock gates),
+- `T|<id>|<ownerId>|<STRUCTURE_TYPE>|<x>|<y>|<z>|<yaw>` placed structures,
+- `G|<nodeId>|<seconds>` active gather cooldowns,
 
-`Enter` opens chat (hardware input disabled while typing, `Esc` cancels). `SandboxHud` shows world/session header
-(`HOST`/`CLIENT`, `RELAY ONLINE` or `LAN / DIRECT`, seed), join code card, crew roster with host star and `(you)`,
-vitals from the local simulation, resource wallet or `CREATIVE WALLET`, active toolgun mode, chat lines with fade,
-status toasts, projected remote-player name tags and key hints. On foot, the touch overlay (virtual stick, drag-look,
-FIRE/ADS/JUMP/RELOAD/DASH/USE/SCAN/II) auto-shows for fingers.
+alongside the existing players, props, ships (pose/throttle/blueprint), orbit clock/kills and `O|` raider rows.
+Missing v0.5 sections load as empty inventory/history/structures and ready cooldowns, so v0.3/v0.4 snapshots remain
+usable. `prepareForHost(name)` guarantees host player 0, keeps ids safe and lands ships at the pad for CONTINUE SANDBOX
+and host-lobby `L` loads.
 
-## Persistence & saves
+## Legacy / scripted surface mode
 
-`SandboxWorld.save()` / `load()` is a deterministic text format (`SANDBOX1`) used for snapshots, host join payloads,
-`Esc → Save` (`saves/sandbox_slot1.txt`) and both load paths. It stores world name, seed, creative/locked rules, host
-id, id counters, players + resources, props (position, velocity, settled, scale), ships (pose, in-orbit flag,
-throttle, serialized blueprint) and orbit state (`orbit=<time>,<kills>` + `O|id|hp|maxHp|phase|alive|timer` rows).
-
-- **Continue Sandbox** (main menu): `SandboxWorld.load(text).prepareForHost("Pathfinder")` → local host session with
-  the loaded world. `prepareForHost` enforces `hostId = 0`, joins player 0 if the snapshot lacks it, keeps ids
-  collision-free and clears `inOrbit`/throttle so ships land at the pad (shared orbit progress is preserved for the
-  next launch).
-- **Host lobby `L`**: loads the same snapshot as the lobby world, adopts its `creative` flag, keeps the generated
-  join code and reports `Loaded saves/sandbox_slot1.txt - N crew, M ships` (or `No save snapshot` / `Load failed`).
-- **Legacy compatibility:** v0.3.0 snapshots (no `orbit=` header, no `O|` rows, 11-column `S|` without throttle) load
-  cleanly; missing raider rows seed the default wing and missing orbit clock starts at 0.
+The original v0.2 on-foot quest loop (VK-7 rifle, Sentinels, Wisps, scanner, quests, legacy HUD) remains available
+through the deterministic harness scripts (`hud`, `combat`, `scanner`, `inventory`, `pause`, `victory`, `death`) and
+its pure simulation code is unchanged. The toolgun (`G`) remains for spawning/removing/exploding physics props in
+sandbox worlds.
 
 ## Controls quick reference
 
-- `WASD` move, mouse look, `LMB` fire, `RMB` ADS, `F` charged shot, `R` reload, `E` interact, `Q` scanner, `Tab`
-  inventory (legacy on-foot mode), `Space` jump, `X` dash, `Shift` sprint — unchanged from v0.2.2.
-- Sandbox: `B` shipyard, `G` toolgun mode, `R` spawn prop (in SPAWN mode), `Enter` chat, `Esc` pause menu
-  (Resume / `GRAPHICS: <preset>` live cycle / Save snapshot / Quit to title).
-- Shipyard: `LMB` place, `RMB` remove, `1-9`/wheel select, `Q/E` layer, `B`/`Esc` close.
-- Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` cannons, `E` dock, `Esc` surface; Android
-  overlay: left stick steer, FIRE, BOOST, DOCK, THR ±, ROLL L/R.
-- Host lobby: `C` creative/survival, `R` new code, `L` load save snapshot, `Enter` start, `Esc` back.
+- On foot: `WASD` move, mouse look, `LMB` fire, `RMB` ADS, `R` reload, `F` charged shot, `E` interact/gather, `Space`
+  jump, `X` dash, `Shift` sprint, `Q` scanner, `Tab` inventory (legacy scripts). Sandbox: `E` gather/use/launch,
+  `C` Field Fabricator, `B` STARBASE SHIPWORKS, `G` toolgun, `R` spawn prop, `LMB` apply tool, `Enter` chat, `Esc`
+  pause (Resume / Graphics / Save snapshot / Quit).
+- Field Fabricator: `W/S` select, `A/D`/`Tab` tab, `Enter` craft, `P` place, `C`/`Esc` close.
+- STARBASE SHIPWORKS: `W/S` select, `1-8` select, `Enter`/`Space` install, `B`/`Esc` close.
+- Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` cannons, `E` dock, `Esc` leave; Android overlay:
+  left stick steer, FIRE, BOOST, DOCK, THR ±, ROLL L/R.
+- Lobby: host `C` creative/survival, `R` new code, `L` load save, `Enter` start, `Esc` back.
 
 ## Headless harness scripts
 
-`--script title|menu|host|join|direct|sandbox|shipyard|orbit|orbit_combat` (plus the legacy v0.2 scripts
-`hud|combat|scanner|inventory|pause|victory|death`) render deterministic 1280×720 screenshots used by the gallery and
-image QC. `sandbox` builds Alex's Dart so the parked ship appears above the outpost pad; `shipyard` shows the hangar
-bay with that ship; `orbit` and `orbit_combat` drive the standalone `OrbitSimulation` with a custom built ship and
-render space via `OrbitScene`/`OrbitSession`.
+`--script title|menu|host|join|direct|sandbox|shipyard|crafting|orbit|orbit_combat` plus legacy scripts
+`hud|combat|scanner|inventory|pause|victory|death` render deterministic 1280×720 gallery images. `sandbox` shows
+Blake's crafted starbase around the pad and Alex's crafting supplies; `crafting` opens the Field Fabricator on the
+COMPONENTS tab with a READY Power Coupler; `shipyard` shows STARBASE SHIPWORKS with a nearly complete ship and live
+HANGAR VIEW; `orbit` / `orbit_combat` drive the standalone orbit simulation.

@@ -78,14 +78,28 @@ class SandboxSessionTest {
                     guest.tick(0.05f, null, null);
                     return guest.isConnected() && host.world.players().size() == 2 && guest.world.players().size() == 2;
                 }, "guest joined");
-                // Both players get flight-ready ships (starter fallback) in the shared world.
-                host.ensureOrbitShip();
-                guest.ensureOrbitShip();
+                // v0.5: both players craft kits in the Field Fabricator and install a flight-ready ship.
+                String[] kits = {"cockpit_kit", "engine_kit", "reactor_kit"};
+                String[] systems = {"COCKPIT", "ENGINE", "POWER"};
+                for (String kit : kits) {
+                    host.craftRecipe(kit);
+                    guest.craftRecipe(kit);
+                }
+                for (String system : systems) {
+                    host.installModule(com.codyedwin.aurora.sandbox.ShipModule.valueOf(system));
+                    guest.installModule(com.codyedwin.aurora.sandbox.ShipModule.valueOf(system));
+                }
                 await(() -> {
                     host.drainEvents();
-                    return host.world.playerShip(guest.localPlayerId) != null && host.world.playerShip(guest.localPlayerId).blueprint.isValid()
-                            && host.world.playerShip(host.localPlayerId) != null && host.world.playerShip(host.localPlayerId).blueprint.isValid();
-                }, "starter ships created on host");
+                    return host.world.isFlightReady(guest.localPlayerId) && host.world.isFlightReady(host.localPlayerId);
+                }, "crafted + installed ships ready on host");
+                assertTrue(host.hasFlightReadyShip());
+                // Replicate the ready ships to the guest before it publishes its pose.
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.world.isFlightReady(guest.localPlayerId) && guest.hasFlightReadyShip();
+                }, "flight-ready ship replicated to guest");
                 // Guest publishes an orbital pose; host marks the ship in orbit and learns the pose.
                 guest.publishOrbitPose(12f, 34f, 56f, 90f, 5f, 0f, 0.75f);
                 await(() -> {
@@ -151,6 +165,140 @@ class SandboxSessionTest {
                 host.close();
             }
         }
+    }
+
+    @Test
+    void survivalGatherCraftPlaceAndInstallFlowAcrossRelay() throws Exception {
+        try (RelayServer relay = new RelayServer().start(0)) {
+            String addr = "127.0.0.1:" + relay.port();
+            SandboxSession host = new SandboxSession(null);
+            SandboxSession guest = new SandboxSession(null);
+            try {
+                host.startHosting("Hostess", false, addr); // survival world: nothing is free
+                await(() -> {
+                    host.drainEvents();
+                    return host.relayOnline;
+                }, "host relay registration");
+                guest.startJoin("", true, addr, host.lobbyCode, "Guest");
+                await(() -> {
+                    host.drainEvents();
+                    host.tick(0.05f, null, null);
+                    guest.drainEvents();
+                    guest.tick(0.05f, null, null);
+                    return guest.isConnected() && host.world.players().size() == 2 && guest.world.players().size() == 2;
+                }, "guest joined survival world");
+                int gid = guest.localPlayerId;
+                assertFalse(host.world.creative);
+                assertFalse(host.world.isFlightReady(gid), "no free starter ship in survival");
+                guest.submitCommand("build:0,0,0,COCKPIT"); // client only sends; the host must reject it
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.playerShip(gid) == null || host.world.playerShip(gid).blueprint.moduleCount() == 0;
+                }, "legacy grid build rejected in survival");
+                // Gathering from spawn is rejected by the host; walking to a node makes it valid.
+                guest.gatherNode(0);
+                await(() -> {
+                    host.drainEvents();
+                    host.tick(0.05f, null, null);
+                    guest.drainEvents();
+                    return host.world.players().get(gid).countItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE) == 0;
+                }, "out-of-range gather rejected");
+                com.codyedwin.aurora.sandbox.GatherNode n0 = com.codyedwin.aurora.sandbox.GatherNode.NODES.get(0);
+                guest.submitCommand(String.format(java.util.Locale.ROOT, "move:%.2f,6.00,%.2f,0,0", n0.x + 0.5f, n0.z));
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(gid);
+                    return gp != null && Math.abs(gp.x - (n0.x + 0.5f)) < 0.05f;
+                }, "guest pose updated on host");
+                guest.gatherNode(0);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.players().get(gid).countItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE) == 3
+                            && host.world.gatherCooldown(0) > 0f;
+                }, "gather applied on host with cooldown");
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.world.players().get(gid).countItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE) == 3;
+                }, "gather result replicated to guest");
+                // Crafting consumes the gathered ore on the host and unlocks the next recipe.
+                guest.craftRecipe("cobalt_ingot");
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(gid);
+                    return gp.countItem(com.codyedwin.aurora.sandbox.Item.COBALT_INGOT) == 1
+                            && gp.countItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE) == 1
+                            && gp.crafted.contains("cobalt_ingot");
+                }, "ingot crafted on host");
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.world.players().get(gid).crafted.contains("cobalt_ingot")
+                            && guest.world.players().get(gid).countItem(com.codyedwin.aurora.sandbox.Item.COBALT_INGOT) == 1;
+                }, "craft result replicated to guest");
+                // Host-authoritative placement: seed a structure kit, place it, both sides see the structure.
+                host.world.players().get(gid).addItem(com.codyedwin.aurora.sandbox.Item.FABRICATOR, 1);
+                hostDirtyViaChat(host, guest);
+                guest.placeStructure(com.codyedwin.aurora.sandbox.Item.FABRICATOR);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.hasStructure(com.codyedwin.aurora.sandbox.StructureType.FABRICATOR);
+                }, "Fabricator placed on host");
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.world.hasStructure(com.codyedwin.aurora.sandbox.StructureType.FABRICATOR);
+                }, "Fabricator replicated to guest");
+                // Ship assembly is locked until a Starbase Core is placed, then kits install a flyable ship.
+                host.world.players().get(gid).addItem(com.codyedwin.aurora.sandbox.Item.STARBASE_CORE, 1);
+                host.world.players().get(gid).addItem(com.codyedwin.aurora.sandbox.Item.COCKPIT_KIT, 1);
+                host.world.players().get(gid).addItem(com.codyedwin.aurora.sandbox.Item.ENGINE_KIT, 1);
+                host.world.players().get(gid).addItem(com.codyedwin.aurora.sandbox.Item.REACTOR_KIT, 1);
+                guest.installModule(com.codyedwin.aurora.sandbox.ShipModule.COCKPIT);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.installedCount(gid, com.codyedwin.aurora.sandbox.ShipModule.COCKPIT) == 0;
+                }, "install rejected without a Starbase Core");
+                guest.submitCommand("move:30.00,6.00,26.00,0,0");
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(gid);
+                    return gp != null && Math.abs(gp.x - 30f) < 0.05f;
+                }, "guest moved to a clear spot for the Starbase Core");
+                guest.placeStructure(com.codyedwin.aurora.sandbox.Item.STARBASE_CORE);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.hasStructure(com.codyedwin.aurora.sandbox.StructureType.STARBASE_CORE);
+                }, "Starbase Core placed on host");
+                guest.installModule(com.codyedwin.aurora.sandbox.ShipModule.COCKPIT);
+                guest.installModule(com.codyedwin.aurora.sandbox.ShipModule.ENGINE);
+                guest.installModule(com.codyedwin.aurora.sandbox.ShipModule.POWER);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.isFlightReady(gid) && host.world.installedCount(gid, com.codyedwin.aurora.sandbox.ShipModule.POWER) == 1;
+                }, "installed cockpit + engine + reactor make guest flight-ready on host");
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.world.isFlightReady(gid) && guest.hasFlightReadyShip();
+                }, "flight-ready ship replicated to guest");
+                // Duplicate reactor kit? Only one was granted, so a second install is rejected by kit validation.
+                guest.installModule(com.codyedwin.aurora.sandbox.ShipModule.POWER);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.installedCount(gid, com.codyedwin.aurora.sandbox.ShipModule.POWER) == 1;
+                }, "second reactor rejected without a second kit");
+            } finally {
+                guest.close();
+                host.close();
+            }
+        }
+    }
+
+    /** Forces a host snapshot broadcast by ticking past the 10 Hz interval with a dirty flag. */
+    private static void hostDirtyViaChat(SandboxSession host, SandboxSession guest) {
+        host.tick(0.11f, null, null);
+        guest.drainEvents();
     }
 
     @Test

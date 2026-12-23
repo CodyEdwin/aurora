@@ -125,7 +125,7 @@ public final class SandboxScreens {
         font.drawCentered(b, footer == null || footer.isEmpty()
                 ? "W/S or Mouse to select  |  Enter / Click to confirm  |  Android touch supported"
                 : footer, w * 0.5f, pulseY, 0.28f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
-        font.drawRight(b, "AURORA ENGINE v0.4.0", w - 26f * s, 20f * s, 0.3f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawRight(b, "AURORA ENGINE v0.5.0", w - 26f * s, 20f * s, 0.3f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
     }
 
     /** Host lobby: big join code, relay/direct details, world settings and live roster. */

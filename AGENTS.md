@@ -19,7 +19,7 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.4.0)
+## Current status (v0.5.0)
 - Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
   player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
   (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
@@ -44,14 +44,23 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   pose smoothing/name tags, parked 3D ships hovering above the outpost pad (`SurfaceSession.populateSandbox`), shipyard
   left panel + right **HANGAR VIEW** bay (framed bay camera `setShipyardBay`, `ShipyardScreen.bayX/Y/W/H`), main-menu
   CONTINUE SANDBOX + host-lobby `L` snapshot load, `OrbitTouchInput` + `OrbitHud.drawTouch` + `GameInputProcessor`
-  routing in `ORBIT`. Next: v0.5 sandbox tools/community (docs/ROADMAP.md).
+  routing in `ORBIT`.
+- v0.5.0 From Scratch (survival crafting & simple ship assembly): `Item`/`Recipe` (24 recipes, prerequisite + Field
+  Fabricator station gates)/`GatherNode` (21-node ring, 20 s respawn)/`StructureType` catalogs; `SandboxWorld`
+  inventories, crafted history, placed structures, gather cooldowns, `gather:/craft:/install:/place:` commands,
+  auto-layout `installModule`, snapshot `I|/C|/T|/G|` + 4-column `next=` (backward compatible), creative-only legacy
+  `build:/unbuild:/shipstarter`, launch requires a flight-ready ship; `CraftingScreen` FIELD FABRICATOR UI + `CRAFTING`
+  state and E-gather loop; `ShipyardScreen` rewritten as STARBASE SHIPWORKS (8 system cards, INSTALL, live bay,
+  FLIGHT READY); structures + gather nodes rendered in `SurfaceSession`; `SandboxHud` SUPPLIES/gather markers/prompt +
+  Android CRAFT/SHIPWORKS buttons; `GameInputProcessor.touchDown` touch fix. Next: v0.6 cockpit view, ship interiors,
+  docking/boarding; v0.7 procedural star systems; v0.8 paths/contracts — see docs/ROADMAP.md "North Star".
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
   shipyard|orbit|orbit_combat --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 103 (core 17, assets 5, assetgen 1, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5,
-  physics 5, render 16, sandbox 9, ui 4, world 5, game 4). Run `./gradlew test` (includes real TCP loopback Netty
-  tests in engine:net + game, the relay shared-orbit e2e test and `TextureGenSeamTest` which regenerates the four
-  terrain PBR materials into a temp dir and asserts seamless wrap edges).
+- Unit tests: 110 (core 17, assets 5, assetgen 1, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5,
+  physics 5, render 16, sandbox 14 incl. 5 crafting, ui 5, world 5, game 5). Run `./gradlew test` (includes real TCP
+  loopback Netty tests in engine:net + game, relay shared-orbit + survival gather/craft/place/install e2e tests, and
+  `TextureGenSeamTest` which regenerates the four terrain PBR materials into a temp dir and asserts seamless edges).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
@@ -78,6 +87,18 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   v0.4.0 user-reported ground grid seams and is now `v*5`, guarded by `tools/assetgen/TextureGenSeamTest`. Procedural
   textures in `assets/generated/` are git-ignored: if you change a painter, delete the affected `*_albedo/_normal/
   _mask.png` (or run with `--force`) before regenerating so the APK picks up the new maps.
+- v0.5.0 gotchas: recipe ids are the output item's lower-case name; `Recipe.ALL` order is topological (prerequisites
+  earlier) and `CraftingTest` enforces it. Survival worlds must never use `build:`/`unbuild:`/`shipstarter` (creative
+  only) and `orbit:` requires `ship.blueprint.isValid()`; new players start with no ship and empty `Player.items`.
+  `installModule` always consumes a kit (even in creative); `canInstall` waives the Starbase Core gate only in
+  creative. Structure kit items in inventory are consumed by `placeStructure`; spacing min 2.6 m (4 m for the core).
+  Gather nodes live on the y=6 plateau apron; add new nodes to `GatherNode.NODES` (tests assert coverage of every raw
+  item and plateau bounds). The on-foot Android touch overlay depends on `touchDown` NOT calling
+  `MouseDeltaProviders.markMouseActivity()` (touches must not count as mouse activity) and on CRAFT/SHIPWORKS rects in
+  `SandboxHud.craftTouchRect/shipTouchRect` being checked before `session.touch.touchDown`. The `crafting` harness
+  script opens the COMPONENTS tab on Power Coupler; `sandbox` seeds Blake's starbase + Alex's inventory directly for
+  deterministic screenshots. Docs/ROADMAP.md "North Star" is the binding product direction for v0.6+ (cockpit view,
+  ship interiors/docking, procedural star systems, Starfield-style paths).
 - v0.2.2 device fixes: `Launcher` applies edge-to-edge cutout mode on Android 15+, registers
   `setOnCapturedPointerListener` for captured mouse look/buttons (`AndroidMouseDelta` implements `MouseDeltaProvider`
   + `MouseButtons`), `GdxInputSource` inverts Y, always writes movement axes and drains look deltas. Engine perf:

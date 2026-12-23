@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v0.4.0)
+# Starfall: Helios Reach — Gameplay (v0.5.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -66,6 +66,17 @@ In a sandbox: `B` opens the shipyard grid builder (`LMB` place, `RMB` remove/ref
 Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` pulse cannons, HUD with hull/shield/boost/speed,
 raider brackets + LOCK, dock marker. The legacy on-foot quest loop remains available through the scripted harness
 (`--script hud|combat|scanner|inventory|pause|victory|death`) and its simulation code is unchanged.
+
+## v0.5.0 From Scratch — survival crafting, starbases & simple ship assembly — see docs/SANDBOX.md
+The default sandbox is now a survival progression: gather raw resources with `E` at 21 hand-gather nodes around Helios
+Outpost (3 per gather, 20 s respawn, projected HUD markers + prompt), open the **FIELD FABRICATOR** with `C` and craft
+through 24 recipes with prerequisite unlocks and Field Fabricator station gating (hand-refined ingots/plates/cores →
+hand-built Field Fabricator → components → ship kits + structures → Starbase Core). Structures (Field Fabricator,
+Storage Locker, Solar Array, Habitat Pod, Starbase Core) are crafted as kits and placed with `P`; they render in-world
+with glow lights and replicate. **STARBASE SHIPWORKS** (`B`) replaces the grid builder with eight system cards,
+flavour/effects, kit have/need counts and one INSTALL button backed by an auto-laid-out valid ship blueprint; launch
+requires FLIGHT READY. Survival worlds start with zero ship and zero free materials; creative stays free. On Android
+the on-foot touch overlay works again and adds CRAFT/SHIPWORKS buttons; both new screens are tap-driven.
 
 ## v0.4.0 shared orbit, hangar bay, persistence & touch — see docs/SANDBOX.md and docs/MULTIPLAYER.md
 - **Shared Vesper Orbit:** raiders are host-authoritative co-op targets (deterministic patrol around the relay station,

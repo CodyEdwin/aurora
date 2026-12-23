@@ -3,9 +3,12 @@ package com.codyedwin.aurora.sandbox;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Host-authoritative shared sandbox world state: players, physics props, player ships (built from
@@ -29,7 +32,44 @@ public final class SandboxWorld {
         public int id;
         public String name = "";
         public float x, y, z, yawDeg, pitchDeg;
+        /** Legacy v0.3-v0.4 shipyard currency; only used by creative/legacy grid commands now. */
         public final Resource.SimplePool resources = new Resource.SimplePool(40, 8, 6, 20);
+        /** v0.5 crafting inventory: raw, refined, component, ship-kit and structure items. */
+        public final Map<Item, Integer> items = new EnumMap<>(Item.class);
+        /** Recipe ids crafted at least once; gates the unlock chain. */
+        public final Set<String> crafted = new LinkedHashSet<>();
+
+        public int countItem(Item item) {
+            return items.getOrDefault(item, 0);
+        }
+
+        public void addItem(Item item, int delta) {
+            if (item == null || delta == 0) {
+                return;
+            }
+            int next = Math.max(0, countItem(item) + delta);
+            if (next == 0) {
+                items.remove(item);
+            } else {
+                items.put(item, next);
+            }
+        }
+
+        public boolean removeItem(Item item, int delta) {
+            if (item == null || delta <= 0 || countItem(item) < delta) {
+                return false;
+            }
+            addItem(item, -delta);
+            return true;
+        }
+    }
+
+    /** A crafted, placed structure (Field Fabricator, Solar Array, Starbase Core, ...). */
+    public static final class Structure {
+        public int id;
+        public int ownerId;
+        public StructureType type;
+        public float x, y, z, yawDeg;
     }
 
     public static final class Prop {
@@ -76,6 +116,10 @@ public final class SandboxWorld {
     private final Map<Integer, Prop> props = new LinkedHashMap<>();
     private final Map<Integer, Ship> ships = new LinkedHashMap<>();
     private final Map<Integer, OrbitRaider> orbitRaiders = new LinkedHashMap<>();
+    private final Map<Integer, Structure> structures = new LinkedHashMap<>();
+    /** Gather node id -> remaining respawn seconds (absent = ready). */
+    private final Map<Integer, Float> gatherCooldowns = new LinkedHashMap<>();
+    private int nextStructureId = 1;
     private final List<String> log = new ArrayList<>();
     /** Shared orbital clock (seconds) driving raider patrol positions and respawn timers. */
     public float orbitTime;
@@ -104,6 +148,321 @@ public final class SandboxWorld {
 
     public List<String> log() {
         return log;
+    }
+
+    /** Placed structures in id order. */
+    public Map<Integer, Structure> structures() {
+        return structures;
+    }
+
+    /** True when any structure of this type exists in the world (shared station access). */
+    public boolean hasStructure(StructureType type) {
+        for (Structure st : structures.values()) {
+            if (st.type == type) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Number of placed structures of a type. */
+    public int structureCount(StructureType type) {
+        int n = 0;
+        for (Structure st : structures.values()) {
+            if (st.type == type) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Remaining respawn seconds for a gather node (0 = ready to gather). */
+    public float gatherCooldown(int nodeId) {
+        return gatherCooldowns.getOrDefault(nodeId, 0f);
+    }
+
+    // ------------------------------------------------------------------ v0.5 crafting progression
+
+    /** True when every prerequisite recipe has been crafted at least once (always true in creative). */
+    public boolean recipeUnlocked(int playerId, Recipe r) {
+        if (r == null) {
+            return false;
+        }
+        if (creative) {
+            return true;
+        }
+        Player p = players.get(playerId);
+        if (p == null) {
+            return false;
+        }
+        for (String pre : r.prerequisites) {
+            if (!p.crafted.contains(pre)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True when the required crafting station exists (Field Fabricator) or the recipe is hand-made. */
+    public boolean recipeStationReady(Recipe r) {
+        if (r == null) {
+            return false;
+        }
+        return creative || r.station == Recipe.Station.HAND || hasStructure(StructureType.FABRICATOR);
+    }
+
+    public boolean canCraft(int playerId, Recipe r) {
+        if (!recipeUnlocked(playerId, r) || !recipeStationReady(r)) {
+            return false;
+        }
+        if (creative) {
+            return true;
+        }
+        Player p = players.get(playerId);
+        if (p == null) {
+            return false;
+        }
+        for (Map.Entry<Item, Integer> en : r.inputs.entrySet()) {
+            if (p.countItem(en.getKey()) < en.getValue()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Human-readable reason a recipe cannot be crafted right now, or null when it is craftable.
+     * Used by the crafting UI (plain language: what is missing and what to make first).
+     */
+    public String recipeBlockReason(int playerId, Recipe r) {
+        if (r == null) {
+            return "Unknown recipe";
+        }
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        if (!recipeUnlocked(playerId, r)) {
+            for (String pre : r.prerequisites) {
+                if (!p.crafted.contains(pre)) {
+                    Recipe pr = Recipe.byId(pre);
+                    return "LOCKED - craft " + (pr != null ? pr.name : pre) + " first";
+                }
+            }
+        }
+        if (!recipeStationReady(r)) {
+            return "NEEDS A PLACED FIELD FABRICATOR";
+        }
+        if (!creative) {
+            for (Map.Entry<Item, Integer> en : r.inputs.entrySet()) {
+                int have = p.countItem(en.getKey());
+                if (have < en.getValue()) {
+                    return "MISSING " + (en.getValue() - have) + " " + en.getKey().displayName.toUpperCase(java.util.Locale.ROOT);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Crafts one recipe for a player; host-authoritative and validated by {@link #canCraft}. */
+    public boolean craft(int playerId, Recipe r) {
+        if (!canCraft(playerId, r)) {
+            return false;
+        }
+        Player p = players.get(playerId);
+        if (!creative) {
+            for (Map.Entry<Item, Integer> en : r.inputs.entrySet()) {
+                if (!p.removeItem(en.getKey(), en.getValue())) {
+                    return false;
+                }
+            }
+        }
+        p.addItem(r.output, r.outputCount);
+        p.crafted.add(r.id);
+        log.add("craft:" + playerId + ":" + r.id);
+        return true;
+    }
+
+    public boolean craft(int playerId, String recipeId) {
+        return craft(playerId, Recipe.byId(recipeId));
+    }
+
+    /** Hand-gathers from a node: host checks range, cooldown and node validity, then adds the yield. */
+    public boolean gather(int playerId, int nodeId) {
+        Player p = players.get(playerId);
+        GatherNode node = GatherNode.get(nodeId);
+        if (p == null || node == null || gatherCooldown(nodeId) > 0f) {
+            return false;
+        }
+        float dx = p.x - node.x, dz = p.z - node.z;
+        if (dx * dx + dz * dz > GatherNode.GATHER_RADIUS * GatherNode.GATHER_RADIUS || Math.abs(p.y - node.y) > 4f) {
+            return false;
+        }
+        p.addItem(node.item, GatherNode.YIELD);
+        gatherCooldowns.put(nodeId, GatherNode.RESPAWN_SECONDS);
+        log.add("gather:" + playerId + ":" + nodeId + ":" + node.item.id());
+        return true;
+    }
+
+    /**
+     * Advances gather-node respawn timers. Returns true when at least one node just became ready
+     * again (hosts use this to mark the snapshot dirty).
+     */
+    public boolean stepGather(float dt) {
+        if (dt <= 0f || gatherCooldowns.isEmpty()) {
+            return false;
+        }
+        boolean finished = false;
+        var it = gatherCooldowns.entrySet().iterator();
+        while (it.hasNext()) {
+            var en = it.next();
+            float left = en.getValue() - dt;
+            if (left <= 0f) {
+                it.remove();
+                finished = true;
+            } else {
+                en.setValue(left);
+            }
+        }
+        return finished;
+    }
+
+    /** Maximum installable count for each ship module in the simple assembly layout. */
+    public static int maxInstallable(ShipModule module) {
+        return switch (module) {
+            case COCKPIT, ENGINE, THRUSTER, SHIELD, CANNON, CARGO, MINER -> 1;
+            case POWER -> 2; // one reactor cannot carry every system; two is the intended full build
+            case HULL -> 0;  // hull plating is part of the frame; no separate hull kit
+        };
+    }
+
+    /** Fixed grid cell (x,y,z) for the n-th installed copy of a module in the simple assembly layout. */
+    public static int[] installCell(ShipModule module, int index) {
+        return switch (module) {
+            case COCKPIT -> new int[] {0, 0, 0};
+            case ENGINE -> new int[] {0, 0, -1};
+            case THRUSTER -> new int[] {0, 0, 1};
+            case POWER -> index == 0 ? new int[] {1, 0, 0} : new int[] {-1, 0, 0};
+            case SHIELD -> new int[] {0, 1, 0};
+            case CANNON -> new int[] {1, 0, -1};
+            case CARGO -> new int[] {0, -1, 0};
+            case MINER -> new int[] {0, -1, 1};
+            case HULL -> new int[] {0, 1, 1};
+        };
+    }
+
+    public int installedCount(int playerId, ShipModule module) {
+        Ship ship = playerShip(playerId);
+        return ship == null ? 0 : ship.blueprint.count(module);
+    }
+
+    /**
+     * True when the player's ship can be improved with the matching kit right now (not counting
+     * the kit itself): Starbase Core placed (or creative), below the slot cap, and a free cell.
+     */
+    public boolean canInstall(int playerId, ShipModule module) {
+        Player p = players.get(playerId);
+        Item kit = module != null ? Item.kitForModule(module) : null;
+        if (p == null || kit == null) {
+            return false;
+        }
+        if (!creative && !hasStructure(StructureType.STARBASE_CORE)) {
+            return false;
+        }
+        int have = installedCount(playerId, module);
+        if (have >= maxInstallable(module)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Installs a ship system from its crafted kit into the auto-laid-out blueprint. Survival
+     * consumes one kit item; creative worlds still need the kit (crafting is free there). Requires
+     * a placed Starbase Core outside creative mode. OrbitSimulation/OrbitScene read the resulting
+     * {@link ShipBlueprint} unchanged.
+     */
+    public boolean installModule(int playerId, ShipModule module) {
+        Player p = players.get(playerId);
+        if (p == null || module == null || !canInstall(playerId, module)) {
+            return false;
+        }
+        Item kit = Item.kitForModule(module);
+        if (kit == null || p.countItem(kit) < 1) {
+            return false;
+        }
+        int index = installedCount(playerId, module);
+        int[] cell = installCell(module, index);
+        Ship ship = getOrCreateShip(playerId);
+        if (ship.blueprint.at(cell[0], cell[1], cell[2]) != null) {
+            return false;
+        }
+        String baseName = ship.blueprint.name == null || ship.blueprint.name.isBlank() || ship.blueprint.name.endsWith(" Ship")
+                ? p.name + "'s Ship" : ship.blueprint.name;
+        ship.blueprint.name = baseName;
+        if (!ship.blueprint.place(cell[0], cell[1], cell[2], module, null, true)) {
+            return false;
+        }
+        p.removeItem(kit, 1);
+        log.add("install:" + playerId + ":" + module);
+        return true;
+    }
+
+    /**
+     * Places a crafted structure kit ~2.8 m in front of the player. Consumes one item (crafting is
+     * free in creative worlds so the item is still required, keeping one code path). Rejects items
+     * that are not structures, missing items, or spots too close to another structure.
+     */
+    public boolean placeStructure(int playerId, Item item) {
+        Player p = players.get(playerId);
+        StructureType type = StructureType.fromItem(item);
+        if (p == null || type == null || p.countItem(item) < 1) {
+            return false;
+        }
+        float yawRad = (float) Math.toRadians(p.yawDeg);
+        float x = p.x + (float) Math.sin(yawRad) * 2.8f;
+        float z = p.z - (float) Math.cos(yawRad) * 2.8f;
+        for (Structure st : structures.values()) {
+            float dx = st.x - x, dz = st.z - z;
+            float min = type == StructureType.STARBASE_CORE ? 4.0f : 2.6f;
+            if (dx * dx + dz * dz < min * min) {
+                return false;
+            }
+        }
+        if (!p.removeItem(item, 1)) {
+            return false;
+        }
+        Structure st = new Structure();
+        st.id = nextStructureId++;
+        st.ownerId = playerId;
+        st.type = type;
+        st.x = x;
+        st.y = p.y;
+        st.z = z;
+        st.yawDeg = p.yawDeg;
+        structures.put(st.id, st);
+        log.add("place:" + playerId + ":" + type.name() + ":" + st.id);
+        return true;
+    }
+
+    /** True when the player has a valid, flight-ready ship (cockpit, engine, power, connectivity). */
+    public boolean isFlightReady(int playerId) {
+        Ship ship = playerShip(playerId);
+        return ship != null && ship.blueprint.isValid();
+    }
+
+    /** Plain-language list of what still blocks launch for the ship assembly screen. */
+    public List<String> flightReadinessIssues(int playerId) {
+        Ship ship = playerShip(playerId);
+        if (ship == null) {
+            ship = new Ship();
+            ship.x = 0;
+            ship.y = 0;
+            ship.z = 0;
+            ship.inOrbit = false;
+        }
+        // An empty ship reports the blueprint's own validation messages ("Missing cockpit/engine"...).
+        return ship.blueprint.validate();
     }
 
     /** Shared orbital raiders; lazily creates the deterministic starting wing if absent. */
@@ -160,6 +519,9 @@ public final class SandboxWorld {
             ship.inOrbit = false;
             ship.throttle = 0f;
         }
+        for (int id : structures.keySet()) {
+            nextStructureId = Math.max(nextStructureId, id + 1);
+        }
         return this;
     }
 
@@ -171,6 +533,15 @@ public final class SandboxWorld {
         for (int id : players.keySet()) {
             nextPlayerId = Math.max(nextPlayerId, id + 1);
         }
+    }
+
+    private static Item itemById(String id) {
+        for (Item it : Item.values()) {
+            if (it.id().equalsIgnoreCase(id)) {
+                return it;
+            }
+        }
+        return null;
     }
 
     /** Host tick for shared orbit: advances patrol clock and respawns dead raiders after 14 s. */
@@ -326,7 +697,8 @@ public final class SandboxWorld {
             }
         }
         if (cmd.startsWith("build:")) {
-            if (!canBuild(playerId)) {
+            // Legacy grid-builder command is creative-only since v0.5 (survival uses craft/install).
+            if (!canBuild(playerId) || !creative) {
                 return false;
             }
             String[] p = cmd.substring(6).split(",");
@@ -341,7 +713,11 @@ public final class SandboxWorld {
             }
         }
         if (cmd.equals("shipstarter")) {
-            // Ensures the player has a valid ship by giving them the free starter Aurora-7 blueprint.
+            // Creative-only convenience: resets the player's ship to the classic Aurora-7. Survival
+            // players must craft kits and install them at STARBASE SHIPWORKS.
+            if (!creative || !canBuild(playerId)) {
+                return false;
+            }
             Player p = players.get(playerId);
             if (p == null) {
                 return false;
@@ -364,6 +740,39 @@ public final class SandboxWorld {
             log.add("shipstarter:" + playerId);
             return true;
         }
+        if (cmd.startsWith("gather:")) {
+            try {
+                return gather(playerId, Integer.parseInt(cmd.substring(7).trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("craft:")) {
+            if (!canBuild(playerId)) {
+                return false;
+            }
+            return craft(playerId, cmd.substring(6).trim());
+        }
+        if (cmd.startsWith("install:")) {
+            if (!canBuild(playerId)) {
+                return false;
+            }
+            try {
+                return installModule(playerId, ShipModule.valueOf(cmd.substring(8).trim().toUpperCase(java.util.Locale.ROOT)));
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("place:")) {
+            if (!canBuild(playerId)) {
+                return false;
+            }
+            try {
+                return placeStructure(playerId, Item.valueOf(cmd.substring(6).trim().toUpperCase(java.util.Locale.ROOT)));
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
         if (cmd.startsWith("orbit:")) {
             // Player ship orbital pose: orbit:x,y,z,yaw,pitch,roll,throttle
             Player p = players.get(playerId);
@@ -371,15 +780,9 @@ public final class SandboxWorld {
             if (p == null) {
                 return false;
             }
-            if (ship == null) {
-                ship = getOrCreateShip(playerId);
-            }
-            if (ship.blueprint.moduleCount() == 0) {
-                ShipBlueprint starter = ShipBlueprint.starterShip();
-                for (java.util.Map.Entry<String, ShipModule> en : starter.cells().entrySet()) {
-                    String[] xyz = en.getKey().split(",");
-                    ship.blueprint.place(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]), en.getValue(), null, true);
-                }
+            if (ship == null || !ship.blueprint.isValid()) {
+                // No free starter ship in v0.5: launch only a flight-ready assembled hull.
+                return false;
             }
             String[] q = cmd.substring(6).split(",");
             if (q.length < 7) {
@@ -420,7 +823,7 @@ public final class SandboxWorld {
             }
         }
         if (cmd.startsWith("unbuild:")) {
-            if (!canBuild(playerId)) {
+            if (!canBuild(playerId) || !creative) {
                 return false;
             }
             String[] p = cmd.substring(8).split(",");
@@ -562,7 +965,8 @@ public final class SandboxWorld {
         sb.append("creative=").append(creative ? 1 : 0).append('\n');
         sb.append("locked=").append(locked ? 1 : 0).append('\n');
         sb.append("host=").append(hostId).append('\n');
-        sb.append("next=").append(nextPlayerId).append(',').append(nextPropId).append(',').append(nextShipId).append('\n');
+        sb.append("next=").append(nextPlayerId).append(',').append(nextPropId).append(',').append(nextShipId).append(',')
+                .append(nextStructureId).append('\n');
         ensureOrbitRaiders();
         sb.append("orbit=").append(orbitTime).append(',').append(orbitKills).append('\n');
         for (OrbitRaider r : orbitRaiders.values()) {
@@ -575,6 +979,28 @@ public final class SandboxWorld {
                     .append(p.yawDeg).append('|').append(p.pitchDeg).append('|');
             int[] r = p.resources.raw();
             sb.append(r[0]).append(',').append(r[1]).append(',').append(r[2]).append(',').append(r[3]).append('\n');
+            StringBuilder inv = new StringBuilder();
+            for (Map.Entry<Item, Integer> en : p.items.entrySet()) {
+                if (en.getValue() != null && en.getValue() > 0) {
+                    if (inv.length() > 0) {
+                        inv.append(',');
+                    }
+                    inv.append(en.getKey().id()).append(':').append(en.getValue());
+                }
+            }
+            sb.append("I|").append(p.id).append('|').append(inv).append('\n');
+            if (!p.crafted.isEmpty()) {
+                sb.append("C|").append(p.id).append('|').append(String.join(",", p.crafted)).append('\n');
+            }
+        }
+        for (Structure st : structures.values()) {
+            sb.append("T|").append(st.id).append('|').append(st.ownerId).append('|').append(st.type.name()).append('|')
+                    .append(st.x).append('|').append(st.y).append('|').append(st.z).append('|').append(st.yawDeg).append('\n');
+        }
+        for (Map.Entry<Integer, Float> en : gatherCooldowns.entrySet()) {
+            if (en.getValue() != null && en.getValue() > 0f) {
+                sb.append("G|").append(en.getKey()).append('|').append(en.getValue()).append('\n');
+            }
         }
         for (Prop p : props.values()) {
             sb.append("R|").append(p.id).append('|').append(p.model.replace("|", "/")).append('|')
@@ -626,6 +1052,58 @@ public final class SandboxWorld {
                     w.nextPlayerId = Integer.parseInt(p[0]);
                     w.nextPropId = Integer.parseInt(p[1]);
                     w.nextShipId = Integer.parseInt(p[2]);
+                    if (p.length > 3) {
+                        w.nextStructureId = Integer.parseInt(p[3]);
+                    }
+                } else if (line.startsWith("I|")) {
+                    String[] p = line.split("\\|", 3);
+                    Player pl = w.players.get(Integer.parseInt(p[1]));
+                    if (pl != null && p.length > 2 && !p[2].isEmpty()) {
+                        for (String token : p[2].split(",")) {
+                            String[] kv = token.split(":", 2);
+                            if (kv.length != 2) {
+                                continue;
+                            }
+                            Item item = itemById(kv[0]);
+                            if (item != null) {
+                                pl.addItem(item, Integer.parseInt(kv[1]));
+                            }
+                        }
+                    }
+                } else if (line.startsWith("C|")) {
+                    String[] p = line.split("\\|", 3);
+                    Player pl = w.players.get(Integer.parseInt(p[1]));
+                    if (pl != null && p.length > 2 && !p[2].isEmpty()) {
+                        for (String id : p[2].split(",")) {
+                            if (Recipe.byId(id) != null) {
+                                pl.crafted.add(id);
+                            }
+                        }
+                    }
+                } else if (line.startsWith("T|")) {
+                    String[] p = line.split("\\|", 8);
+                    StructureType type = StructureType.parse(p[3]);
+                    if (type != null) {
+                        Structure st = new Structure();
+                        st.id = Integer.parseInt(p[1]);
+                        st.ownerId = Integer.parseInt(p[2]);
+                        st.type = type;
+                        st.x = Float.parseFloat(p[4]);
+                        st.y = Float.parseFloat(p[5]);
+                        st.z = Float.parseFloat(p[6]);
+                        st.yawDeg = Float.parseFloat(p[7]);
+                        w.structures.put(st.id, st);
+                        w.nextStructureId = Math.max(w.nextStructureId, st.id + 1);
+                    }
+                } else if (line.startsWith("G|")) {
+                    String[] p = line.split("\\|", 3);
+                    if (p.length >= 3) {
+                        int nodeId = Integer.parseInt(p[1]);
+                        float left = Float.parseFloat(p[2]);
+                        if (GatherNode.get(nodeId) != null && left > 0f) {
+                            w.gatherCooldowns.put(nodeId, left);
+                        }
+                    }
                 } else if (line.startsWith("orbit=")) {
                     String[] p = line.substring(6).split(",");
                     w.orbitTime = Float.parseFloat(p[0]);
@@ -705,6 +1183,19 @@ public final class SandboxWorld {
             } catch (RuntimeException ignored) {
                 // Skip malformed lines rather than losing the whole world snapshot.
             }
+        }
+        // Defensive id counters for hand-edited or legacy snapshots (never collide with loaded data).
+        for (int id : w.players.keySet()) {
+            w.nextPlayerId = Math.max(w.nextPlayerId, id + 1);
+        }
+        for (int id : w.props.keySet()) {
+            w.nextPropId = Math.max(w.nextPropId, id + 1);
+        }
+        for (int id : w.ships.keySet()) {
+            w.nextShipId = Math.max(w.nextShipId, id + 1);
+        }
+        for (int id : w.structures.keySet()) {
+            w.nextStructureId = Math.max(w.nextStructureId, id + 1);
         }
         return w;
     }

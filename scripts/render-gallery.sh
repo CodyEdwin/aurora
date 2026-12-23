@@ -20,6 +20,6 @@ for view in outpost title dawn_expanse cobalt_flats lake wreck monolith overview
   ./gradlew --console=plain -q :desktop:run --args="--view $view --shot $OUT/$view.png --width $W --height $H --frames 6" 2>&1 | grep -E "Aurora\] SHOT|Exception|error:" || true
 done
 # Gameplay / HUD / menu scripted scenarios.
-for script in title hud combat scanner inventory pause victory death host join direct sandbox shipyard orbit orbit_combat; do
+for script in title hud combat scanner inventory pause victory death host join direct sandbox shipyard crafting orbit orbit_combat; do
   ./gradlew --console=plain -q :desktop:run --args="--script $script --shot $OUT/game_$script.png --width $W --height $H --frames 4" 2>&1 | grep -E "Aurora\] SHOT|Exception|error:" || true
 done

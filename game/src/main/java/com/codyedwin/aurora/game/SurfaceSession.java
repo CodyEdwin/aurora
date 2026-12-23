@@ -20,9 +20,12 @@ import com.codyedwin.aurora.render.GpuModel;
 import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
+import com.codyedwin.aurora.sandbox.GatherNode;
+import com.codyedwin.aurora.sandbox.Item;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
+import com.codyedwin.aurora.sandbox.StructureType;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.Hud;
 import com.codyedwin.aurora.ui.UiBatch;
@@ -760,6 +763,74 @@ public final class SurfaceSession implements Disposable {
             scene.draw(content.model(prop.model), tmpM);
         }
         drawParkedShips(scene, world, localPlayerId);
+        drawStructuresAndGatherNodes(scene, world);
+    }
+
+    /**
+     * Draws crafted, placed structures (Field Fabricator, Solar Array, Habitat Pod, Starbase Core,
+     * Storage Locker) and the deterministic hand-gathering nodes around the outpost. Depleted nodes
+     * are dimmed until their host-authoritative respawn timer runs out.
+     */
+    private void drawStructuresAndGatherNodes(RenderScene scene, SandboxWorld world) {
+        Camera cam = scene.camera;
+        float camX = cam.position.x, camZ = cam.position.z;
+        for (SandboxWorld.Structure st : world.structures().values()) {
+            if (st.type == null) {
+                continue;
+            }
+            float dx = st.x - camX, dz = st.z - camZ;
+            if (dx * dx + dz * dz > 260f * 260f) {
+                continue;
+            }
+            tmpM.idt().translate(st.x, st.y, st.z).rotate(Vector3.Y, -st.yawDeg).scl(st.type.modelScale);
+            scene.draw(content.model(st.type.model), tmpM);
+            if (dx * dx + dz * dz < 90f * 90f) {
+                scene.pointLights.add(new RenderScene.PointLight().set(st.x, st.y + 1.6f, st.z,
+                        st.type.glowR, st.type.glowG, st.type.glowB, st.type.glowIntensity, st.type.glowRange));
+            }
+        }
+        float t = this.world.elapsed();
+        for (GatherNode node : GatherNode.NODES) {
+            float dx = node.x - camX, dz = node.z - camZ;
+            if (dx * dx + dz * dz > 120f * 120f) {
+                continue;
+            }
+            boolean depleted = world.gatherCooldown(node.id) > 0f;
+            String model;
+            float scale;
+            float tr, tg, tb;
+            switch (node.item) {
+                case COBALT_ORE -> {
+                    model = "crystal_cluster"; scale = 0.62f; tr = 0.55f; tg = 0.72f; tb = 1.0f;
+                }
+                case CRYSTAL_SHARD -> {
+                    model = "crystal_cluster"; scale = 0.48f; tr = 0.45f; tg = 1.0f; tb = 0.95f;
+                }
+                case REGOLITH -> {
+                    model = "rock_formation"; scale = 0.26f; tr = 0.95f; tg = 0.8f; tb = 0.62f;
+                }
+                case SALVAGE -> {
+                    model = "cargo_container"; scale = 0.22f; tr = 1.0f; tg = 0.82f; tb = 0.55f;
+                }
+                case ALIEN_FIBER -> {
+                    model = "alien_tree"; scale = 0.3f; tr = 0.55f; tg = 1.0f; tb = 0.78f;
+                }
+                case ICE -> {
+                    model = "crystal_cluster"; scale = 0.44f; tr = 0.78f; tg = 0.9f; tb = 1.0f;
+                }
+                default -> {
+                    model = "rock_formation"; scale = 0.3f; tr = 1f; tg = 1f; tb = 1f;
+                }
+            }
+            float dim = depleted ? 0.38f : 1.0f;
+            float sway = (float) Math.sin(t * 0.6f + node.id) * 2.5f;
+            tmpM.idt().translate(node.x, node.y, node.z).rotate(Vector3.Y, node.yawDeg + sway).scl(depleted ? scale * 0.72f : scale);
+            scene.draw(content.model(model), tmpM, tr * dim, tg * dim, tb * dim, 1f);
+            if (!depleted && dx * dx + dz * dz < 70f * 70f) {
+                // Soft glow so nodes read as harvestable from a distance.
+                scene.pointLights.add(new RenderScene.PointLight().set(node.x, node.y + 1.0f, node.z, tr, tg, tb, 0.55f, 8f));
+            }
+        }
     }
 
     /**

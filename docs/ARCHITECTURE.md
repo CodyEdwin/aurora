@@ -112,3 +112,32 @@ See docs/WORLD.md.
   footer `L - load save`; `ShipyardScreen` left-anchored working panel + right HANGAR VIEW bay (`bayX/Y/W/H`,
   `panelCenterX`, grid `gridX = 294*s`); `OrbitHud` shared target list + static `drawTouch` overlay drawing.
 - Module dependencies unchanged; all orbit/world logic remains GL-free and covered by unit tests.
+
+## v0.5.0 additions — survival crafting, starbases & STARBASE SHIPWORKS
+- **`engine:sandbox` catalogs:** `Item` (RAW/REFINED/COMPONENT/SHIP_KIT/STRUCTURE, 30 items), `Recipe` (24 recipes,
+  output-id recipe ids, `Station.HAND|FABRICATOR`, `Tab.SURVIVAL|COMPONENTS|SHIP_KITS|STRUCTURES`, prerequisite recipe
+  lists, tabs, `byId/forOutput/inTab`), `GatherNode` (21 static plateau nodes with yield/respawn/radius + `nearest`),
+  `StructureType` (model/scale/flavour/glow metadata, `fromItem`).
+- **`engine:sandbox/SandboxWorld`:** per-player `items` + `crafted`, `Structure` map + `nextStructureId`, gather
+  cooldown map, `recipeUnlocked/recipeStationReady/canCraft/recipeBlockReason/craft`, `gather/stepGather`,
+  `maxInstallable/installCell/installedCount/canInstall/installModule` (auto-layout valid `ShipBlueprint`),
+  `placeStructure` (inventory + spacing validation), `hasStructure/structureCount`, `isFlightReady/flightReadinessIssues`,
+  commands `gather:/craft:/install:/place:` with creative-only `build:/unbuild:/shipstarter`, snapshot `I|/C|/T|/G|`
+  + 4-column `next=` (backward compatible loading), `prepareForHost` structure id safety.
+- **`game/SandboxSession`:** host `stepGather` with dirty flag, client cooldown prediction, `hasFlightReadyShip`,
+  command helpers `gatherNode/craftRecipe/installModule/placeStructure`; `ensureOrbitShip` is a no-op (no free ship).
+- **`engine:ui`:** new `CraftingScreen` (tabs/rows/detail/buttons + geometry helpers `tabAt/recipeAt/hitTest/
+  craftButtonRect/placeButtonRect`, `categoryColor/rowStatus/canPlace/inventorySummary/nextGoal`); `ShipyardScreen`
+  rewritten as STARBASE SHIPWORKS (`SYSTEMS`, `systemAt/installButtonAt/systemOrInstallAt/installButtonRect`, title/
+  flavour/effects copy, bay helpers kept for the camera); `SandboxHud` SUPPLIES/gather markers/prompt/Android shortcut
+  buttons (`craftTouchRect/shipTouchRect`) and status toast repositioning.
+- **`game`:** `StarfallGame` state `CRAFTING` (+ `C` shortcut, key/pointer/touch routing, `crafting` harness script),
+  E-gather integration in sandbox update, launch gating in `launchOrbit`, setup scripts seed structures/inventory;
+  `SurfaceSession.populateSandbox` draws placed structures (with glow lights) and gather nodes (tinted models, dimmed
+  while depleted, proximity glow); `GameInputProcessor.touchDown` no longer marks touches as mouse activity so the
+  on-foot Android overlay + CRAFT/SHIPWORKS buttons work.
+- **Tests:** `CraftingTest` (5), `SandboxSessionTest` survival relay flow (1 new, 5 total), `UiLogicTest` (1 new, 5 total),
+  updated `SandboxTest`/`SandboxSessionTest`; 110 tests total.
+- **Roadmap:** docs/ROADMAP.md now carries the Starfield-inspired "Living Universe" north star (v0.6 cockpit/interiors/
+  docking, v0.7 procedural star systems/multi-planet/outposts, v0.8 paths/credits/factions/contracts/smuggling/
+  bounty hunting, P2P hosting + community tooling).

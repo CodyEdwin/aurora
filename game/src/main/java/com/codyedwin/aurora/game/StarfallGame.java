@@ -29,10 +29,15 @@ import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.render.Screenshot;
+import com.codyedwin.aurora.sandbox.GatherNode;
+import com.codyedwin.aurora.sandbox.Item;
+import com.codyedwin.aurora.sandbox.Recipe;
 import com.codyedwin.aurora.sandbox.Resource;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
+import com.codyedwin.aurora.sandbox.StructureType;
+import com.codyedwin.aurora.ui.CraftingScreen;
 import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.SandboxHud;
 import com.codyedwin.aurora.ui.SandboxScreens;
@@ -59,13 +64,13 @@ import java.util.Locale;
  */
 public class StarfallGame extends ApplicationAdapter {
     public enum State {
-        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
+        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, CRAFTING, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
     }
 
     /** Vistas are camera + lighting presets; anything else is a gameplay script. */
     private static final String[] VISTAS = {"outpost", "title", "dawn_expanse", "cobalt_flats", "lake", "wreck", "monolith", "overview", "ship_check"};
     private static final String[] SCRIPTS = {"title", "menu", "hud", "combat", "scanner", "inventory", "pause", "victory", "death",
-            "sandbox", "shipyard", "host", "join", "direct", "orbit", "orbit_combat"};
+            "sandbox", "shipyard", "crafting", "host", "join", "direct", "orbit", "orbit_combat"};
     /** Prop models available to the toolgun spawn mode. */
     private static final String[] TOOL_PROPS = {"cargo_container", "habitat_dome", "solar_array", "alien_tree", "crystal_cluster", "rock_formation", "monolith_arch"};
     private static final String[] TOOL_MODES = {"OFF", "SPAWN", "REMOVE", "EXPLODE"};
@@ -134,10 +139,13 @@ public class StarfallGame extends ApplicationAdapter {
     private boolean continueSaveAvailable;
     private float continueSaveTimer;
     private float sandboxStatusAge = 99f;
-    private int shipyardLayer;
-    private ShipModule shipyardSelected = ShipModule.COCKPIT;
-    private ShipBlueprint shipyardBlueprint = new ShipBlueprint();
+    /** Index into {@link ShipyardScreen#SYSTEMS} selected in STARBASE SHIPWORKS. */
+    private int shipyardSelected;
     private String shipyardStatus = "";
+    /** Field Fabricator UI state: active recipe tab, selected row, transient status toast. */
+    private int craftTab;
+    private int craftSelected;
+    private String craftStatus = "";
     private float pointerX, pointerY;
     private boolean chatDirtyPointer;
 
@@ -267,6 +275,7 @@ public class StarfallGame extends ApplicationAdapter {
             }
             case "sandbox" -> setupSandboxScript(false);
             case "shipyard" -> setupSandboxScript(true);
+            case "crafting" -> setupCraftingScript();
             case "host" -> setupHostLobbyScript();
             case "join" -> setupJoinLobbyScript();
             case "direct" -> {
@@ -544,7 +553,11 @@ public class StarfallGame extends ApplicationAdapter {
         ShipBlueprint bp;
         String code = "";
         if (sandboxSession != null) {
-            sandboxSession.ensureOrbitShip();
+            if (!sandboxSession.hasFlightReadyShip()) {
+                setSandboxStatus("No flight-ready ship - craft kits [C] and install them at STARBASE SHIPWORKS [B]");
+                audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+                return;
+            }
             bp = sandboxSession.localShipBlueprint();
             code = sandboxSession.lobbyCode;
             link = sandboxSession;
@@ -691,21 +704,136 @@ public class StarfallGame extends ApplicationAdapter {
         hideSoftKeyboard();
     }
 
+    // ---- field fabricator (crafting & building, v0.5) ----
+
+    private List<Recipe> craftList() {
+        return Recipe.inTab(CraftingScreen.TABS[Math.max(0, Math.min(CraftingScreen.TABS.length - 1, craftTab))]);
+    }
+
+    private void openCrafting() {
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        craftSelected = Math.max(0, Math.min(craftList().size() - 1, craftSelected));
+        craftStatus = "";
+        hideSoftKeyboard();
+        state = State.CRAFTING;
+        stateTime = 0f;
+        chatTyping = false;
+        applyCursorCapture(false);
+        session.touch.cancelAll();
+    }
+
+    private void closeCrafting() {
+        hideSoftKeyboard();
+        state = State.PLAYING;
+        stateTime = 0f;
+        craftStatus = "";
+        applyCursorCapture(true);
+    }
+
+    private void craftingSelectTab(int tab) {
+        int n = CraftingScreen.TABS.length;
+        int next = ((tab % n) + n) % n;
+        if (next != craftTab) {
+            craftTab = next;
+            craftSelected = 0;
+            craftStatus = "";
+            audio.play(SoundId.UI_HOVER, 0.5f, 1f);
+        }
+    }
+
+    private void craftingMove(int dir) {
+        int n = craftList().size();
+        if (n <= 0) {
+            return;
+        }
+        craftSelected = ((craftSelected + dir) % n + n) % n;
+        craftStatus = "";
+        audio.play(SoundId.UI_HOVER, 0.5f, 1f);
+    }
+
+    /** Crafts the selected recipe through the host-authoritative command channel. */
+    private void craftingCraft() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        List<Recipe> list = craftList();
+        if (list.isEmpty()) {
+            return;
+        }
+        Recipe r = list.get(Math.max(0, Math.min(list.size() - 1, craftSelected)));
+        if (sandboxSession.world.canCraft(sandboxSession.localPlayerId, r)) {
+            boolean ok = sandboxSession.submitCommand("craft:" + r.id);
+            craftStatus = ok ? "Crafted " + r.outputCount + " x " + r.output.displayName
+                    + (sandboxSession.world.creative ? " (creative - free)" : " - press P to place structures")
+                    : "Host rejected the craft";
+            audio.play(SoundId.UI_CLICK, 0.55f, ok ? 1f : 0.72f);
+        } else {
+            String block = sandboxSession.world.recipeBlockReason(sandboxSession.localPlayerId, r);
+            craftStatus = block != null ? block : "Cannot craft that yet";
+            audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+        }
+    }
+
+    /** Places one crafted structure kit (or the selected structure recipe) in front of the player. */
+    private void craftingPlace() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        List<Recipe> list = craftList();
+        if (list.isEmpty()) {
+            return;
+        }
+        Recipe r = list.get(Math.max(0, Math.min(list.size() - 1, craftSelected)));
+        if (!r.isPlaceable()) {
+            craftStatus = "Only structure kits can be placed - select the STRUCTURES tab (or Field Fabricator)";
+            audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+            return;
+        }
+        SandboxWorld.Player me = sandboxSession.world.players().get(sandboxSession.localPlayerId);
+        if (me == null || me.countItem(r.output) < 1) {
+            craftStatus = "Craft " + r.output.displayName + " first, then press P to place it";
+            audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+            return;
+        }
+        boolean ok = sandboxSession.submitCommand("place:" + r.output.name());
+        craftStatus = ok ? "Placed " + r.output.displayName + " ahead - check the world behind this panel"
+                : "Too close to another structure - close and move, then place again";
+        audio.play(SoundId.UI_CLICK, 0.55f, ok ? 1f : 0.72f);
+    }
+
+    /** Pointer/touch click on the crafting screen: tabs, recipe rows, CRAFT and PLACE buttons. */
+    private void craftingClick() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        float w = Gdx.graphics.getBackBufferWidth();
+        float h = Gdx.graphics.getBackBufferHeight();
+        float s = h / 720f;
+        int hit = CraftingScreen.hitTest(pointerX, pointerY, w, h, s, craftList().size());
+        if (hit == CraftingScreen.HIT_CRAFT) {
+            craftingCraft();
+        } else if (hit == CraftingScreen.HIT_PLACE) {
+            craftingPlace();
+        } else if (hit >= CraftingScreen.HIT_TAB_BASE) {
+            craftingSelectTab(hit - CraftingScreen.HIT_TAB_BASE);
+        } else if (hit >= 0) {
+            if (hit != craftSelected) {
+                audio.play(SoundId.UI_HOVER, 0.5f, 1f);
+            }
+            craftSelected = hit;
+            craftStatus = "";
+        }
+    }
+
     // ---- shipyard ----
 
     private void openShipyard() {
         if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
             return;
         }
-        SandboxWorld.Ship s = sandboxSession.world.playerShip(sandboxSession.localPlayerId);
-        if (s != null) {
-            shipyardBlueprint = ShipBlueprint.deserialize(s.blueprint.serialize());
-        } else {
-            shipyardBlueprint = new ShipBlueprint();
-            shipyardBlueprint.name = playerName(sandboxSession.world, sandboxSession.localPlayerId) + " Ship";
-        }
-        shipyardLayer = 0;
-        shipyardSelected = shipyardBlueprint.at(0, 0, 0) == null ? ShipModule.COCKPIT : ShipModule.HULL;
+        shipyardSelected = Math.max(0, Math.min(ShipyardScreen.SYSTEMS.length - 1, shipyardSelected));
         shipyardStatus = "";
         hideSoftKeyboard();
         state = State.SHIPYARD;
@@ -723,46 +851,70 @@ public class StarfallGame extends ApplicationAdapter {
         applyCursorCapture(true);
     }
 
-    private void syncShipyardBlueprint() {
+    /**
+     * Plain-language reason the selected ship system cannot be installed right now (also used by
+     * the keyboard/pointer install action so the toast explains exactly what to craft or place).
+     */
+    private String installBlockReason(SandboxWorld world, int playerId, ShipModule module) {
+        SandboxWorld.Player me = world.players().get(playerId);
+        if (me == null) {
+            return "Not in world";
+        }
+        Item kit = Item.kitForModule(module);
+        if (kit == null) {
+            return "This system has no kit";
+        }
+        int installed = world.installedCount(playerId, module);
+        if (installed >= SandboxWorld.maxInstallable(module)) {
+            return "All slots for " + ShipyardScreen.title(module) + " are already installed";
+        }
+        if (!world.creative && !world.hasStructure(StructureType.STARBASE_CORE)) {
+            return "Place a Starbase Core first (craft it in STRUCTURES, then press P)";
+        }
+        if (me.countItem(kit) < 1) {
+            return "Craft " + kit.displayName + " first (Field Fabricator, press C)";
+        }
+        return null;
+    }
+
+    /** Installs the selected system kit via the host-authoritative command channel. */
+    private void shipyardInstall() {
         if (sandboxSession == null || sandboxSession.world == null) {
             return;
         }
-        SandboxWorld.Ship s = sandboxSession.world.playerShip(sandboxSession.localPlayerId);
-        if (s != null) {
-            String incoming = s.blueprint.serialize();
-            if (!incoming.equals(shipyardBlueprint.serialize())) {
-                shipyardBlueprint = ShipBlueprint.deserialize(incoming);
-            }
+        if (shipyardSelected < 0 || shipyardSelected >= ShipyardScreen.SYSTEMS.length) {
+            return;
         }
+        ShipModule module = ShipyardScreen.SYSTEMS[shipyardSelected];
+        String reason = installBlockReason(sandboxSession.world, sandboxSession.localPlayerId, module);
+        if (reason != null) {
+            shipyardStatus = reason;
+            audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+            return;
+        }
+        boolean ok = sandboxSession.submitCommand("install:" + module.name());
+        shipyardStatus = ok ? "Installed " + ShipyardScreen.title(module) + " - kit consumed" : "Host rejected the install";
+        audio.play(SoundId.UI_CLICK, 0.55f, ok ? 1f : 0.72f);
     }
 
-    private void shipyardClick(boolean remove) {
+    /** Pointer/touch click in STARBASE SHIPWORKS: select a system card or press INSTALL. */
+    private void shipyardClick() {
         if (sandboxSession == null || sandboxSession.world == null) {
             return;
         }
         float w = Gdx.graphics.getBackBufferWidth();
         float h = Gdx.graphics.getBackBufferHeight();
         float s = h / 720f;
-        int[] cell = ShipyardScreen.cellAt(pointerX, pointerY, w, h, s);
-        if (cell == null) {
-            return;
-        }
-        String cmd = remove ? "unbuild:" + cell[0] + "," + shipyardLayer + "," + cell[1]
-                : "build:" + cell[0] + "," + shipyardLayer + "," + cell[1] + "," + shipyardSelected.name();
-        boolean ok = sandboxSession.submitCommand(cmd);
-        if (ok && sandboxSession.isHost) {
-            syncShipyardBlueprint();
-            shipyardStatus = "";
-            boolean placed = !remove && shipyardBlueprint.at(cell[0], shipyardLayer, cell[1]) != null;
-            if (!remove && !placed) {
-                shipyardStatus = "Rejected: occupied cell, one cockpit limit or insufficient resources";
+        int hit = ShipyardScreen.systemOrInstallAt(pointerX, pointerY, w, h, s);
+        if (hit == 100) {
+            shipyardInstall();
+        } else if (hit >= 0) {
+            if (hit != shipyardSelected) {
+                audio.play(SoundId.UI_HOVER, 0.5f, 1f);
             }
-        } else if (ok) {
-            shipyardStatus = "Sent to host...";
-        } else {
-            shipyardStatus = remove ? "Nothing to remove in that cell" : "Rejected: need resources, host lock is on, or cell is blocked";
+            shipyardSelected = hit;
+            shipyardStatus = "";
         }
-        audio.play(SoundId.UI_CLICK, 0.4f, 1f);
     }
 
     // ---- scripted sandbox/lobby/orbit setups (deterministic, no sockets) ----
@@ -773,30 +925,96 @@ public class StarfallGame extends ApplicationAdapter {
         sandboxSession.startLocal("Alex", true);
         SandboxWorld w = sandboxSession.world;
         w.join(2, "Blake");
-        w.movePlayer(2, 7.2f, 6f, 19.6f, 205f, 4f);
-        w.applyCommand(0, "spawn:cargo_container,5.2,6.0,16.4,24");
-        w.applyCommand(0, "spawn:crystal_cluster,-2.6,6.0,17.2,0");
-        w.applyCommand(0, "spawn:solar_array,8.6,6.0,13.0,-25");
-        String[] cmds = {"build:0,0,0,COCKPIT", "build:0,0,1,HULL", "build:0,0,-1,ENGINE", "build:0,0,-2,ENGINE",
-                "build:1,0,0,POWER", "build:-1,0,0,SHIELD", "build:1,0,-1,CANNON", "build:-1,0,-1,POWER",
-                "build:0,1,0,HULL", "build:0,-1,0,CARGO", "build:0,0,2,THRUSTER"};
-        for (String c : cmds) {
-            w.applyCommand(0, c);
+        w.movePlayer(2, -6.5f, 6f, 36.5f, 205f, 2f);
+        // v0.5 progression demo: Blake's starbase rises beside the pad while Alex has started crafting.
+        placeScriptStructure(w, 2, StructureType.FABRICATOR, 12.5f, 15.0f);
+        placeScriptStructure(w, 2, StructureType.SOLAR_ARRAY, 16.0f, 10.5f);
+        placeScriptStructure(w, 2, StructureType.HABITAT_POD, -13.5f, 14.0f);
+        placeScriptStructure(w, 2, StructureType.STARBASE_CORE, -16.0f, 7.5f);
+        placeScriptStructure(w, 2, StructureType.STORAGE_LOCKER, 9.0f, 10.0f);
+        for (String r : new String[] {"cobalt_ingot", "cobalt_ingot", "hull_plate", "hull_plate", "crystal_core",
+                "pulse_cell", "carbon_weave", "control_circuit"}) {
+            w.applyCommand(0, "craft:" + r);
         }
-        w.playerShip(0).blueprint.name = "Alex's Dart";
-        sandboxSession.addChatLine("Blake: yo nice outpost", Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2]);
-        sandboxSession.addChatLine("Alex: building a ship at the pad", Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2]);
+        if (shipyard) {
+            // Craft and install a full set of ship systems at STARBASE SHIPWORKS (creative, so kits are free).
+            String[] kits = {"cockpit_kit", "engine_kit", "thruster_kit", "reactor_kit", "reactor_kit",
+                    "shield_kit", "cannon_kit", "cargo_kit"};
+            for (String r : kits) {
+                w.applyCommand(0, "craft:" + r);
+            }
+            String[] installs = {"COCKPIT", "ENGINE", "THRUSTER", "POWER", "POWER", "SHIELD", "CANNON", "CARGO"};
+            for (String m : installs) {
+                w.applyCommand(0, "install:" + m);
+            }
+            w.playerShip(0).blueprint.name = "Alex's Dart";
+        }
+        sandboxSession.addChatLine("Blake: base is coming together by the pad", Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2]);
+        sandboxSession.addChatLine("Alex: gather ore, craft parts, then install my ship", Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2]);
         enterSandboxGameplay();
         sandboxSession.world = w;
-        setSandboxStatus(shipyard ? "" : "Press B to open shipyard  |  G for toolgun  |  Enter chat");
+        setSandboxStatus(shipyard ? "" : "E gather resources  |  C craft & place  |  B ship assembly  |  G toolgun");
         if (shipyard) {
             openShipyard();
-            shipyardSelected = ShipModule.CANNON;
-            float h = Gdx.graphics.getBackBufferHeight();
-            float sc = h / 720f;
-            pointerX = ShipyardScreen.gridX(Gdx.graphics.getBackBufferWidth(), sc) + (4 + 0.5f) * ShipyardScreen.cellPx(sc);
-            pointerY = ShipyardScreen.gridY(h, sc) + (7 + 0.5f) * ShipyardScreen.cellPx(sc);
+            shipyardSelected = 4; // Deflector Shield
         }
+    }
+
+    /** Script helper: places a pre-crafted structure at world (tx,tz) using builder player's pose + yaw 0. */
+    private static void placeScriptStructure(SandboxWorld w, int playerId, StructureType type, float tx, float tz) {
+        // placeStructure puts the structure 2.8 m in front of the player along -Z at yaw 0.
+        w.applyCommand(playerId, String.format(Locale.ROOT, "move:%.2f,6.00,%.2f,0,0", tx, tz + 2.8f));
+        w.applyCommand(playerId, "craft:" + type.item.id());
+        w.applyCommand(playerId, "place:" + type.item.name());
+    }
+
+    /** Scripted Field Fabricator screen: survival world mid-progression with a crafted base and ready components. */
+    private void setupCraftingScript() {
+        closeNetworking();
+        sandboxSession = new SandboxSession(null);
+        sandboxSession.startLocal("Alex", false);
+        SandboxWorld w = sandboxSession.world;
+        w.join(2, "Blake");
+        // Blake's starbase around the pad (direct inventory grant for a deterministic screenshot world).
+        placeScriptStructureDirect(w, 2, StructureType.FABRICATOR, 12.5f, 15.0f);
+        placeScriptStructureDirect(w, 2, StructureType.SOLAR_ARRAY, 16.0f, 10.5f);
+        placeScriptStructureDirect(w, 2, StructureType.HABITAT_POD, -13.5f, 14.0f);
+        placeScriptStructureDirect(w, 2, StructureType.STARBASE_CORE, -16.0f, 7.5f);
+        placeScriptStructureDirect(w, 2, StructureType.STORAGE_LOCKER, 9.0f, 10.0f);
+        // Alex has worked through the hand recipes and the first Fabricator components.
+        SandboxWorld.Player alex = w.players().get(0);
+        for (String id : new String[] {"cobalt_ingot", "crystal_core", "hull_plate", "carbon_weave", "pulse_cell",
+                "fabricator", "control_circuit"}) {
+            alex.crafted.add(id);
+        }
+        alex.addItem(Item.COBALT_ORE, 5);
+        alex.addItem(Item.REGOLITH, 4);
+        alex.addItem(Item.COBALT_INGOT, 6);
+        alex.addItem(Item.CRYSTAL_CORE, 3);
+        alex.addItem(Item.HULL_PLATE, 6);
+        alex.addItem(Item.CARBON_WEAVE, 3);
+        alex.addItem(Item.PULSE_CELL, 4);
+        alex.addItem(Item.CONTROL_CIRCUIT, 2);
+        alex.addItem(Item.SALVAGE, 5);
+        sandboxSession.addChatLine("Blake: base done - fabricator is humming", Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2]);
+        sandboxSession.addChatLine("Alex: next up, power couplers then ship kits", Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2]);
+        enterSandboxGameplay();
+        sandboxSession.world = w;
+        setSandboxStatus("");
+        openCrafting();
+        craftTab = Recipe.Tab.COMPONENTS.ordinal();
+        craftSelected = 1; // Power Coupler: all inputs in stock for a READY screenshot
+        craftStatus = "";
+        pointerX = -100f;
+        pointerY = -100f;
+    }
+
+    private static void placeScriptStructureDirect(SandboxWorld w, int playerId, StructureType type, float tx, float tz) {
+        w.applyCommand(playerId, String.format(Locale.ROOT, "move:%.2f,6.00,%.2f,0,0", tx, tz + 2.8f));
+        if (w.players().get(playerId) != null) {
+            w.players().get(playerId).addItem(type.item, 1);
+        }
+        w.applyCommand(playerId, "place:" + type.item.name());
     }
 
     private void setupHostLobbyScript() {
@@ -1036,6 +1254,7 @@ public class StarfallGame extends ApplicationAdapter {
             }
             case ORBIT -> leaveOrbit("Returned to Helios Outpost");
             case SHIPYARD -> closeShipyard();
+            case CRAFTING -> closeCrafting();
             case PAUSED -> setState(State.PLAYING);
             case INVENTORY -> setState(State.PLAYING);
             case HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT -> leaveSandboxToMenu();
@@ -1308,26 +1527,67 @@ public class StarfallGame extends ApplicationAdapter {
                 }
                 return false;
             }
+            if (state == State.CRAFTING) {
+                hideSoftKeyboard();
+                if (keycode == Input.Keys.W || keycode == Input.Keys.UP) {
+                    craftingMove(-1);
+                    return true;
+                }
+                if (keycode == Input.Keys.S || keycode == Input.Keys.DOWN) {
+                    craftingMove(1);
+                    return true;
+                }
+                if (keycode == Input.Keys.A || keycode == Input.Keys.LEFT) {
+                    craftingSelectTab(craftTab - 1);
+                    return true;
+                }
+                if (keycode == Input.Keys.D || keycode == Input.Keys.RIGHT || keycode == Input.Keys.TAB) {
+                    craftingSelectTab(craftTab + 1);
+                    return true;
+                }
+                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.SPACE || keycode == Input.Keys.NUMPAD_ENTER) {
+                    craftingCraft();
+                    return true;
+                }
+                if (keycode == Input.Keys.P) {
+                    craftingPlace();
+                    return true;
+                }
+                if (keycode == Input.Keys.C) {
+                    closeCrafting();
+                    return true;
+                }
+                return false;
+            }
             if (state == State.SHIPYARD) {
                 hideSoftKeyboard();
+                int n = ShipyardScreen.SYSTEMS.length;
                 int digit = -1;
-                if (keycode >= Input.Keys.NUM_1 && keycode <= Input.Keys.NUM_9) {
+                if (keycode >= Input.Keys.NUM_1 && keycode <= Input.Keys.NUM_8) {
                     digit = keycode - Input.Keys.NUM_1;
-                } else if (keycode >= Input.Keys.NUMPAD_1 && keycode <= Input.Keys.NUMPAD_9) {
+                } else if (keycode >= Input.Keys.NUMPAD_1 && keycode <= Input.Keys.NUMPAD_8) {
                     digit = keycode - Input.Keys.NUMPAD_1;
                 }
-                if (digit >= 0 && digit < ShipModule.values().length) {
-                    shipyardSelected = ShipModule.values()[digit];
-                    shipyardStatus = "Selected " + shipyardSelected.displayName;
+                if (digit >= 0 && digit < n) {
+                    shipyardSelected = digit;
+                    shipyardStatus = "";
                     hover();
                     return true;
                 }
-                if (keycode == Input.Keys.Q) {
-                    shipyardLayer = Math.max(-4, shipyardLayer - 1);
+                if (keycode == Input.Keys.W || keycode == Input.Keys.UP) {
+                    shipyardSelected = (shipyardSelected + n - 1) % n;
+                    shipyardStatus = "";
+                    hover();
                     return true;
                 }
-                if (keycode == Input.Keys.E) {
-                    shipyardLayer = Math.min(4, shipyardLayer + 1);
+                if (keycode == Input.Keys.S || keycode == Input.Keys.DOWN) {
+                    shipyardSelected = (shipyardSelected + 1) % n;
+                    shipyardStatus = "";
+                    hover();
+                    return true;
+                }
+                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.SPACE || keycode == Input.Keys.NUMPAD_ENTER) {
+                    shipyardInstall();
                     return true;
                 }
                 if (keycode == Input.Keys.B) {
@@ -1356,6 +1616,12 @@ public class StarfallGame extends ApplicationAdapter {
                         click();
                         hideSoftKeyboard();
                         openShipyard();
+                        return true;
+                    }
+                    if (keycode == Input.Keys.C) {
+                        click();
+                        hideSoftKeyboard();
+                        openCrafting();
                         return true;
                     }
                     if (keycode == Input.Keys.G) {
@@ -1440,7 +1706,8 @@ public class StarfallGame extends ApplicationAdapter {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-            MouseDeltaProviders.markMouseActivity();
+            // Never mark a touch as mouse activity here: doing so made mouseActiveWithin(0.6) true
+            // on every touch and silently disabled the on-foot Android touch overlay.
             pointerX = screenX;
             pointerY = screenY;
             float w = Gdx.graphics.getBackBufferWidth();
@@ -1458,6 +1725,20 @@ public class StarfallGame extends ApplicationAdapter {
                 if (!hardwareMouseRecentlyUsed()) {
                     touchChosen = true;
                     if (state == State.PLAYING) {
+                        if (sandboxActive && sandboxSession != null) {
+                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.craftTouchRect(w, h, s))) {
+                                click();
+                                hideSoftKeyboard();
+                                openCrafting();
+                                return true;
+                            }
+                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.shipTouchRect(w, h, s))) {
+                                click();
+                                hideSoftKeyboard();
+                                openShipyard();
+                                return true;
+                            }
+                        }
                         session.touch.touchDown(pointer, screenX, screenY);
                         return true;
                     }
@@ -1489,8 +1770,12 @@ public class StarfallGame extends ApplicationAdapter {
                     onConfirm();
                     return true;
                 }
+                case CRAFTING -> {
+                    craftingClick();
+                    return true;
+                }
                 case SHIPYARD -> {
-                    shipyardClick(button == Input.Buttons.RIGHT);
+                    shipyardClick();
                     return true;
                 }
                 case PAUSED -> {
@@ -1532,7 +1817,7 @@ public class StarfallGame extends ApplicationAdapter {
         public boolean touchDragged(int screenX, int screenY, int pointer) {
             pointerX = screenX;
             pointerY = screenY;
-            if (state == State.SHIPYARD) {
+            if (state == State.SHIPYARD || state == State.CRAFTING) {
                 return true;
             }
             if (state == State.ORBIT) {
@@ -1600,11 +1885,14 @@ public class StarfallGame extends ApplicationAdapter {
                 pauseSelection = (pauseSelection + (amountY > 0 ? 1 : Screens.PAUSE_ITEMS.length - 1)) % Screens.PAUSE_ITEMS.length;
                 return true;
             }
+            if (state == State.CRAFTING) {
+                craftingMove(amountY > 0 ? 1 : -1);
+                return true;
+            }
             if (state == State.SHIPYARD) {
-                int n = ShipModule.values().length;
-                int idx = (shipyardSelected.ordinal() + (amountY > 0 ? 1 : n - 1)) % n;
-                shipyardSelected = ShipModule.values()[idx];
-                shipyardStatus = "Selected " + shipyardSelected.displayName;
+                int n = ShipyardScreen.SYSTEMS.length;
+                shipyardSelected = (shipyardSelected + (amountY > 0 ? 1 : n - 1)) % n;
+                shipyardStatus = "";
                 return true;
             }
             if (state == State.JOIN_LOBBY && sandboxSession != null && !sandboxSession.lanLobbies.isEmpty()) {
@@ -1736,6 +2024,25 @@ public class StarfallGame extends ApplicationAdapter {
             stateTime += tiny;
             return;
         }
+        if (state == State.CRAFTING) {
+            session.update(tiny, idleInput);
+            lastScriptedInputReset();
+            session.bindProjection(scene);
+            configureShipyardBay(w, h, s);
+            session.populateScene(scene, tiny);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                session.populateSandbox(scene, sandboxSession.world, sandboxSession.localPlayerId);
+            }
+            renderer.render(scene, tiny);
+            session.beginUi(w, h);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                CraftingScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, sandboxSession.world,
+                        sandboxSession.localPlayerId, craftTab, craftSelected, craftStatus, pointerX, pointerY, true);
+            }
+            session.endUi();
+            stateTime += tiny;
+            return;
+        }
         if (state == State.SHIPYARD) {
             session.update(tiny, idleInput);
             lastScriptedInputReset();
@@ -1747,12 +2054,10 @@ public class StarfallGame extends ApplicationAdapter {
             }
             renderer.render(scene, tiny);
             session.beginUi(w, h);
-            Resource.Pool pool = sandboxSession != null && sandboxSession.world != null
-                    ? sandboxSession.world.players().get(sandboxSession.localPlayerId) != null
-                    ? sandboxSession.world.players().get(sandboxSession.localPlayerId).resources : null : null;
-            boolean creative = sandboxSession != null && sandboxSession.world != null && sandboxSession.world.creative;
-            ShipyardScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, shipyardBlueprint, pool, creative,
-                    shipyardLayer, shipyardSelected, shipyardBlueprint.validate(), shipyardStatus, pointerX, pointerY, true);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                ShipyardScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, sandboxSession.world,
+                        sandboxSession.localPlayerId, shipyardSelected, shipyardStatus, pointerX, pointerY, true);
+            }
             session.endUi();
             stateTime += tiny;
             return;
@@ -1873,19 +2178,28 @@ public class StarfallGame extends ApplicationAdapter {
                 renderGameplay(dt, w, h, true);
                 drawUiOverlay(w, h, s);
             }
+            case CRAFTING -> {
+                if (sandboxActive && sandboxSession != null) {
+                    sandboxSession.tick(dt, null, session.world);
+                }
+                renderGameplay(0f, w, h, true);
+                session.beginUi(w, h);
+                if (sandboxSession != null && sandboxSession.world != null) {
+                    CraftingScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, sandboxSession.world,
+                            sandboxSession.localPlayerId, craftTab, craftSelected, craftStatus, pointerX, pointerY, true);
+                }
+                session.endUi();
+            }
             case SHIPYARD -> {
                 if (sandboxActive && sandboxSession != null) {
                     sandboxSession.tick(dt, null, session.world);
                 }
-                syncShipyardBlueprint();
                 renderGameplay(0f, w, h, true);
-                Resource.Pool pool = sandboxSession != null && sandboxSession.world != null
-                        ? sandboxSession.world.players().get(sandboxSession.localPlayerId) != null
-                        ? sandboxSession.world.players().get(sandboxSession.localPlayerId).resources : null : null;
-                boolean creative = sandboxSession != null && sandboxSession.world != null && sandboxSession.world.creative;
                 session.beginUi(w, h);
-                ShipyardScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, shipyardBlueprint, pool, creative,
-                        shipyardLayer, shipyardSelected, shipyardBlueprint.validate(), shipyardStatus, pointerX, pointerY, true);
+                if (sandboxSession != null && sandboxSession.world != null) {
+                    ShipyardScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, sandboxSession.world,
+                            sandboxSession.localPlayerId, shipyardSelected, shipyardStatus, pointerX, pointerY, true);
+                }
                 session.endUi();
             }
             case ORBIT -> {
@@ -2055,6 +2369,22 @@ public class StarfallGame extends ApplicationAdapter {
             } else if (session.sim.mode == SurfaceSimulation.Mode.DEAD) {
                 session.restart();
                 setSandboxStatus("Respawned at Helios Outpost");
+            } else if (!chatTyping && compositeState.wasPressed(GameAction.INTERACT)
+                    && !(session.sim.promptVisible && "ship".equals(session.sim.promptKind))) {
+                // v0.5 hand-gathering: E near a ring node requests a host-validated gather command.
+                var ppos = session.sim.player.position;
+                GatherNode node = GatherNode.nearest(ppos.x, ppos.z, GatherNode.GATHER_RADIUS);
+                if (node != null) {
+                    if (sandboxSession.world.gatherCooldown(node.id) > 0f) {
+                        setSandboxStatus(node.name + " is respawning - look for another node");
+                    } else if (sandboxSession.world.players().containsKey(sandboxSession.localPlayerId)
+                            && Math.abs(sandboxSession.world.players().get(sandboxSession.localPlayerId).y - node.y) < 4f) {
+                        sandboxSession.gatherNode(node.id);
+                        setSandboxStatus("+" + GatherNode.YIELD + " " + node.item.displayName);
+                    } else {
+                        setSandboxStatus("Move closer to the node to gather");
+                    }
+                }
             }
         }
         perfUpdateNs += System.nanoTime() - t0;
@@ -2110,8 +2440,8 @@ public class StarfallGame extends ApplicationAdapter {
             Screens.drawDeath(session.ui(), session.boldFont(), session.font(), w, h, s, session.sim);
         } else if (state == State.VICTORY) {
             Screens.drawVictory(session.ui(), session.boldFont(), session.font(), w, h, s, session.sim);
-        } else if (state == State.SHIPYARD) {
-            // Rendered by the SHIPYARD branch (own overlay pass); nothing extra here.
+        } else if (state == State.SHIPYARD || state == State.CRAFTING) {
+            // Rendered by the SHIPYARD / CRAFTING branches (own overlay pass); nothing extra here.
         }
         if (!sandboxActive && !statusMessage.isEmpty() && state == State.PLAYING) {
             session.boldFont().drawCentered(session.ui(), statusMessage, w * 0.5f, 120f * s, 0.42f * s,
@@ -2147,7 +2477,9 @@ public class StarfallGame extends ApplicationAdapter {
         String toast = sandboxStatusAge < 4.5f ? sandboxStatus : "";
         sandboxHud.render(session.ui(), session.font(), session.boldFont(), w, h, s, stateTime, sandboxSession.world,
                 sandboxSession.localPlayerId, session.sim, code, sandboxSession.isHost, sandboxSession.relayOnline,
-                tool, toast, sandboxSession.chat(), proj, chatTyping, chatBuffer, session.sim.damageFlash);
+                tool, toast, sandboxSession.chat(), proj, chatTyping, chatBuffer, session.sim.damageFlash,
+                session.sim.player.position.x, session.sim.player.position.z,
+                isAndroid() || inputState.usingTouch || touchChosen);
     }
 
     @Override

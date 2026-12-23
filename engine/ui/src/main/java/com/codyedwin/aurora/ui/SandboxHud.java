@@ -1,7 +1,8 @@
 package com.codyedwin.aurora.ui;
 
 import com.codyedwin.aurora.gameplay.sim.SurfaceSimulation;
-import com.codyedwin.aurora.sandbox.Resource;
+import com.codyedwin.aurora.sandbox.GatherNode;
+import com.codyedwin.aurora.sandbox.Item;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import java.util.List;
 import java.util.Locale;
@@ -35,10 +36,24 @@ public final class SandboxHud {
 
     public static final float CHAT_LIFETIME = 9f;
 
+    // ---- Android on-foot shortcut buttons (touch players have no C/B keys) ----
+    public static float[] craftTouchRect(float w, float h, float s) {
+        return new float[] {26f * s, 138f * s, 132f * s, 38f * s};
+    }
+
+    public static float[] shipTouchRect(float w, float h, float s) {
+        return new float[] {26f * s, 184f * s, 132f * s, 38f * s};
+    }
+
+    public static boolean inRect(float mx, float my, float[] r) {
+        return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
     public void render(UiBatch b, FontAtlas font, FontAtlas bold, float w, float h, float s, float time,
                        SandboxWorld world, int localPlayerId, SurfaceSimulation sim, String hostCode, boolean isHost,
                        boolean relayOnline, String toolMode, String statusMessage, List<ChatLine> chat,
-                       Projector projector, boolean chatTyping, String chatBuffer, float vitalsFlash) {
+                       Projector projector, boolean chatTyping, String chatBuffer, float vitalsFlash,
+                       float localX, float localZ, boolean showTouchButtons) {
         float cx = w * 0.5f, cy = h * 0.5f;
         // ---- top-left: world / session header ----
         float x = 26f * s, y = 18f * s;
@@ -70,6 +85,18 @@ public final class SandboxHud {
                     p.id == world.hostId ? Palette.GOLD[1] : Palette.TEXT[1], p.id == world.hostId ? Palette.GOLD[2] : Palette.TEXT[2], 0.9f);
             shown++;
         }
+        // ---- Android on-foot shortcut buttons (CRAFT / SHIPWORKS) ----
+        if (showTouchButtons) {
+            float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s)};
+            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]"};
+            for (int i = 0; i < rects.length; i++) {
+                float[] r = rects[i];
+                b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.72f);
+                b.frame(r[0], r[1], r[2], r[3], 1.5f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.8f);
+                bold.drawCentered(b, labels[i], r[0] + r[2] * 0.5f, r[1] + (r[3] - bold.cellH * 0.24f * s) * 0.5f, 0.24f * s,
+                        Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+            }
+        }
         // ---- projected remote player name tags ----
         if (projector != null) {
             float[] pt = new float[2];
@@ -85,6 +112,30 @@ public final class SandboxHud {
                 b.frame(pt[0] - pw * 0.5f, pt[1] - 22f * s, pw, 24f * s, 1f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.5f);
                 font.drawCentered(b, p.name, pt[0], pt[1] - 19f * s, 0.26f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.95f);
                 font.drawCentered(b, "v", pt[0], pt[1] + 2f * s, 0.2f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.8f);
+            }
+        }
+        // ---- gather node markers (world-fixed, projected) ----
+        if (projector != null) {
+            float[] pt = new float[2];
+            for (GatherNode node : GatherNode.NODES) {
+                float ndx = node.x - localX, ndz = node.z - localZ;
+                float nd = (float) Math.sqrt(ndx * ndx + ndz * ndz);
+                if (nd > 54f) {
+                    continue;
+                }
+                if (!projector.project(node.x, node.y + 1.5f, node.z, pt)) {
+                    continue;
+                }
+                float[] col = CraftingScreen.categoryColor(node.item);
+                float cd = world.gatherCooldown(node.id);
+                float a = nd < GatherNode.GATHER_RADIUS ? 1f : Math.max(0.45f, 0.85f - nd / 70f);
+                b.circle(pt[0], pt[1], 4f * s, 0f, col[0], col[1], col[2], 0.9f * a);
+                b.frame(pt[0] - 7f * s, pt[1] - 7f * s, 14f * s, 14f * s, 1.4f, col[0], col[1], col[2], 0.75f * a);
+                String tag = cd > 0f ? node.item.shortName + " " + Math.max(1, (int) Math.ceil(cd)) + "s"
+                        : node.item.shortName + " " + Math.round(nd) + "m";
+                float tw = font.width(tag, 0.22f * s) + 12f * s;
+                b.rect(pt[0] - tw * 0.5f, pt[1] - 28f * s, tw, 18f * s, 0.02f, 0.03f, 0.045f, 0.78f * a);
+                font.drawCentered(b, tag, pt[0], pt[1] - 26f * s, 0.22f * s, col[0], col[1], col[2], a);
             }
         }
         // ---- crosshair ----
@@ -106,14 +157,16 @@ public final class SandboxHud {
         // ---- bottom-right: tool + resource wallet ----
         SandboxWorld.Player me = world.players().get(localPlayerId);
         float kx = w - 26f * s;
-        float ky = h - 118f * s;
-        bold.drawRight(b, "TOOLGUN  " + (toolMode == null ? "OFF" : toolMode), kx, ky, 0.32f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
-        font.drawRight(b, "G cycle tool  |  R cycle prop  |  LMB use", kx, ky + 28f * s, 0.23f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        float ky = h - 146f * s;
+        bold.drawRight(b, "TOOLGUN  " + (toolMode == null ? "OFF" : toolMode), kx, ky, 0.3f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        font.drawRight(b, "G cycle tool  |  R cycle prop  |  LMB use", kx, ky + 26f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
         if (me != null) {
-            String wallet = world.creative ? "CREATIVE WALLET" : String.format(Locale.ROOT, "COB %d  CRY %d  CELL %d  PLT %d",
-                    me.resources.count(Resource.COBALT), me.resources.count(Resource.CRYSTAL_CORE),
-                    me.resources.count(Resource.CELL), me.resources.count(Resource.PLATING));
-            font.drawRight(b, wallet, kx, ky + 56f * s, 0.25f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.9f);
+            bold.drawRight(b, "SUPPLIES", kx, ky + 52f * s, 0.24f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
+            String inv = CraftingScreen.inventorySummary(me, 5);
+            font.drawRight(b, inv, kx, ky + 74f * s, 0.22f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
+            if (world.creative) {
+                font.drawRight(b, "CREATIVE MODE", kx, ky + 96f * s, 0.2f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.85f);
+            }
         }
         // ---- chat lines above the bottom edge ----
         float chatX = cx;
@@ -131,9 +184,9 @@ public final class SandboxHud {
         // ---- status toast / chat input / hints ----
         if (statusMessage != null && !statusMessage.isEmpty()) {
             float tw = bold.width(statusMessage, 0.4f * s) + 40f * s;
-            b.rect(cx - tw * 0.5f, h - 250f * s, tw, 40f * s, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.7f);
-            b.frame(cx - tw * 0.5f, h - 250f * s, tw, 40f * s, 1f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.4f);
-            bold.drawCentered(b, statusMessage, cx, h - 240f * s, 0.4f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
+            b.rect(cx - tw * 0.5f, h - 322f * s, tw, 40f * s, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.72f);
+            b.frame(cx - tw * 0.5f, h - 322f * s, tw, 40f * s, 1f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.4f);
+            bold.drawCentered(b, statusMessage, cx, h - 312f * s, 0.38f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
         }
         if (chatTyping) {
             float bw = Math.min(620f * s, w - 120f * s);
@@ -145,8 +198,25 @@ public final class SandboxHud {
                     Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 1f);
             font.drawRight(b, "ENTER send | ESC cancel", bx + bw - 12f * s, by + 13f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
         } else {
-            font.drawCentered(b, "B SHIPYARD  |  G TOOLGUN  |  ENTER CHAT  |  E USE / BOARD / LAUNCH  |  ESC MENU",
-                    cx, h - 34f * s, 0.25f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.82f);
+            GatherNode near = GatherNode.nearest(localX, localZ, GatherNode.GATHER_RADIUS);
+            if (near != null) {
+                float cd = world.gatherCooldown(near.id);
+                String line;
+                float[] gc;
+                if (cd > 0f) {
+                    line = near.name.toUpperCase(Locale.ROOT) + " RESPAWNING  " + Math.max(1, (int) Math.ceil(cd)) + "s";
+                    gc = Palette.AMBER;
+                } else {
+                    line = "[E] GATHER " + near.name.toUpperCase(Locale.ROOT) + "  +" + GatherNode.YIELD + " " + near.item.displayName;
+                    gc = Palette.GREEN;
+                }
+                float gw = bold.width(line, 0.32f * s) + 44f * s;
+                b.rect(cx - gw * 0.5f, h - 118f * s, gw, 38f * s, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.78f);
+                b.frame(cx - gw * 0.5f, h - 118f * s, gw, 38f * s, 1.4f, gc[0], gc[1], gc[2], 0.7f);
+                bold.drawCentered(b, line, cx, h - 109f * s, 0.32f * s, gc[0], gc[1], gc[2], 1f);
+            }
+            font.drawCentered(b, "C CRAFT & BUILD  |  B SHIPWORKS  |  E GATHER / USE / LAUNCH  |  G TOOLGUN  |  ENTER CHAT  |  ESC MENU",
+                    cx, h - 30f * s, 0.23f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.82f);
         }
     }
 
