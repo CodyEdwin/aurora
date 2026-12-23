@@ -9,8 +9,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * FIELD FABRICATOR / crafting & building screen for the v0.5 progression. Four tabs
- * (SURVIVAL → COMPONENTS → SHIP KITS → STRUCTURES) list the recipe chain; selecting a recipe shows
+ * FIELD FABRICATOR / crafting & building screen for the v0.5-v0.9 progression. Five tabs
+ * (SURVIVAL → COMPONENTS → SHIP KITS → GOODS → STRUCTURES) list the recipe chain; selecting a recipe shows
  * flavour, inputs with have/need counts and exactly what blocks it, with one big CRAFT button and a
  * PLACE button for crafted structures. All geometry lives in static helpers so keyboard, mouse and
  * touch input share one source of truth.
@@ -62,7 +62,7 @@ public final class CraftingScreen {
     }
 
     public static float rowH(float s) {
-        return 46f * s;
+        return 45f * s;
     }
 
     public static float rowGap(float s) {
@@ -154,6 +154,8 @@ public final class CraftingScreen {
             case REFINED -> new float[] {0.55f, 0.82f, 1.0f};
             case COMPONENT -> new float[] {0.65f, 0.9f, 0.6f};
             case SHIP_KIT -> new float[] {0.42f, 0.86f, 0.95f};
+            case GOODS -> new float[] {0.95f, 0.86f, 0.45f};
+            case CONTRABAND -> new float[] {0.95f, 0.42f, 0.62f};
             case STRUCTURE -> new float[] {1.0f, 0.55f, 0.42f};
         };
     }

@@ -178,6 +178,13 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
   cost/affordability, vessel info, status, close X); `drawInteriorButton` adds the tappable INTERIOR/RETURN/LEAVE
   button below the view toggle. All are texture-quad/vector/font draws over the HDR frame — no shader or render-pass
   changes. `orbit_interior`, `orbit_dock` and `orbit_power` provide deterministic 1280×720 gallery captures.
-- **Deterministic gallery:** 33 images (8 vistas + 25 gameplay/menu/HUD scripts incl. v0.8 star map, jump, mining,
-  frontier surface and outpost v2), all checked by `tools/qc/ImgCheck`
+- **v0.9 Paths & Paychecks UI:** no shader or render-pass changes — `CareerScreen` draws a dimmed scrim, a dark
+  terminal panel, five tabs, list rows, detail panes, progress/standing bars, rank pips and action buttons purely
+  with `UiBatch` vector quads and the font atlases; the checkpoint banner reuses the same pass. `SandboxHud` gains a
+  gold career line (credits/path/cargo/contraband risk/active contract) above the vitals and a fourth Android touch
+  button; `OrbitHud` adds the chase/cockpit career line and the CAREER [K] button under STAR MAP; `ShipyardScreen`
+  shows a 10th card (`ship_shield_cargo.glb`: dark container, emitter-cage rails, cyan dampener strips).
+- **Deterministic gallery:** 40 images (8 vistas + 32 gameplay/menu/HUD scripts incl. v0.8 star map, jump, mining,
+  frontier surface, outpost v2 and v0.9 background select, contracts, career/skills, crew, market, contraband scan
+  and colonist outpost), all checked by `tools/qc/ImgCheck`
   (mean luma, tonal spread, saturation, edge density, clip high/low, bright fraction).

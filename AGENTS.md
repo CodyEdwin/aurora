@@ -19,7 +19,25 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.8.0)
+## Current status (v0.9.0)
+- v0.9.0 Paths & Paychecks: `engine:sandbox` career layer (`Background` ×6 traits, `Skill` ×6 use-based ranks 0–4,
+  `Faction` ×3 reputation tiers/price favour/questline outcomes, `CareerState` credits/contracts/crew/survey/scan,
+  `Contract`/`ContractType`/`ContractBoard` deterministic 10-min boards for BOUNTY/SMUGGLE/SURVEY/TRADE/RAID/COLONY,
+  `Market` per-location seeded prices + buy/sell/fence/survey, `CrewMember`/`CrewStation`/`CrewMarket` 4 stations +
+  wages, `CareerMath`); 5 new items (38 total: `SHIELD_CARGO_KIT`, `COOLANT`, `MED_VIALS`, `SPICE`, `STIMS`),
+  `ShipModule.SHIELD_CARGO` (11 modules) + `ship_shield_cargo.glb`, 32 recipes with new `Recipe.Tab.GOODS` tab;
+  `SandboxWorld` v0.9 commands (`background:`, `buy:`, `sell:`, `fence:`, `sellsurvey:`, `survey`, `checkpoint`,
+  `contract:accept|abandon|claim,<id>`, `hire:`, `fire:`, `assign:<id>,<station>`, `upgradebase`, `raid:<npcId>`,
+  `huntbounty`), `stepCareer(dt)` clock/wages/epoch, hooks in `applyOrbitHit`/`commandeerNpc`/`gunnerFire`/`jumpRange`/
+  `placeStructure`/`orbitdock`/`stepOutposts`, optional snapshot rows `time=` + `E|/F|/Y|/Q|/H|` + `B|` tier/owner
+  (v0.3–v0.8 compatible); `CareerScreen` (engine:ui) 5-tab overlay (BACKGROUND/CONTRACTS/CREW/MARKET/CAREER) shared
+  by keyboard/mouse/touch with geometry tests at 1280x720/1604x720/1920x1080, `SandboxHud` career line + Android
+  CAREER button, `OrbitHud` career line + CAREER [K] button, `ShipyardScreen` 10 cards (rowH 41/COLS 10),
+  `CraftingScreen` GOODS tab + rowH 45; `StarfallGame` `CAREER` state (`K/N/T/J/U`, auto-open background select for
+  fresh characters, scan banner toast) + harness scripts `background_select`, `career`, `career_skills`, `crew`,
+  `market`, `contraband_scan`, `colonist_outpost`; `SandboxSession.tick` steps `stepCareer`, `SharedOrbitLink.
+  LocalState` carries `career` copy/risk/trade cargo/contract line. Next: v1.0.0+ community & polish — see
+  docs/ROADMAP.md.
 - v0.8.0 Procedural Frontier: `engine:sandbox/Universe`/`StarSystem`/`Planet` seeded catalogs (3–5 star systems,
   2–5 planets + moons + asteroid belt per system, biome/atmosphere/hazard/palette/raw-resource/scan/survey profiles,
   deterministic per-planet gather rings, light-year route graph); `SandboxWorld` v0.8 state/commands (`jump:`,
@@ -89,12 +107,13 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   docs/ROADMAP.md "North Star".
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
   shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power|star_map|jump|orbit_mining|
-  planet_surface|outpost_v2 --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
+  planet_surface|outpost_v2|background_select|career|career_skills|crew|market|contraband_scan|colonist_outpost
+  --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 147 (core 17, assets 5, assetgen 2, audio 2, gameplay 36 incl. 12 orbit incl. destination parameterization +
-  5 orbit touch + 3 power/interior, net 5, physics 5, render 16, sandbox 32 incl. Universe/Frontier world/outpost/mining,
-  ui 11 incl. StarMap geometry, world 8 incl. frontier terrain, game 8 incl. relay living-ship + Frontier relay e2e).
-  Run `./gradlew test` (includes real TCP loopback Netty tests in engine:net + game and `TextureGenSeamTest`).
+- Unit tests: 165 (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 46
+  incl. 14 CareerTest paths/market/contracts/crew/skills/colonist/snapshots, ui 13 incl. CareerScreen geometry at 3
+  resolutions, world 8, game 10 incl. CareerSession local-host + relay e2e). Run `./gradlew test` (includes real TCP
+  loopback Netty tests in engine:net + game and `TextureGenSeamTest`).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
@@ -161,6 +180,20 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `OrbitSession` via `sandboxSession.localShipPose/localActiveShipId`. `InteriorScene` needs the fixed-exposure lift
   (`+0.55 EV`) + point lights to pass the ImgCheck clipLow ≤ 0.28 gate; keep that when tuning interior visuals. If
   changing `NpcShip` count, remember `SandboxSessionTest` expects 4 wing raiders + 2 NPC raider targets.
+- v0.9.0 gotchas: `join()` creates fresh characters with `career.backgroundChosen=false`; `chooseBackground` applies
+  the package exactly once (legacy loads default chosen=true, Trader, 0 cr). Career mutations live only in
+  `SandboxWorld` methods/commands; `stepCareer(dt)` is called by `SandboxSession.tick` on the host and returns true
+  on epoch/wage changes so snapshots broadcast. `worldTime` is persisted in `time=`; never derive boards from wall
+  clock. Snapshot `Y|` skill XP is comma-separated (`Y|pid|x0,x1,...`), `E|` is pipe-separated with limit 14; append
+  `B|` tier/ownerId after column 8 (split limit 10). `chooseBackground`/`applyOrbitHit`/`commandeerNpc` progress
+  contracts; `checkpoint` command always returns true on the surface (outcome in `career.lastScanResult/message`).
+  `crewOffers()` filters out already-hired names — UI offers indices and `hire:<index>` must both go through it.
+  `Market` buy prices use `(2 - standing)` so better standing lowers buys and raises sells; fence/survey use
+  `standing` directly. `outpostProductionMultiplier` folds tier + founder Engineering skill + Engineer crew; existing
+  outpost tests rely on tier 0/rank 0/level 0 being identity. `CareerScreen.drawButton` uses 0.2 text scale and
+  `CraftingScreen.rowH` is 45 with max 10 rows; `ShipyardScreen` has 10 systems at rowH 41/gap 3 (720p fit).
+  `StarfallGame` auto-opens the BACKGROUND tab for fresh non-script characters; scripts must choose a background or
+  set the overlay explicitly. `CareerScreenTest` asserts action/row/tab rects at 1280x720/1604x720/1920x1080.
 - v0.8.0 gotchas: `Universe.fromSeed(world.seed)` is a pure deterministic function (Vesper/Helios seed 1867 fixed
   starter terrain; everything else varies with world seed); snapshots carry optional `U|`, extra `S|` columns
   (location/grav/jump/mining), `K|` cargo, `B|` planet base, `D|` asteroid state and planet-scoped `T|`/`G|` extra
@@ -193,6 +226,6 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 ## Verification
 - `./gradlew test` — unit + simulation tests.
 - `./gradlew :tools:glslcheck:run` — real EGL/GLES 3.0 shader compilation of every shader pair.
-- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (33 images) via the deterministic harness.
+- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (40 images) via the deterministic harness.
 - `scripts/verify-headless.sh` — deterministic screenshots + image QC (gallery + smoke) + tests (uses weston/Xwayland).
 - `./gradlew :android:assembleDebug && scripts/verify-apk.sh` — APK build + badging/asset inspection.

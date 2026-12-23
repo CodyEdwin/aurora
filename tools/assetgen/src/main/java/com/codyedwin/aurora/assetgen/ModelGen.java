@@ -80,7 +80,7 @@ public final class ModelGen {
                 "alien_tree", "rock_formation", "starship_aurora", "raider_fighter", "vk7_rifle", "sentinel_frame",
                 "wisp_drone", "pathfinder", "relay_station", "asteroid",
                 "ship_cockpit", "ship_hull", "ship_engine", "ship_thruster", "ship_cannon", "ship_shield",
-                "ship_cargo", "ship_miner", "ship_power", "ship_grav", "planet_vesper"};
+                "ship_cargo", "ship_miner", "ship_power", "ship_grav", "ship_shield_cargo", "planet_vesper"};
         for (String name : all) {
             Path f = modelsDir.resolve(name + ".glb");
             if (!force && Files.exists(f) && Files.size(f) > 100) {
@@ -134,6 +134,7 @@ public final class ModelGen {
             case "ship_miner" -> shipMiner(g);
             case "ship_power" -> shipPower(g);
             case "ship_grav" -> shipGrav(g);
+            case "ship_shield_cargo" -> shipShieldCargo(g);
             case "planet_vesper" -> planetVesper(glb, g);
             default -> throw new IllegalArgumentException(name);
         }
@@ -243,6 +244,24 @@ public final class ModelGen {
         for (int sx = -1; sx <= 1; sx += 2) {
             g.boxAt(sx * 1.02f, 0.1f, 0, 0.06f, 0.9f, 1.4f, M_FRAME);
         }
+    }
+
+    private void shipShieldCargo(Geo g) {
+        // Shielded cargo hold: baffled container with emitter cage rails and cyan dampener strips.
+        g.boxAt(0, 0, 0, 2.0f, 1.8f, 2.2f, M_DECK);
+        g.boxAt(0, 0.95f, 0, 1.7f, 0.12f, 1.9f, M_DARK);
+        for (int sz = -1; sz <= 1; sz += 2) {
+            g.boxAt(0, 0.05f, sz * 1.12f, 1.8f, 0.22f, 0.06f, M_GLOW);
+            g.boxAt(0, -0.65f, sz * 1.1f, 1.2f, 0.12f, 0.08f, M_PAINT);
+        }
+        for (int sx = -1; sx <= 1; sx += 2) {
+            // Emitter cage frame + dampener coils on both flanks.
+            g.boxAt(sx * 1.04f, 0.1f, 0, 0.08f, 1.3f, 1.6f, M_FRAME);
+            g.boxAt(sx * 1.1f, 0.55f, 0, 0.06f, 0.12f, 1.2f, M_GLOW);
+            g.boxAt(sx * 1.1f, -0.35f, 0, 0.06f, 0.12f, 1.2f, M_GLOW);
+        }
+        g.cylYAt(0, 0.98f, 0.2f, 0.28f, 0.2f, 0.14f, 10, M_SCREEN, true, true);
+        g.cylYAt(0, 0.98f, -0.55f, 0.22f, 0.16f, 0.12f, 10, M_GLOW, true, true);
     }
 
     private void shipMiner(Geo g) {

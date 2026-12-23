@@ -82,6 +82,11 @@ public interface SharedOrbitLink {
         public String nearbyGuestName = "";
         public boolean[] tradeAffordable = new boolean[TradeOffer.values().length];
         public final List<CrewMember> crew = new ArrayList<>();
+        /** v0.9 host-authoritative career snapshot (credits, background, contracts, skills, crew). */
+        public com.codyedwin.aurora.sandbox.CareerState career = new com.codyedwin.aurora.sandbox.CareerState();
+        public float contrabandRisk;
+        public int tradeCargoUsed, tradeCargoCapacity;
+        public String activeContractLine = "";
     }
 
     /**

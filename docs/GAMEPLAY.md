@@ -1,10 +1,16 @@
-# Starfall: Helios Reach — Gameplay (v0.8.0)
+# Starfall: Helios Reach — Gameplay (v0.9.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
 unit tests, the scripted screenshot harness and the live game.
 
 ## Controls (KBM primary, touch secondary)
+- **v0.9 career additions:** `K` contracts, `N` crew, `T` market, `J` factions & skills, `U` background — from the
+  sandbox surface or orbit (tappable Android CAREER button top-left on foot; CAREER [K] button below STAR MAP in
+  orbit). In the overlay: `A/D`/`Tab` or click tabs; `W/S` or click rows; `Enter` primary action (choose background,
+  accept/claim contract, hire, sell/fence); Contracts `R` abandon, `Z` survey, `B` surface bounty, `O` upgrade
+  outpost, `P` checkpoint; Crew `0-4` assign station, `F` fire; Market `B` buy 1, `Enter` sell 1, `F` fence 1,
+  `Y` sell 1 survey data; `Esc` closes. Fresh characters open BACKGROUND automatically at start.
 - **v0.8 orbit additions:** `M` / tap STAR MAP (W/S system, A/D destination, Enter/J plot & jump, Esc/M close);
   `X` / tap MINE fires the ship mining laser at the highlighted belt asteroid within 260 m; `V` on a planet surface
   collects outpost storage (Android COLLECT button). Chase and cockpit HUDs show destination system/world, cargo
@@ -95,7 +101,9 @@ walk the owner's deck with replicated pose; the owner stays pilot and can promot
 range, cone, cooldown and WPN power. Reactor pips split across **ENG / WPN / SHD / GRAV** via `1-4`/`Tab`,
 `[`/`]`/`Left/Right` or the tappable `-`/`+` controls, with live readouts in both dashboards; balanced 2/2/2/2 is
 the identity default, extra reactors add reserve pips, and GRAV builds grav-drive charge to READY (actual jumps are
-v0.8.0). Known limits are recorded in docs/ROADMAP.md.
+v0.8.0; v0.9.0 adds credits, backgrounds/traits, faction contract boards, market/fence, contraband checkpoint scans
+with the Shielded Cargo Hold, crew stations, colonist outpost tiers and use-based skills). Known limits are recorded
+in docs/ROADMAP.md.
 
 ## v0.5.0 From Scratch — survival crafting, starbases & simple ship assembly — see docs/SANDBOX.md
 The default sandbox is now a survival progression: gather raw resources with `E` at 21 hand-gather nodes around Helios

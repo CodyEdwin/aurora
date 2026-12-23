@@ -25,6 +25,7 @@ for required in \
   "assets/shaders/common/sky.glsl" \
   "assets/generated/models/starship_aurora.glb" \
   "assets/generated/models/ship_grav.glb" \
+  "assets/generated/models/ship_shield_cargo.glb" \
   "assets/generated/models/sentinel_frame.glb" \
   "assets/generated/textures/hull_panel_albedo.png" \
   "assets/generated/materials/materials.json" \

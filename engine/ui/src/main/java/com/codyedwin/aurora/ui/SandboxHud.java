@@ -54,6 +54,11 @@ public final class SandboxHud {
         return new float[] {26f * s, 230f * s, 132f * s, 38f * s};
     }
 
+    /** v0.9 CAREER shortcut button (Android on-foot overlay, below COLLECT). */
+    public static float[] careerTouchRect(float w, float h, float s) {
+        return new float[] {26f * s, 276f * s, 132f * s, 38f * s};
+    }
+
     public static boolean inRect(float mx, float my, float[] r) {
         return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
     }
@@ -97,8 +102,8 @@ public final class SandboxHud {
         }
         // ---- Android on-foot shortcut buttons (CRAFT / SHIPWORKS) ----
         if (showTouchButtons) {
-            float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s), collectTouchRect(w, h, s)};
-            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]", "COLLECT [V]"};
+            float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s), collectTouchRect(w, h, s), careerTouchRect(w, h, s)};
+            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]", "COLLECT [V]", "CAREER [K]"};
             for (int i = 0; i < rects.length; i++) {
                 float[] r = rects[i];
                 b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.72f);
@@ -183,6 +188,13 @@ public final class SandboxHud {
             if (planet != null && world.structureCountOnPlanet(StructureType.EXTRACTOR, planet.systemId, planet.id) > 0) {
                 font.drawRight(b, world.outpostSummary(planet.systemId, planet.id), kx, ky - 20f * s, 0.18f * s,
                         Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.92f);
+            }
+        }
+        // ---- v0.9 career line: credits, path, cargo, contraband risk, active contract ----
+        if (me != null) {
+            String career = CareerScreen.hudLine(world, localPlayerId, 74);
+            if (!career.isEmpty()) {
+                font.draw(b, career, 26f * s, h - 178f * s, 0.21f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.92f);
             }
         }
         // ---- chat lines above the bottom edge ----

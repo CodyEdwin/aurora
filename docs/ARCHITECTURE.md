@@ -141,7 +141,7 @@ See docs/WORLD.md.
 - **Tests:** `CraftingTest` (5), `SandboxSessionTest` survival relay flow (1 new, 5 total), `UiLogicTest` (1 new, 5 total),
   updated `SandboxTest`/`SandboxSessionTest`; 110 tests total.
 - **Roadmap:** docs/ROADMAP.md now carries the Starfield-inspired "Living Universe" north star (v0.6 cockpit/interiors/
-  docking, v0.7 procedural star systems/multi-planet/outposts, v0.8 paths/credits/factions/contracts/smuggling/
+  docking, v0.8 procedural star systems/multi-planet/outposts, v0.9 paths/credits/factions/contracts/smuggling/
   bounty hunting, P2P hosting + community tooling).
 
 ## v0.6.0 additions — first-person cockpit view
@@ -262,3 +262,36 @@ See docs/WORLD.md.
 - **Tests (147 total, +17):** `UniverseTest` (2), `FrontierWorldTest` (6), `OrbitFrontierTest` (2), `FrontierTerrainTest`
   (3), `StarMapScreenTest` (2), `FrontierSessionTest` (2 incl. real relay e2e); updated `CraftingTest`/`SandboxTest`/
   `UiLogicTest` catalog counts (27 recipes, 10 modules, 9 shipyard cards).
+
+## v0.9.0 additions — Paths & Paychecks
+- **`engine:sandbox` career model (pure Java):** `Background` (six origins with starting credits/items/standing/skill
+  XP and persistent modifier fields), `Skill` (COMBAT/TRADE/SURVEY/SMUGGLING/ENGINEERING/PILOTING, rank thresholds
+  40/110/220/400, rank 0–4), `Faction` (HELIOS_AUTHORITY/FREE_TRADERS/BLACKWAKE, tiers, standing price favour,
+  milestone questline outcomes at 30/70), `CareerState` (credits, reputation, skill XP, active contracts, crew roster,
+  survey data, surveyed bodies, outcomes, last checkpoint result, deep `copy()`), `Contract`/`ContractType`/
+  `ContractBoard` (deterministic per-location/epoch offers, 10-minute rotation), `Market` (per-location seeded price
+  factors, buy/sell/fence/survey prices folded with standing, background, skills and crew), `CrewMember`/
+  `CrewStation`/`CrewMarket` (station bonuses, rotating recruits, wages), `CareerMath` (seed mixing).
+- **`Item`/`ShipModule`/`Recipe`:** +5 items (SHIELD_CARGO_KIT, COOLANT, MED_VIALS, SPICE, STIMS → 38 items),
+  `ShipModule.SHIELD_CARGO` (11 modules, install cell `0,-1,1`), 32 recipes with a new `Recipe.Tab.GOODS` tab.
+- **`SandboxWorld`:** `Player.career`; `worldTime`/`raidCount`; `PlanetBase.tier/ownerId`; `NpcShip.raidCooldown`;
+  `stepCareer(dt)` (clock, bounty cooldown, contract epoch change detection, wage payroll/quit); `chooseBackground`,
+  `addReputation`+milestones, `addSkillXp`; contract offers/accept/abandon/claim/progress; buy/sell/fence/sell-survey;
+  `survey`; `inspectionChance`/`scanAtOutpost`/`contrabandUnits`; `crewOffers`/`hireCrew`/`fireCrew`/`assignCrew`/
+  `maxCrew`; `upgradeOutpost`/`outpostUpgradeCost`/`outpostBonusStorage`/`outpostProductionMultiplier` (tier + owner
+  Engineering skill + Engineer crew); `raidShipping`/`raidBlockReason`; `huntSurfaceBounty`. Hooks: `applyOrbitHit`
+  (kills/captures), `commandeerNpc` (capture bonus), `gunnerFire` (crew + Combat multipliers), `jumpRange` (Piloting),
+  `placeStructure` (owner/xp/colony), `orbitdock` (checkpoint scan), `stepOutposts` (multiplier). Commands:
+  `background:`, `buy:`, `sell:`, `fence:`, `sellsurvey:`, `survey`, `checkpoint`, `contract:*`, `hire:`, `fire:`,
+  `assign:`, `upgradebase`, `raid:`, `huntbounty`. Snapshots append `time=`, `E|/F|/Y|/Q|/H|` and `B|` tier/owner.
+- **`tools:assetgen/ModelGen`:** `ship_shield_cargo` GLB (baffled hold with emitter cage/cyan dampener strips).
+- **`engine:ui`:** `CareerScreen` (five tabs, static panel/tab/row/action geometry, `hitTest`, `actionCounts`,
+  `contractRows`/`crewRows`/`rowCount`, `hudLine`, `drawScanBanner`); `SandboxHud` career line + `careerTouchRect`
+  (Android CAREER button); `OrbitHud` `careerLine` + `careerButtonRect/At/drawCareerButton`; `ShipyardScreen` 10 cards
+  (rowH 41, gap 3, COLS 10) + SHIELD_CARGO copy/colour; `CraftingScreen` GOODS tab colours + rowH 45.
+- **`game`:** `StarfallGame` `CAREER` state (open from surface/orbit, auto-open for fresh characters, keyboard/mouse/
+  touch action routing, scan banner toast via career `scanCount`, 7 harness scripts); `SandboxSession.tick` steps
+  `stepCareer`; `SharedOrbitLink.LocalState` carries `career` copy, contraband risk, trade cargo and contract line;
+  `OrbitSession` career line/button request.
+- **Tests (165 total, +18):** `CareerTest` (14), `CareerScreenTest` (2), `CareerSessionTest` (2 incl. relay e2e);
+  updated catalog-count assertions in `CraftingTest`/`SandboxTest`/`UiLogicTest`.

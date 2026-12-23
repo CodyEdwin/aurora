@@ -1,5 +1,37 @@
-# Survival Crafting, Starbases, STARBASE SHIPWORKS, Living Ship & Procedural Frontier (v0.8.0)
+# Survival Crafting, Starbases, STARBASE SHIPWORKS, Living Ship, Procedural Frontier & Paths (v0.9.0)
 
+> **v0.9.0 additions (Paths & Paychecks)**
+> - **Start selection & backgrounds:** fresh characters choose one of six origins in the Career overlay's BACKGROUND
+>   tab: Bounty Hunter, Smuggler, Explorer, Trader, Pirate or Colonist. Each grants starting credits/items, faction
+>   standing, a skill head start and persistent modifiers (see README). Legacy saves default to Trader with 0 credits.
+> - **Career overlay (`K` contracts, `N` crew, `T` market, `J` factions & skills, `U` background; Android CAREER
+>   button; orbit CAREER [K] button):** five tabs — BACKGROUND, CONTRACTS, CREW, MARKET, CAREER — navigated with
+>   `W/S`/`A/D`/`Tab`, mouse or touch. All actions submit host-validated commands; credits, contracts, crew, skills
+>   and standings replicate in snapshots.
+> - **Market:** `buy:<item>,<count>` / `sell:<item>,<count>` for legal Reactor Coolant and Med Vials,
+>   `fence:<item>,<count>` for any trade good on the Blackwake black market, `sellsurvey:<count>` for survey data.
+>   Prices are deterministic per location (`locationFactor` 0.70–1.40×) × faction standing × background × Trade /
+>   Smuggling skill × Quartermaster crew; cargo capacity (10 + ship bays + background + Quartermaster) is enforced.
+> - **Contract boards:** every location posts six generated offers per epoch (10 minutes of host world time):
+>   BOUNTY, SMUGGLE, SURVEY, TRADE, RAID, COLONY. `contract:accept,<id>` (max 3 active), `contract:abandon,<id>`
+>   (−4 faction rep), `contract:claim,<id>` (credits × Bounty Hunter bonus for BOUNTY, reputation, item reward).
+>   Hostile factions (< −25 rep) lock their offers.
+> - **Smuggling:** craft Glow Spice / Uncut Stims at the Field Fabricator (GOODS tab). `checkpoint` (or landing via
+>   `orbitdock`) runs the outpost scanner: risk = min(0.85, 0.55 + 0.05×units) × background × Smuggling skill
+>   (×0.45 with a Shielded Cargo Hold installed). Caught = 40 cr/unit fine (wallet floor 0), all contraband removed,
+>   −8 Authority rep; passed = Smuggling XP + Syndicate rep. `SHIELD_CARGO` is a 10th SHIPWORKS card (`shield_cargo_kit`).
+> - **Bounty / survey / raid / colony actions:** `huntbounty` (surface, 15 s cooldown, 25 cr + Combat XP);
+>   orbit raider kills and NPC raider captures progress BOUNTY, `commandeer` adds a capture-bonus tick; `survey`
+>   scans the current world once per character (+1 + Explorer/crew bonuses survey data); `raid:<npcId>` steals
+>   2–5 trade goods from an NPC trader in docking range (60 s cooldown, cargo-limited); `upgradebase` raises an owned
+>   outpost through tiers 1–3 (180 × next tier credits; +40 storage/tier, +10% output/tier, extra crew berth at tier 2).
+> - **Crew & skills:** `hire:<offerIndex>`, `fire:<crewId>`, `assign:<crewId>,<station>` (UNASSIGNED/GUNNER/ENGINEER/
+>   QUARTERMASTER/SURVEYOR); wages charge every 60 s of host `stepCareer` time and unpaid hands quit. Six use-based
+>   skills rank 0–4 at 40/110/220/400 XP with passive bonuses; two questline outcomes per faction pay at 30 and 70 rep.
+> - **Snapshots:** `time=<worldTime>,<raidCount>`, per-player `E|` (credits/background/survey/scan), `F|` (reputation),
+>   `Y|` (skill XP), `Q|` (active contracts) and `H|` (crew), plus trailing `B|` tier/owner columns; older saves load
+>   unchanged.
+>
 > **v0.8.0 additions (Procedural Frontier)**
 > - **Universe & Star Map (`M`):** `Universe.fromSeed(world.seed)` builds 3–5 star systems, each with 2–5 planets,
 >   moons, an asteroid belt, biome/atmosphere/hazard/palette/resource profiles and scan/survey dossiers. The Star Map

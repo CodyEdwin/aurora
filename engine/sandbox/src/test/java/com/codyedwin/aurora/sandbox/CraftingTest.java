@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class CraftingTest {
     @Test
     void catalogIsCompleteAcyclicAndEveryBuildableItemIsCrafted() {
-        assertEquals(27, Recipe.ALL.size(), "27 recipes in v0.8 (24 v0.5 + Grav Drive + Ore Extractor + Cargo Link)");
+        assertEquals(32, Recipe.ALL.size(), "32 recipes in v0.9 (27 v0.8 + Shielded Cargo Hold + 4 trade goods)");
         Set<String> ids = new HashSet<>();
         Set<Item> outputs = EnumSet.noneOf(Item.class);
         Map<String, Integer> order = new HashMap<>();
@@ -94,7 +94,8 @@ class CraftingTest {
         assertEquals(Recipe.ALL.size(), total);
         assertEquals(6, Recipe.inTab(Recipe.Tab.SURVIVAL).size());
         assertEquals(6, Recipe.inTab(Recipe.Tab.COMPONENTS).size());
-        assertEquals(9, Recipe.inTab(Recipe.Tab.SHIP_KITS).size());
+        assertEquals(10, Recipe.inTab(Recipe.Tab.SHIP_KITS).size());
+        assertEquals(4, Recipe.inTab(Recipe.Tab.GOODS).size());
         assertEquals(6, Recipe.inTab(Recipe.Tab.STRUCTURES).size());
         // Every installable ship system (all but hull plating) has exactly one kit recipe.
         for (ShipModule m : ShipModule.values()) {

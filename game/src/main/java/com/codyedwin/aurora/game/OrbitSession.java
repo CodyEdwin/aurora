@@ -132,6 +132,8 @@ public final class OrbitSession implements Disposable {
     private int mineTargetId = -1;
     private String spotStatus = "";
     private float spotStatusTimer;
+    /** v0.9: set by the CAREER HUD button; StarfallGame opens the career overlay and clears it. */
+    public boolean careerOpenRequested;
     private float miningBeamTimer;
     private int miningBeamId = -1;
     private float beamFxTimer;
@@ -300,6 +302,10 @@ public final class OrbitSession implements Disposable {
 
     /** Accepts a mouse/touch click anywhere on the orbit UI; returns true when consumed. */
     public boolean handleUiClick(float mx, float my, float w, float h, float s) {
+        if (OrbitHud.careerButtonAt(mx, my, w, h, s)) {
+            careerOpenRequested = true;
+            return true;
+        }
         if (OrbitHud.starMapButtonAt(mx, my, w, h, s)) {
             toggleStarMap();
             return true;
@@ -1949,6 +1955,7 @@ public final class OrbitSession implements Disposable {
         }
         drawBeltMarkers(w, h, s, projector);
         OrbitHud.drawStarMapButton(ui, boldFont, w, h, s, starMapOpen);
+        OrbitHud.drawCareerButton(ui, boldFont, w, h, s);
         if (dockPanelOpen) {
             updateDockPanelState();
             hud.renderDockPanel(ui, font, boldFont, dockState, w, h, s);
@@ -2017,6 +2024,23 @@ public final class OrbitSession implements Disposable {
                     localState.cargoUsed, localState.cargoCapacity, gravPct, sim.jumpRangeLy(), jumpState);
         } else {
             hud.flightInfoLine = "";
+        }
+        if (localState != null && localState.career != null) {
+            String line = "CR " + localState.career.credits + "  |  "
+                    + (localState.career.backgroundChosen ? localState.career.background.displayName.toUpperCase(Locale.ROOT) : "CHOOSE BACKGROUND [U]")
+                    + "  |  CARGO " + localState.tradeCargoUsed + "/" + localState.tradeCargoCapacity;
+            if (localState.contrabandRisk > 0f) {
+                line += "  |  SCAN RISK " + Math.round(localState.contrabandRisk * 100f) + "%";
+            }
+            if (localState.activeContractLine != null && !localState.activeContractLine.isEmpty()) {
+                line += "  |  " + localState.activeContractLine;
+            }
+            if (line.length() > 88) {
+                line = line.substring(0, 85) + "...";
+            }
+            hud.careerLine = line;
+        } else {
+            hud.careerLine = "";
         }
         hud.spotStatus = spotStatusTimer > 0f ? spotStatus : "";
     }

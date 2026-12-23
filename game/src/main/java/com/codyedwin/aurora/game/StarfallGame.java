@@ -29,8 +29,16 @@ import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.render.Screenshot;
+import com.codyedwin.aurora.sandbox.Background;
+import com.codyedwin.aurora.sandbox.CareerState;
+import com.codyedwin.aurora.sandbox.Contract;
+import com.codyedwin.aurora.sandbox.ContractType;
+import com.codyedwin.aurora.sandbox.CrewMember;
+import com.codyedwin.aurora.sandbox.CrewStation;
+import com.codyedwin.aurora.sandbox.Faction;
 import com.codyedwin.aurora.sandbox.GatherNode;
 import com.codyedwin.aurora.sandbox.Item;
+import com.codyedwin.aurora.sandbox.Market;
 import com.codyedwin.aurora.sandbox.Planet;
 import com.codyedwin.aurora.sandbox.Recipe;
 import com.codyedwin.aurora.sandbox.Resource;
@@ -38,8 +46,10 @@ import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.ShipPower;
+import com.codyedwin.aurora.sandbox.Skill;
 import com.codyedwin.aurora.sandbox.StructureType;
 import com.codyedwin.aurora.sandbox.Universe;
+import com.codyedwin.aurora.ui.CareerScreen;
 import com.codyedwin.aurora.ui.CraftingScreen;
 import com.codyedwin.aurora.ui.OrbitHud;
 import com.codyedwin.aurora.ui.Palette;
@@ -68,7 +78,7 @@ import java.util.Locale;
  */
 public class StarfallGame extends ApplicationAdapter {
     public enum State {
-        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, CRAFTING, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
+        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, CRAFTING, CAREER, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
     }
 
     /** Vistas are camera + lighting presets; anything else is a gameplay script. */
@@ -76,7 +86,8 @@ public class StarfallGame extends ApplicationAdapter {
     private static final String[] SCRIPTS = {"title", "menu", "hud", "combat", "scanner", "inventory", "pause", "victory", "death",
             "sandbox", "shipyard", "crafting", "host", "join", "direct", "orbit", "orbit_combat", "orbit_cockpit",
             "orbit_interior", "orbit_dock", "orbit_power", "star_map", "jump", "orbit_mining", "planet_surface",
-            "outpost_v2"};
+            "outpost_v2", "background_select", "career", "career_skills", "crew", "market", "contraband_scan",
+            "colonist_outpost"};
     /** Prop models available to the toolgun spawn mode. */
     private static final String[] TOOL_PROPS = {"cargo_container", "habitat_dome", "solar_array", "alien_tree", "crystal_cluster", "rock_formation", "monolith_arch"};
     private static final String[] TOOL_MODES = {"OFF", "SPAWN", "REMOVE", "EXPLODE"};
@@ -158,6 +169,15 @@ public class StarfallGame extends ApplicationAdapter {
     private int craftTab;
     private int craftSelected;
     private String craftStatus = "";
+    // ---- v0.9 Paths & Paychecks overlay / scan toast ----
+    private int careerTab = CareerScreen.TAB_CONTRACTS;
+    private int careerSelected;
+    private String careerStatus = "";
+    private State careerReturnState = State.PLAYING;
+    private int lastSeenScanCount = -1;
+    private String scanToast = "";
+    private float scanToastTimer;
+    private boolean scanToastCaught;
     private float pointerX, pointerY;
     private boolean chatDirtyPointer;
 
@@ -313,6 +333,13 @@ public class StarfallGame extends ApplicationAdapter {
             case "orbit_mining" -> setupOrbitMiningScript();
             case "planet_surface" -> setupPlanetSurfaceScript();
             case "outpost_v2" -> setupOutpostV2Script();
+            case "background_select" -> setupBackgroundSelectScript();
+            case "career" -> setupCareerScript();
+            case "career_skills" -> setupCareerSkillsScript();
+            case "crew" -> setupCrewScript();
+            case "market" -> setupMarketScript();
+            case "contraband_scan" -> setupContrabandScanScript();
+            case "colonist_outpost" -> setupColonistOutpostScript();
             case "hud" -> {
                 state = State.PLAYING;
                 sim.player.teleport(sim.player.position.x, sim.player.position.y, sim.player.position.z, sim.layout.spawnYawDeg, 2.5f);
@@ -440,6 +467,13 @@ public class StarfallGame extends ApplicationAdapter {
         session.drawViewmodel = true;
         audio.startAmbience();
         applyCursorCapture(true);
+        CareerState career = localCareer();
+        lastSeenScanCount = career != null ? career.scanCount : -1;
+        scanToast = "";
+        scanToastTimer = 0f;
+        if (!scriptMode && career != null && !career.backgroundChosen) {
+            openCareer(CareerScreen.TAB_BACKGROUND);
+        }
     }
 
     /**
@@ -1589,6 +1623,170 @@ public class StarfallGame extends ApplicationAdapter {
         applyCursorCapture(false);
     }
 
+    // ---- v0.9 gallery scripts ----
+
+    private void prepareCareerBackdrop(Background bg, boolean choose) {
+        closeNetworking();
+        Universe u = Universe.fromSeed(1867L);
+        stageFrontierSurface(u.startPlanet(), new float[][] {
+                {12.5f, 15.0f, StructureType.FABRICATOR.ordinal()},
+                {16.0f, 10.5f, StructureType.SOLAR_ARRAY.ordinal()},
+                {-16.0f, 7.5f, StructureType.STARBASE_CORE.ordinal()},
+                {-12.0f, 13.0f, StructureType.HABITAT_POD.ordinal()}
+        }, 0f);
+        SandboxWorld w = sandboxSession.world;
+        if (choose && bg != null) {
+            w.chooseBackground(0, bg);
+        }
+        pointerX = -100f;
+        pointerY = -100f;
+        careerReturnState = State.PLAYING;
+        careerStatus = "";
+        lastSeenScanCount = w.players().get(0).career.scanCount;
+        scanToast = "";
+        scanToastTimer = 0f;
+        state = State.CAREER;
+    }
+
+    private void setupBackgroundSelectScript() {
+        prepareCareerBackdrop(null, false);
+        careerTab = CareerScreen.TAB_BACKGROUND;
+        careerSelected = Background.SMUGGLER.ordinal();
+    }
+
+    private void setupCareerScript() {
+        prepareCareerBackdrop(Background.BOUNTY_HUNTER, true);
+        SandboxWorld w = sandboxSession.world;
+        w.addReputation(0, Faction.HELIOS_AUTHORITY, 20);
+        w.addSkillXp(0, Skill.COMBAT, 70);
+        List<Contract> offers = w.contractOffers(0);
+        String bountyId = null, smuggleId = null;
+        for (Contract c : offers) {
+            if (c.type == ContractType.BOUNTY) {
+                bountyId = c.id;
+            } else if (c.type == ContractType.SMUGGLE) {
+                smuggleId = c.id;
+            }
+        }
+        if (bountyId != null) {
+            w.acceptContract(0, bountyId);
+            w.progressContracts(0, "bounty_kills", 1);
+        }
+        if (smuggleId != null) {
+            w.acceptContract(0, smuggleId);
+            w.progressContracts(0, "smuggling_units", 1);
+        }
+        careerTab = CareerScreen.TAB_CONTRACTS;
+        careerSelected = 0;
+    }
+
+    private void setupCareerSkillsScript() {
+        prepareCareerBackdrop(Background.EXPLORER, true);
+        SandboxWorld w = sandboxSession.world;
+        w.addReputation(0, Faction.FREE_TRADERS, 32);
+        w.addReputation(0, Faction.BLACKWAKE, -18);
+        w.addReputation(0, Faction.HELIOS_AUTHORITY, 12);
+        w.addSkillXp(0, Skill.SURVEY, 120);
+        w.addSkillXp(0, Skill.TRADE, 60);
+        w.addSkillXp(0, Skill.PILOTING, 45);
+        w.addSkillXp(0, Skill.SMUGGLING, 18);
+        careerTab = CareerScreen.TAB_CAREER;
+        careerSelected = 0;
+    }
+
+    private void setupCrewScript() {
+        prepareCareerBackdrop(Background.COLONIST, true);
+        SandboxWorld w = sandboxSession.world;
+        SandboxWorld.Player me = w.players().get(0);
+        // Give a deterministic roster of two hired hands and one open offer.
+        me.career.earn(400);
+        w.hireCrew(0, 0);
+        w.hireCrew(0, 1);
+        int i = 0;
+        for (CrewMember cm : me.career.crew().values()) {
+            w.assignCrew(0, cm.id, i == 0 ? CrewStation.GUNNER : CrewStation.ENGINEER);
+            i++;
+        }
+        careerTab = CareerScreen.TAB_CREW;
+        careerSelected = 0;
+    }
+
+    private void setupMarketScript() {
+        prepareCareerBackdrop(Background.TRADER, true);
+        SandboxWorld w = sandboxSession.world;
+        SandboxWorld.Player me = w.players().get(0);
+        // A couple of completed trades for a lively ledger.
+        w.buyGoods(0, Item.COOLANT, 2);
+        w.sellGoods(0, Item.MED_VIALS, 1);
+        me.career.surveyData = 3;
+        careerTab = CareerScreen.TAB_MARKET;
+        careerSelected = 0;
+        careerStatus = "";
+    }
+
+    private void setupContrabandScanScript() {
+        prepareCareerBackdrop(Background.SMUGGLER, true);
+        SandboxWorld w = sandboxSession.world;
+        SandboxWorld.Player me = w.players().get(0);
+        me.addItem(Item.SPICE, 1);
+        boolean caught = false;
+        for (int i = 0; i < 40 && !caught; i++) {
+            me.career.credits = 640;
+            caught = w.scanAtOutpost(0);
+        }
+        if (!caught) {
+            // Force the deterministic sequence further if needed.
+            for (int i = 0; i < 200 && !caught; i++) {
+                me.addItem(Item.STIMS, 1);
+                me.career.credits = 640;
+                caught = w.scanAtOutpost(0);
+            }
+        }
+        // Show the market after the inspection: a fresh shipment waiting and the banner result.
+        me.addItem(Item.SPICE, 1);
+        me.addItem(Item.STIMS, 1);
+        me.career.surveyData = 1;
+        scanToast = me.career.lastScanMessage;
+        scanToastCaught = me.career.lastScanResult == CareerState.ScanResult.CAUGHT;
+        scanToastTimer = 99f;
+        lastSeenScanCount = me.career.scanCount;
+        careerTab = CareerScreen.TAB_MARKET;
+        careerSelected = 2; // Glow Spice
+        careerStatus = "";
+    }
+
+    private void setupColonistOutpostScript() {
+        closeNetworking();
+        Universe u = Universe.fromSeed(1867L);
+        Planet planet = u.startSystem().planet(1);
+        stageFrontierSurface(planet, new float[][] {
+                {-8f, 12f, StructureType.EXTRACTOR.ordinal()},
+                {8f, 12f, StructureType.EXTRACTOR.ordinal()},
+                {-15f, 15f, StructureType.SOLAR_ARRAY.ordinal()},
+                {15f, 15f, StructureType.SOLAR_ARRAY.ordinal()},
+                {-3f, 16f, StructureType.CARGO_LINK.ordinal()},
+                {3f, 16f, StructureType.CARGO_LINK.ordinal()},
+                {-10f, 20f, StructureType.STORAGE_LOCKER.ordinal()},
+                {10f, 20f, StructureType.STORAGE_LOCKER.ordinal()},
+                {0f, 23f, StructureType.STARBASE_CORE.ordinal()},
+                {-18f, 21f, StructureType.HABITAT_POD.ordinal()}
+        }, 0f);
+        SandboxWorld w = sandboxSession.world;
+        w.chooseBackground(0, Background.COLONIST);
+        SandboxWorld.Player me = w.players().get(0);
+        me.career.earn(1500);
+        w.upgradeOutpost(0);
+        w.upgradeOutpost(0);
+        w.hireCrew(0, 0);
+        int crewId = me.career.crew().keySet().iterator().next();
+        w.assignCrew(0, crewId, CrewStation.ENGINEER);
+        w.stepOutposts(240f);
+        w.stepCareer(90f);
+        state = State.PLAYING;
+        careerReturnState = State.PLAYING;
+        setSandboxStatus("Colonist outpost tier " + w.outpostTier(planet.systemId, planet.id));
+    }
+
     private void setupOrbitScript(boolean combat) {
         closeNetworking();
         ShipBlueprint bp = ShipBlueprint.starterShip();
@@ -1786,6 +1984,7 @@ public class StarfallGame extends ApplicationAdapter {
             case ORBIT -> leaveOrbit("Returned to Helios Outpost");
             case SHIPYARD -> closeShipyard();
             case CRAFTING -> closeCrafting();
+            case CAREER -> closeCareer();
             case PAUSED -> setState(State.PLAYING);
             case INVENTORY -> setState(State.PLAYING);
             case HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT -> leaveSandboxToMenu();
@@ -1980,6 +2179,11 @@ public class StarfallGame extends ApplicationAdapter {
 
         @Override
         public boolean keyDown(int keycode) {
+            if (state == State.ORBIT && (keycode == Input.Keys.K || keycode == Input.Keys.N || keycode == Input.Keys.T
+                    || keycode == Input.Keys.J || keycode == Input.Keys.U)) {
+                openCareer(careerHotkeyTab(keycode));
+                return true;
+            }
             if (state == State.ORBIT && orbitSession != null) {
                 if (orbitSession.isStarMapOpen()) {
                     orbitSession.handleKey(keycode);
@@ -1994,6 +2198,10 @@ public class StarfallGame extends ApplicationAdapter {
             if (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.BACK) {
                 onBackOrEscape();
                 return true;
+            }
+            if (state == State.CAREER) {
+                hideSoftKeyboard();
+                return careerKey(keycode);
             }
             if (state == State.ORBIT && orbitSession != null) {
                 if (keycode == Input.Keys.V) {
@@ -2214,6 +2422,12 @@ public class StarfallGame extends ApplicationAdapter {
                         collectBaseAction();
                         return true;
                     }
+                    if (keycode == Input.Keys.K || keycode == Input.Keys.N || keycode == Input.Keys.T
+                            || keycode == Input.Keys.J || keycode == Input.Keys.U) {
+                        click();
+                        openCareer(careerHotkeyTab(keycode));
+                        return true;
+                    }
                     return false;
                 }
                 if (keycode == Input.Keys.TAB) {
@@ -2347,6 +2561,12 @@ public class StarfallGame extends ApplicationAdapter {
                                 collectBaseAction();
                                 return true;
                             }
+                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.careerTouchRect(w, h, s))) {
+                                click();
+                                hideSoftKeyboard();
+                                openCareer(CareerScreen.TAB_CONTRACTS);
+                                return true;
+                            }
                         }
                         session.touch.touchDown(pointer, screenX, screenY);
                         return true;
@@ -2385,6 +2605,10 @@ public class StarfallGame extends ApplicationAdapter {
                 }
                 case SHIPYARD -> {
                     shipyardClick();
+                    return true;
+                }
+                case CAREER -> {
+                    careerClick(screenX, screenY, w, h, s);
                     return true;
                 }
                 case PAUSED -> {
@@ -2426,7 +2650,7 @@ public class StarfallGame extends ApplicationAdapter {
         public boolean touchDragged(int screenX, int screenY, int pointer) {
             pointerX = screenX;
             pointerY = screenY;
-            if (state == State.SHIPYARD || state == State.CRAFTING) {
+            if (state == State.SHIPYARD || state == State.CRAFTING || state == State.CAREER) {
                 return true;
             }
             if (state == State.ORBIT) {
@@ -2678,6 +2902,31 @@ public class StarfallGame extends ApplicationAdapter {
             stateTime += tiny;
             return;
         }
+        if (state == State.CAREER) {
+            if (sandboxActive) {
+                syncSurfacePlanet(false);
+            }
+            session.update(tiny, idleInput);
+            lastScriptedInputReset();
+            session.bindProjection(scene);
+            configureShipyardBay(w, h, s);
+            session.populateScene(scene, tiny);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                session.populateSandbox(scene, sandboxSession.world, sandboxSession.localPlayerId);
+            }
+            renderer.render(scene, tiny);
+            session.beginUi(w, h);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                CareerScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, sandboxSession.world,
+                        sandboxSession.localPlayerId, careerTab, careerSelected, careerStatus, pointerX, pointerY, false);
+                if (scanToastTimer > 0f && !scanToast.isEmpty()) {
+                    CareerScreen.drawScanBanner(session.ui(), session.boldFont(), session.font(), w, h, s, scanToast, scanToastCaught);
+                }
+            }
+            session.endUi();
+            stateTime += tiny;
+            return;
+        }
         if (state == State.PLAYING && sandboxActive) {
             if (sandboxActive) {
                 syncSurfacePlanet(false);
@@ -2727,6 +2976,11 @@ public class StarfallGame extends ApplicationAdapter {
 
     private void renderInteractiveFrame(float dt, float rawDt, int w, int h) {
         float s = h / 720f;
+        updateScanToast(dt);
+        if (orbitSession != null && orbitSession.careerOpenRequested) {
+            orbitSession.careerOpenRequested = false;
+            openCareer(CareerScreen.TAB_CONTRACTS);
+        }
         switch (state) {
             case TITLE -> {
                 renderTitleBackdrop(dt);
@@ -2864,7 +3118,37 @@ public class StarfallGame extends ApplicationAdapter {
                 renderer.render(scene, dt);
                 orbitSession.beginUi(w, h);
                 orbitSession.drawHud(w, h, stateTime);
+                if (scanToastTimer > 0f && !scanToast.isEmpty()) {
+                    CareerScreen.drawScanBanner(session.ui(), session.boldFont(), session.font(), w, h, s, scanToast, scanToastCaught);
+                }
                 orbitSession.endUi();
+            }
+            case CAREER -> {
+                if (sandboxSession == null || sandboxSession.world == null) {
+                    state = State.PLAYING;
+                    return;
+                }
+                if (sandboxActive) {
+                    sandboxSession.tick(dt, null, session.world);
+                }
+                if (careerReturnState == State.ORBIT && orbitSession != null) {
+                    orbitSession.bindCamera(scene.camera);
+                    scene.beginFrame();
+                    orbitSession.populateScene(scene, 0f);
+                    renderer.render(scene, 0f);
+                    orbitSession.beginUi(w, h);
+                    orbitSession.drawHud(w, h, stateTime);
+                    orbitSession.endUi();
+                } else {
+                    renderGameplay(0f, w, h, true);
+                }
+                session.beginUi(w, h);
+                CareerScreen.draw(session.ui(), session.boldFont(), session.font(), w, h, s, sandboxSession.world,
+                        sandboxSession.localPlayerId, careerTab, careerSelected, careerStatus, pointerX, pointerY, true);
+                if (scanToastTimer > 0f && !scanToast.isEmpty()) {
+                    CareerScreen.drawScanBanner(session.ui(), session.boldFont(), session.font(), w, h, s, scanToast, scanToastCaught);
+                }
+                session.endUi();
             }
             case PAUSED, INVENTORY -> {
                 // Frozen world frame under the menu overlay.
@@ -2965,6 +3249,511 @@ public class StarfallGame extends ApplicationAdapter {
     private final InputState compositeState = new InputState();
 
     /** Polls hardware KBM + touch through the composite source and advances the simulation one step. */
+    // ------------------------------------------------------------------ v0.9 Paths & Paychecks overlay
+
+    private CareerState localCareer() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return null;
+        }
+        SandboxWorld.Player p = sandboxSession.world.players().get(sandboxSession.localPlayerId);
+        return p != null ? p.career : null;
+    }
+
+    private static int careerHotkeyTab(int keycode) {
+        if (keycode == Input.Keys.N) {
+            return CareerScreen.TAB_CREW;
+        }
+        if (keycode == Input.Keys.T) {
+            return CareerScreen.TAB_MARKET;
+        }
+        if (keycode == Input.Keys.J) {
+            return CareerScreen.TAB_CAREER;
+        }
+        if (keycode == Input.Keys.U) {
+            return CareerScreen.TAB_BACKGROUND;
+        }
+        return CareerScreen.TAB_CONTRACTS;
+    }
+
+    private void openCareer(int tab) {
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        if (state != State.CAREER) {
+            careerReturnState = state;
+        }
+        state = State.CAREER;
+        careerTab = Math.max(0, Math.min(CareerScreen.TAB_COUNT - 1, tab));
+        careerSelected = 0;
+        careerStatus = "";
+        chatTyping = false;
+        hideSoftKeyboard();
+        applyCursorCapture(false);
+        session.touch.cancelAll();
+    }
+
+    private void closeCareer() {
+        if (state != State.CAREER) {
+            return;
+        }
+        state = careerReturnState == State.CAREER ? State.PLAYING : careerReturnState;
+        stateTime = 0f;
+        careerStatus = "";
+        applyCursorCapture(state == State.PLAYING || state == State.ORBIT);
+    }
+
+    private void careerSelectTab(int tab) {
+        int next = ((tab % CareerScreen.TAB_COUNT) + CareerScreen.TAB_COUNT) % CareerScreen.TAB_COUNT;
+        if (next != careerTab) {
+            careerTab = next;
+            careerSelected = 0;
+            careerStatus = "";
+            hover();
+        }
+    }
+
+    private boolean careerKey(int keycode) {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return false;
+        }
+        int rows = CareerScreen.rowCount(sandboxSession.world, sandboxSession.localPlayerId, careerTab);
+        if (keycode == Input.Keys.TAB || keycode == Input.Keys.RIGHT || keycode == Input.Keys.D || keycode == Input.Keys.E) {
+            careerSelectTab(careerTab + 1);
+            return true;
+        }
+        if (keycode == Input.Keys.LEFT || keycode == Input.Keys.A || keycode == Input.Keys.Q) {
+            careerSelectTab(careerTab - 1);
+            return true;
+        }
+        if (keycode == Input.Keys.W || keycode == Input.Keys.UP) {
+            if (rows > 0) {
+                careerSelected = (careerSelected + rows - 1) % rows;
+                careerStatus = "";
+                hover();
+            }
+            return true;
+        }
+        if (keycode == Input.Keys.S || keycode == Input.Keys.DOWN) {
+            if (rows > 0) {
+                careerSelected = (careerSelected + 1) % rows;
+                careerStatus = "";
+                hover();
+            }
+            return true;
+        }
+        if (keycode == Input.Keys.ENTER || keycode == Input.Keys.SPACE || keycode == Input.Keys.NUMPAD_ENTER) {
+            click();
+            careerPrimary();
+            return true;
+        }
+        if (keycode == Input.Keys.R && careerTab == CareerScreen.TAB_CONTRACTS) {
+            careerAbandon();
+            return true;
+        }
+        if (keycode == Input.Keys.F) {
+            if (careerTab == CareerScreen.TAB_CREW) {
+                careerFire();
+                return true;
+            }
+            if (careerTab == CareerScreen.TAB_MARKET) {
+                careerFence();
+                return true;
+            }
+        }
+        if (keycode == Input.Keys.B) {
+            if (careerTab == CareerScreen.TAB_CONTRACTS) {
+                careerBounty();
+                return true;
+            }
+            if (careerTab == CareerScreen.TAB_MARKET) {
+                careerBuy();
+                return true;
+            }
+        }
+        if (keycode == Input.Keys.Z && careerTab == CareerScreen.TAB_CONTRACTS) {
+            careerSurvey();
+            return true;
+        }
+        if (keycode == Input.Keys.O && careerTab == CareerScreen.TAB_CONTRACTS) {
+            careerUpgrade();
+            return true;
+        }
+        if (keycode == Input.Keys.P && careerTab == CareerScreen.TAB_CONTRACTS) {
+            careerCheckpoint();
+            return true;
+        }
+        if (keycode == Input.Keys.Y && careerTab == CareerScreen.TAB_MARKET) {
+            careerSellSurvey();
+            return true;
+        }
+        if (careerTab == CareerScreen.TAB_CREW) {
+            int digit = -1;
+            if (keycode >= Input.Keys.NUM_0 && keycode <= Input.Keys.NUM_4) {
+                digit = keycode - Input.Keys.NUM_0;
+            } else if (keycode >= Input.Keys.NUMPAD_0 && keycode <= Input.Keys.NUMPAD_4) {
+                digit = keycode - Input.Keys.NUMPAD_0;
+            }
+            if (digit >= 0) {
+                careerAssign(digit);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean careerSubmit(String cmd) {
+        if (sandboxSession == null) {
+            return false;
+        }
+        boolean ok = sandboxSession.submitCommand(cmd);
+        if (ok) {
+            audio.play(SoundId.UI_CLICK, 0.5f, 1.0f);
+            if (sandboxSession.isHost && sandboxSession.world != null) {
+                careerSelected = CareerScreen.clampSelection(sandboxSession.world, sandboxSession.localPlayerId, careerTab, careerSelected);
+            }
+        } else {
+            careerStatus = "HOST REJECTED";
+            audio.play(SoundId.UI_CLICK, 0.45f, 0.72f);
+        }
+        return ok;
+    }
+
+    private Contract selectedContract() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return null;
+        }
+        List<Contract> rows = CareerScreen.contractRows(sandboxSession.world, sandboxSession.localPlayerId);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        int i = Math.max(0, Math.min(rows.size() - 1, careerSelected));
+        return rows.get(i);
+    }
+
+    private CrewMember selectedCrew() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return null;
+        }
+        List<CrewMember> rows = CareerScreen.crewRows(sandboxSession.world, sandboxSession.localPlayerId);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        int i = Math.max(0, Math.min(rows.size() - 1, careerSelected));
+        return rows.get(i);
+    }
+
+    private int selectedCrewOfferIndex() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return -1;
+        }
+        SandboxWorld.Player me = sandboxSession.world.players().get(sandboxSession.localPlayerId);
+        if (me == null) {
+            return -1;
+        }
+        int roster = me.career.crew().size();
+        int idx = careerSelected - roster;
+        return idx >= 0 && idx < CareerScreen.crewRows(sandboxSession.world, sandboxSession.localPlayerId).size() - roster ? idx : -1;
+    }
+
+    private Item selectedGood() {
+        Item[] goods = Market.tradeable();
+        return goods[Math.max(0, Math.min(goods.length - 1, careerSelected))];
+    }
+
+    private void careerPrimary() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        switch (careerTab) {
+            case CareerScreen.TAB_BACKGROUND -> {
+                Background[] all = Background.values();
+                Background bg = all[Math.max(0, Math.min(all.length - 1, careerSelected))];
+                CareerState c = localCareer();
+                if (c != null && c.backgroundChosen) {
+                    careerStatus = "PATH LOCKED - already chosen";
+                    return;
+                }
+                if (careerSubmit("background:" + bg.name())) {
+                    careerStatus = "PATH CHOSEN: " + bg.displayName.toUpperCase(Locale.ROOT) + " - " + bg.traitName;
+                    CareerState now = localCareer();
+                    if (now != null && now.backgroundChosen) {
+                        careerTab = CareerScreen.TAB_CONTRACTS;
+                        careerSelected = 0;
+                    }
+                }
+            }
+            case CareerScreen.TAB_CONTRACTS -> {
+                Contract ct = selectedContract();
+                if (ct == null) {
+                    return;
+                }
+                if (ct.status == Contract.Status.ACTIVE) {
+                    if (ct.isComplete()) {
+                        if (careerSubmit("contract:claim," + ct.id)) {
+                            careerStatus = "CONTRACT CLAIMED: +" + ct.rewardCredits + " cr";
+                        }
+                    } else {
+                        careerStatus = "IN PROGRESS " + ct.progressLabel();
+                    }
+                } else {
+                    String block = sandboxSession.world.contractBlockReason(sandboxSession.localPlayerId, ct.id);
+                    if (block != null) {
+                        careerStatus = block.toUpperCase(Locale.ROOT);
+                        return;
+                    }
+                    if (careerSubmit("contract:accept," + ct.id)) {
+                        careerStatus = "ACCEPTED: " + ct.title;
+                    }
+                }
+            }
+            case CareerScreen.TAB_CREW -> {
+                int offer = selectedCrewOfferIndex();
+                if (offer >= 0) {
+                    careerHire(offer);
+                } else {
+                    CrewMember cm = selectedCrew();
+                    if (cm != null && cm.id > 0) {
+                        careerStatus = "ASSIGN STATION WITH 0-4  |  F TO FIRE";
+                    }
+                }
+            }
+            case CareerScreen.TAB_MARKET -> {
+                Item it = selectedGood();
+                if (Market.isContraband(it)) {
+                    careerFence();
+                } else {
+                    careerSell();
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void careerAbandon() {
+        Contract ct = selectedContract();
+        if (ct == null || ct.status != Contract.Status.ACTIVE) {
+            careerStatus = "SELECT AN ACTIVE CONTRACT";
+            return;
+        }
+        if (careerSubmit("contract:abandon," + ct.id)) {
+            careerStatus = "ABANDONED: " + ct.title;
+        }
+    }
+
+    private void careerHire(int offerIndex) {
+        CrewMember cm = selectedCrew();
+        if (cm == null || cm.id >= 0) {
+            return;
+        }
+        CareerState c = localCareer();
+        if (c != null) {
+            if (c.credits < cm.hireCost) {
+                careerStatus = "NOT ENOUGH CREDITS (" + cm.hireCost + ")";
+                return;
+            }
+            if (c.crew().size() >= sandboxSession.world.maxCrew(sandboxSession.localPlayerId)) {
+                careerStatus = "ROSTER FULL";
+                return;
+            }
+        }
+        if (careerSubmit("hire:" + offerIndex)) {
+            careerStatus = "HIRED: " + cm.name;
+        }
+    }
+
+    private void careerFire() {
+        CrewMember cm = selectedCrew();
+        if (cm == null || cm.id <= 0) {
+            careerStatus = "SELECT A CREW MEMBER";
+            return;
+        }
+        if (careerSubmit("fire:" + cm.id)) {
+            careerStatus = "DISMISSED: " + cm.name;
+        }
+    }
+
+    private void careerAssign(int stationOrdinal) {
+        CrewMember cm = selectedCrew();
+        if (cm == null || cm.id <= 0) {
+            careerStatus = "HIRE CREW FIRST";
+            return;
+        }
+        CrewStation st = CrewStation.values()[Math.max(0, Math.min(CrewStation.values().length - 1, stationOrdinal))];
+        if (careerSubmit("assign:" + cm.id + "," + st.name())) {
+            careerStatus = cm.name + " -> " + st.displayName;
+        }
+    }
+
+    private void careerBuy() {
+        Item it = selectedGood();
+        if (Market.isContraband(it)) {
+            careerStatus = "CONTRABAND IS NOT SOLD OPENLY - CRAFT IT AT THE FABRICATOR";
+            return;
+        }
+        if (careerSubmit("buy:" + it.id() + ",1")) {
+            careerStatus = "BOUGHT 1 " + it.displayName.toUpperCase(Locale.ROOT);
+        }
+    }
+
+    private void careerSell() {
+        Item it = selectedGood();
+        if (Market.isContraband(it)) {
+            careerFence();
+            return;
+        }
+        if (careerSubmit("sell:" + it.id() + ",1")) {
+            careerStatus = "SOLD 1 " + it.displayName.toUpperCase(Locale.ROOT);
+        }
+    }
+
+    private void careerFence() {
+        Item it = selectedGood();
+        if (careerSubmit("fence:" + it.id() + ",1")) {
+            careerStatus = "FENCED 1 " + it.displayName.toUpperCase(Locale.ROOT) + " ON THE BLACK MARKET";
+        }
+    }
+
+    private void careerSellSurvey() {
+        if (careerSubmit("sellsurvey:1")) {
+            careerStatus = "SOLD 1 SURVEY DATA";
+        }
+    }
+
+    private void careerSurvey() {
+        if (careerSubmit("survey")) {
+            careerStatus = "SURVEY LOGGED FOR THE CURRENT WORLD";
+        }
+    }
+
+    private void careerBounty() {
+        if (careerSubmit("huntbounty")) {
+            careerStatus = "SURFACE BOUNTY COLLECTED";
+        }
+    }
+
+    private void careerUpgrade() {
+        if (careerSubmit("upgradebase")) {
+            careerStatus = "OUTPOST UPGRADED";
+        }
+    }
+
+    private void careerCheckpoint() {
+        if (careerSubmit("checkpoint")) {
+            CareerState c = localCareer();
+            careerStatus = c != null && !c.lastScanMessage.isEmpty() ? c.lastScanMessage : "CHECKPOINT SCANNED";
+        }
+    }
+
+    private void careerAction(int row, int index) {
+        switch (careerTab) {
+            case CareerScreen.TAB_BACKGROUND -> careerPrimary();
+            case CareerScreen.TAB_CONTRACTS -> {
+                if (row == 0) {
+                    switch (index) {
+                        case 0 -> careerSurvey();
+                        case 1 -> careerBounty();
+                        case 2 -> careerUpgrade();
+                        case 3 -> careerCheckpoint();
+                        default -> {
+                        }
+                    }
+                } else if (row == 1) {
+                    if (index == 0) {
+                        careerPrimary();
+                    } else {
+                        careerAbandon();
+                    }
+                }
+            }
+            case CareerScreen.TAB_CREW -> {
+                if (row == 0) {
+                    careerAssign(index);
+                } else if (row == 1) {
+                    if (index == 0) {
+                        int offer = selectedCrewOfferIndex();
+                        if (offer >= 0) {
+                            careerHire(offer);
+                        }
+                    } else {
+                        careerFire();
+                    }
+                }
+            }
+            case CareerScreen.TAB_MARKET -> {
+                switch (index) {
+                    case 0 -> careerBuy();
+                    case 1 -> careerSell();
+                    case 2 -> careerFence();
+                    case 3 -> careerSellSurvey();
+                    default -> {
+                    }
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void careerClick(float mx, float my, float w, float h, float s) {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        int tab = CareerScreen.tabAt(mx, my, w, h, s);
+        if (tab >= 0) {
+            careerSelectTab(tab);
+            return;
+        }
+        int hit = CareerScreen.hitTest(mx, my, w, h, s, sandboxSession.world, sandboxSession.localPlayerId, careerTab);
+        if (hit >= CareerScreen.HIT_ROW_BASE && hit < CareerScreen.HIT_ACTION_BASE) {
+            int row = hit - CareerScreen.HIT_ROW_BASE;
+            if (row != careerSelected) {
+                careerSelected = row;
+                careerStatus = "";
+                hover();
+            } else if (careerTab == CareerScreen.TAB_BACKGROUND || careerTab == CareerScreen.TAB_CONTRACTS) {
+                click();
+                careerPrimary();
+            }
+            return;
+        }
+        if (hit >= CareerScreen.HIT_ACTION_BASE) {
+            int code = hit - CareerScreen.HIT_ACTION_BASE;
+            click();
+            careerAction(code / 10, code % 10);
+        }
+    }
+
+    private void updateScanToast(float dt) {
+        if (scanToastTimer > 0f) {
+            scanToastTimer -= dt;
+            if (scanToastTimer <= 0f) {
+                scanToast = "";
+            }
+        }
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        SandboxWorld.Player p = sandboxSession.world.players().get(sandboxSession.localPlayerId);
+        if (p == null) {
+            return;
+        }
+        int scans = p.career.scanCount;
+        if (lastSeenScanCount < 0) {
+            lastSeenScanCount = scans;
+            return;
+        }
+        if (scans != lastSeenScanCount) {
+            lastSeenScanCount = scans;
+            CareerState.ScanResult res = p.career.lastScanResult;
+            if (res == CareerState.ScanResult.CAUGHT || res == CareerState.ScanResult.PASSED) {
+                scanToast = p.career.lastScanMessage;
+                scanToastCaught = res == CareerState.ScanResult.CAUGHT;
+                scanToastTimer = 5f;
+            }
+        }
+    }
+
     private void pollInputAndStep(float dt) {
         long t0 = System.nanoTime();
         // compositeState keeps held state across frames; only one-shot edges/look deltas are cleared.
@@ -3139,6 +3928,9 @@ public class StarfallGame extends ApplicationAdapter {
                 tool, toast, sandboxSession.chat(), proj, chatTyping, chatBuffer, session.sim.damageFlash,
                 session.sim.player.position.x, session.sim.player.position.z,
                 isAndroid() || inputState.usingTouch || touchChosen);
+        if (scanToastTimer > 0f && !scanToast.isEmpty()) {
+            CareerScreen.drawScanBanner(session.ui(), session.boldFont(), session.font(), w, h, s, scanToast, scanToastCaught);
+        }
     }
 
     @Override

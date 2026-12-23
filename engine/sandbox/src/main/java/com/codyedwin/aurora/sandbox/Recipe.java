@@ -20,7 +20,7 @@ public final class Recipe {
 
     /** Tabs of the Field Fabricator / crafting screen. */
     public enum Tab {
-        SURVIVAL("SURVIVAL"), COMPONENTS("COMPONENTS"), SHIP_KITS("SHIP KITS"), STRUCTURES("STRUCTURES");
+        SURVIVAL("SURVIVAL"), COMPONENTS("COMPONENTS"), SHIP_KITS("SHIP KITS"), GOODS("GOODS"), STRUCTURES("STRUCTURES");
 
         public final String label;
 
@@ -57,6 +57,7 @@ public final class Recipe {
             this.tab = switch (output.category) {
                 case COMPONENT -> Tab.COMPONENTS;
                 case SHIP_KIT -> Tab.SHIP_KITS;
+                case GOODS, CONTRABAND -> Tab.GOODS;
                 case STRUCTURE -> Tab.STRUCTURES;
                 default -> Tab.COMPONENTS;
             };
@@ -173,6 +174,24 @@ public final class Recipe {
                 "Fold-space coils that let a ship jump between planets and star systems.", Station.FABRICATOR,
                 cost(Item.HULL_PLATE, 2, Item.CONTROL_CIRCUIT, 2, Item.CRYSTAL_CORE, 1, Item.POWER_COUPLER, 1),
                 "power_coupler"));
+        list.add(recipe(Item.SHIELD_CARGO_KIT, 1,
+                "A signal-baffled hold with its own emitter cage. Smugglers swear by it at checkpoints.", Station.FABRICATOR,
+                cost(Item.HULL_PLATE, 2, Item.SHIELD_EMITTER, 1, Item.CONTROL_CIRCUIT, 1, Item.CARBON_WEAVE, 1),
+                "shield_emitter"));
+
+        // ---- TRADE GOODS: legal freight and Blackwake contraband for the v0.9 market ----
+        list.add(recipe(Item.COOLANT, 1,
+                "Cryo-stabilised coolant gel. Every outpost with a reactor needs it.", Station.FABRICATOR,
+                cost(Item.ICE, 2, Item.REGOLITH, 1), "fabricator"));
+        list.add(recipe(Item.MED_VIALS, 1,
+                "Sealed frontier medicine rendered from alien fiber and glacial ice.", Station.FABRICATOR,
+                cost(Item.ALIEN_FIBER, 2, Item.ICE, 1), "fabricator"));
+        list.add(recipe(Item.SPICE, 1,
+                "Glow Spice resin. Legal nowhere the Helios Authority patrols.", Station.FABRICATOR,
+                cost(Item.ALIEN_FIBER, 2, Item.PULSE_CELL, 1), "fabricator"));
+        list.add(recipe(Item.STIMS, 1,
+                "Uncut combat stimulants. Worth a fortune at a Blackwake fence.", Station.FABRICATOR,
+                cost(Item.ICE, 2, Item.PULSE_CELL, 1), "fabricator"));
 
         // ---- STRUCTURES: starbase pieces (placed with P from the crafting screen) ----
         list.add(recipe(Item.STORAGE_LOCKER, 1,

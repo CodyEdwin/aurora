@@ -42,6 +42,15 @@ public enum Item {
     CARGO_KIT("Cargo Bay Kit", "Cargo", "Pressurised cargo hold for long-haul hauls.", Category.SHIP_KIT),
     MINER_KIT("Mining Laser Kit", "Miner", "Ship-scale laser for cutting asteroid ore.", Category.SHIP_KIT),
     GRAV_DRIVE_KIT("Grav Drive Kit", "Grav", "Fold-space coils that let a ship jump between planets and stars.", Category.SHIP_KIT),
+    SHIELD_CARGO_KIT("Shielded Cargo Hold Kit", "ShieldHold", "Signal-baffled hold that hides contraband from outpost scanners.", Category.SHIP_KIT),
+
+    // ---- trade goods (v0.9 market; bought low and sold high between outposts) ----
+    COOLANT("Reactor Coolant", "Coolant", "Cryo-stabilised coolant gel traded at every outpost exchange.", Category.GOODS),
+    MED_VIALS("Med Vials", "Med Vials", "Sealed frontier medicine, always in demand on hard worlds.", Category.GOODS),
+
+    // ---- contraband (v0.9 smuggling; crafted quietly, illegal past checkpoints) ----
+    SPICE("Glow Spice", "Spice", "Illicit euphoric resin distilled from alien fiber. Banned by the Authority.", Category.CONTRABAND),
+    STIMS("Uncut Stims", "Stims", "Illegal combat stimulants. A fortune at a Blackwake fence, a fine at a checkpoint.", Category.CONTRABAND),
 
     // ---- placeable structure kits ----
     FABRICATOR("Field Fabricator", "Fabricator", "A rugged workbench that unlocks component, kit and base crafting.", Category.STRUCTURE),
@@ -53,7 +62,7 @@ public enum Item {
     CARGO_LINK("Cargo Link", "Cargo Link", "Routes extractor output into the outpost storage net.", Category.STRUCTURE);
 
     /** Broad item family; drives UI colours and inventory summaries. */
-    public enum Category { RAW, REFINED, COMPONENT, SHIP_KIT, STRUCTURE }
+    public enum Category { RAW, REFINED, COMPONENT, SHIP_KIT, GOODS, CONTRABAND, STRUCTURE }
 
     public final String displayName;
     /** Compact HUD label (4-9 characters). */
@@ -85,6 +94,7 @@ public enum Item {
             case CARGO_KIT -> ShipModule.CARGO;
             case MINER_KIT -> ShipModule.MINER;
             case GRAV_DRIVE_KIT -> ShipModule.GRAV;
+            case SHIELD_CARGO_KIT -> ShipModule.SHIELD_CARGO;
             default -> null;
         };
     }

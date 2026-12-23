@@ -20,7 +20,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
 
 ### Milestones
 
-- **v0.5.0 (this release) — From Scratch: survival crafting, starbases & STARBASE SHIPWORKS.** 21 hand-gather nodes
+- **v0.5.0 — From Scratch: survival crafting, starbases & STARBASE SHIPWORKS.** 21 hand-gather nodes
   (6 raw resources, respawns), 24-recipe prerequisite/station crafting chain, 30 items, Field Fabricator + Storage
   Locker + Solar Array + Habitat Pod + Starbase Core placed in the world, simple 8-system STARBASE SHIPWORKS with
   live hangar bay and crafted kits, launch gating on flight readiness, host-authoritative multiplayer replication,
@@ -51,7 +51,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
     multi-crew pilot/gunner seats.
   - *Ship systems depth:* power allocation (engines/weapons/shields/grav drive), weapon groups, hull/shield readouts
     in both views; advanced ship workshop stays optional beneath the simple STARBASE SHIPWORKS flow.
-- **v0.8.0 (this release) — Procedural Frontier.** Shipped: seeded `Universe`/`StarSystem`/`Planet` catalogs in
+- **v0.8.0 — Procedural Frontier.** Shipped: seeded `Universe`/`StarSystem`/`Planet` catalogs in
   `engine:sandbox` (3–5 systems, 2–5 planets + moons + asteroid belt each, biome/atmosphere/hazard/palette/resource
   and scan/survey profiles from the world seed), backward-compatible snapshot rows; `ShipModule.GRAV`/Grav Drive
   Kit/recipe + procedural `ship_grav.glb` + range/charge gating via `ShipPower`; host-authoritative `jump:` travel
@@ -69,16 +69,17 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   multi-hop cargo networks); offline outpost catch-up uses save-file age on CONTINUE/host-lobby load (snapshots stay
   timestamp-free for deterministic round-trips); v0.7 deferrals (container loot UI, station collision props,
   fleet-switch UI, NPC traffic AI, encrypted relay traffic) remain open.
-- **v0.9.0 — Paths & Paychecks (play your way).**
-  - Credits/economy, background + traits chosen at start (small, meaningful modifiers: e.g. Bounty Hunter, Scrapper,
-    Smuggler, Explorer, Settler, Trader).
-  - Contract boards at outposts/stations: **Bounty Hunter** (hunt raider captains in space or surface bounties, board
-    & capture), **Smuggler** (craft/hold contraband, shielded cargo holds, outpost scanner checkpoints with random
-    inspection, black-market fences), **Explorer/Surveyor** (scan planets/flora/resource veins, sell survey data),
-    **Trader/Hauler** (buy low/sell high between outposts), **Pirate** (raid NPC shipping lanes, fence cargo),
-    **Colonist** (larger bases, hired crew, cargo links). Faction reputation and simple rewards/outcomes.
-  - Crew & companions with bonuses, ship crew stations, and skill challenges (use-to-improve ranks).
-- **v0.9.0+ — Community & polish.**
+- **v0.9.0 (this release) — Paths & Paychecks (play your way).** Shipped: credits + background/trait start
+  selection (Bounty Hunter, Smuggler, Explorer, Trader, Pirate, Colonist), host-authoritative per-location market
+  (four trade goods, deterministic price factors, cargo limits, black-market fence, survey-data sales), rotating
+  faction contract boards for six archetypes (BOUNTY, SMUGGLE, SURVEY, TRADE, RAID, COLONY) with accept/abandon/
+  claim, three factions with reputation tiers, price favour and two questline outcomes each, contraband crafting +
+  Shielded Cargo Hold module (`SHIELD_CARGO`, `ship_shield_cargo.glb`) + deterministic outpost checkpoint scans with
+  fines/confiscation, surface bounties, NPC trader raids, colonist outpost tiers, crew recruitment + four stations
+  with bonuses/wages, six use-based skills (ranks 0–4), `CareerScreen` 5-tab overlay + HUD lines/Android/orbit CAREER
+  buttons + scan banner, host-authoritative snapshot rows `time=/E|/F|/Y|/Q|/H|` + `B|` tier/owner, 165 tests,
+  40-image gallery, glslcheck 25/25, APK 0.9.0 (versionCode 10). Deferrals recorded under "What v0.9.0 is".
+- **v1.0.0+ — Community & polish.**
   - P2P hosting polish: relay server browser, optional room passwords/TLS, host migration-like rejoin/grace,
     snapshot deltas for bigger universes, seed-sharing/join-by-copying universe seed.
   - Authored/CC0 PBR assets + cockpit/interior models, TAA, clustered lights, ASTC/ETC2 mobile textures, device
@@ -92,6 +93,38 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
 - Living Ship follow-ups to fold in if time allows: room container/loot UI, station collision volumes, fleet switching
   between owned hulls (after commandeering), NPC trader/raider traffic AI and hailing, passenger helm view, interior
   variants per module arrangement (rooms are currently derived from module presence/counts), encrypted relay option.
+
+## What v0.9.0 is
+**Paths & Paychecks** — the credits-and-consequences layer on top of the Procedural Frontier. Six `Background`
+origins chosen at start selection grant starting credits/items, faction standing, a skill head start and persistent
+modifiers (bounty +25%, contraband detection ×0.75, +1 survey data, −10% buys/+10% sells/+6 cargo, +1 raid loot,
++20 storage/−25% wages). `CareerState` on each player tracks credits (never negative), faction reputation −100..100
+with five tiers and 0.90–1.10× price favour, six use-based skills (rank 0–4 at 40/110/220/400 XP), up to three active
+contracts, a crew roster, survey data and the last checkpoint outcome. Every location's `ContractBoard` derives six
+offers deterministically per 10-minute epoch: BOUNTY (raider kills/NPC captures, `commandeer` capture bonus, surface
+`huntbounty`), SMUGGLE (craft SPICE/STIMS, `checkpoint`/`orbitdock` scanner with risk from units, background,
+Smuggling skill and Shielded Cargo ×0.45; caught = 40 cr/unit fine + confiscation + Authority loss; fence on the
+Blackwake market), SURVEY (`survey` once per world, sell data via `sellsurvey:`), TRADE (market buy/sell across
+settlements), RAID (`raid:<npcId>` on NPC trader haulers within 75 m, seeded loot respecting cargo capacity) and
+COLONY (place/upgrade/hire). `upgradebase` raises an owned outpost to tier 3 (+40 storage and +10% output per tier,
+crew berth at tier 2) and feeds Engineer crew + Engineering skill multipliers into extractor production. Crew are
+recruited from rotating candidates, assigned to GUNNER/ENGINEER/QUARTERMASTER/SURVEYOR stations, paid every 60 s of
+host `stepCareer` time and quit if payroll fails. The `CareerScreen` overlay (BACKGROUND/CONTRACTS/CREW/MARKET/CAREER)
+is shared by keyboard, mouse and touch; `SandboxHud`/`OrbitHud` add career lines and CAREER buttons; checkpoint
+results show as a banner. Multiplayer stays host-authoritative: all mutations are validated commands and optional
+`time=/E|/F|/Y|/Q|/H|` rows replicate host state (v0.8 saves load as Trader with 0 credits/empty crew). 165 tests,
+40-image gallery, glslcheck 25/25, APK 0.9.0 (versionCode 10).
+
+Deferred honestly for v1.0.0+: contracts use generated titles/objectives and a compact event model (no hand-authored
+dialogue chains or branching quest scripts); surface bounties/checkpoints are host-validated sim actions rather than
+bespoke encounters; crew are stat companions (ship avatars remain players, no companion AI/boarding); contraband lives
+in the player's cargo inventory (no per-container stash); market has four goods with unlimited supply and no
+player-to-player credit transfer; no dedicated contract/quest log history beyond counts/outcomes; seeded markets do
+not drift with events. Carried over from v0.7/v0.8: container/loot UI in rooms, station collision props, fleet-switch
+UI for the hull left after commandeering, NPC traffic/combat AI, encrypted relay traffic, moons non-landable,
+bespoke frontier terrain textures, per-rig extractor selection/multi-hop cargo routing. Community/polish horizon:
+relay server browser, room passwords/TLS, rejoin grace, snapshot deltas, seed sharing, authored/CC0 assets, TAA,
+clustered lights, ASTC/ETC2, benchmark suite, moddable data files.
 
 ## What v0.8.0 is
 **Procedural Frontier** — the seeded, host-authoritative multi-planet universe. `engine:sandbox` gains pure
@@ -222,13 +255,13 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - **v0.2.1 — Mobile performance & adaptive resolution**: MOBILE preset + retuned LOW cost levers,
   PerformanceGovernor dynamic resolution, pause-menu graphics cycling, low-cost sky/prefilter paths, quality-scaled
   grass/ambient/FX, Android 60 fps cap.
-- **v0.2.2 (this release) — Real-device verification, input fixes & CPU optimization**: ADB/root profiling on Mali-G57,
+- **v0.2.2 — Real-device verification, input fixes & CPU optimization**: ADB/root profiling on Mali-G57,
   pointer-capture mouse look + buttons, Y-axis and WASD-release fixes, Android 16 cutout edge-to-edge, AuroraPerf
   telemetry, enemy LOS gating, material-merged primitives, shadow/frustum culling, fast nearest-first terrain builds.
 - **v0.3.0 — Sandbox Protocol**: multiplayer foundation (`engine:net` + `tools:relay` + `SandboxSession`),
   shipyard from resources (`engine:sandbox`), blueprint-driven Vesper Orbit flight/combat, toolgun props/physics,
   menus/lobby/shipyard/sandbox HUD, real-socket loopback + relay e2e tests, 23-image gallery.
-- **v0.4.0 (this release) — Shared Orbit & Shipyard Polish**: shared Vesper Orbit (remote ships, host-authoritative
+- **v0.4.0 — Shared Orbit & Shipyard Polish**: shared Vesper Orbit (remote ships, host-authoritative
   co-op raiders, pose uploads, shared hits/kills, dock flags), live parked ship preview above the pad + shipyard
   HANGAR VIEW bay camera, CONTINUE SANDBOX + host lobby `L` snapshot loading (legacy-compatible), Android orbit touch
   controls + HUD overlay, snapshot/API tests, docs, gallery & APK refresh.
@@ -238,15 +271,17 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - **v0.6.0 — Cockpit View**: Starfield-style first-person cockpit with procedural canopy frame, live
   gauges/radar/brackets, seated camera with shake/FOV kick, keyboard + touch toggle, 25-image gallery, 112 tests,
   APK 0.6.0 (versionCode 7).
-- **v0.7.0 (this release) — Living Ship**: walk-around interiors with windows onto orbiting space, docking/boarding/
+- **v0.7.0 — Living Ship**: walk-around interiors with windows onto orbiting space, docking/boarding/
   commandeering + NPC traders/raiders/barter, multi-crew passenger/gunner seats with host-validated gunner fire,
   ENG/WPN/SHD/GRAV reactor power with grav readiness, 28-image gallery, 130 tests, APK 0.7.0 (versionCode 8).
-- **v0.8.0 (this release) — Procedural Frontier**: seeded star systems/planets/moons/belts, Star Map (`M`),
+- **v0.8.0 — Procedural Frontier**: seeded star systems/planets/moons/belts, Star Map (`M`),
   Grav Drive module + host-validated grav jumps, destination-aware orbit scenes/dashboards, procedural frontier
   surfaces + per-planet outposts/launch, asteroid belt mining laser/cargo, extractor/cargo-link outposts with solar
   gating + capped offline catch-up, 33-image gallery, 147 tests, APK 0.8.0 (versionCode 9).
-- **v0.9.0 — Paths & Paychecks**: credits, backgrounds/traits, contracts & factions (bounty hunter, smuggler,
-  explorer, trader, pirate, colonist), contraband scans, crew, use-based skills.
+- **v0.9.0 (this release) — Paths & Paychecks**: credits, backgrounds/traits, rotating contract boards & factions
+  (bounty hunter, smuggler, explorer, trader, pirate, colonist), market/fence, contraband scans + Shielded Cargo,
+  crew stations/bonuses/wages, colonist outpost tiers, use-based skills, Career overlay/HUD integration, host-
+  authoritative replication, 165 tests, 40-image gallery, APK 0.9.0 (versionCode 10).
 
 ## Known limitations of v0.1.0
 - Screenshots on this machine come from Mesa **llvmpipe software rendering** (no GPU); frame time ~1.6 s at 1280×720 is

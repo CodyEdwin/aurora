@@ -42,6 +42,8 @@ public final class OrbitHud {
     public String destinationLine = "VESPER ORBIT  |  HELIOS REACH";
     public String flightInfoLine = "";
     public String spotStatus = "";
+    /** v0.9 career line: credits, background, contraband risk and active contracts. */
+    public String careerLine = "";
 
     /** Pointer hit on the power widget: channel 0..3 plus delta (-1/0/+1). */
     public record PowerHit(int channel, int delta) {
@@ -160,6 +162,24 @@ public final class OrbitHud {
         return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
     }
 
+    /** v0.9 CAREER button: top-right, directly below the STAR MAP button. */
+    public static float[] careerButtonRect(float w, float h, float s) {
+        return new float[] {w - 26f * s - VIEW_BTN_W * s, 278f * s, VIEW_BTN_W * s, VIEW_BTN_H * s};
+    }
+
+    public static boolean careerButtonAt(float mx, float my, float w, float h, float s) {
+        float[] r = careerButtonRect(w, h, s);
+        return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
+    public static void drawCareerButton(UiBatch b, FontAtlas bold, float w, float h, float s) {
+        float[] r = careerButtonRect(w, h, s);
+        b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.66f);
+        b.frame(r[0], r[1], r[2], r[3], 1.3f, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.7f);
+        bold.drawCentered(b, "CAREER  [K]", r[0] + r[2] * 0.5f, r[1] + (r[3] - bold.cellH * 0.23f * s) * 0.5f,
+                0.23f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.96f);
+    }
+
     public static void drawStarMapButton(UiBatch b, FontAtlas bold, float w, float h, float s, boolean open) {
         float[] r = starMapButtonRect(w, h, s);
         b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.66f);
@@ -246,7 +266,10 @@ public final class OrbitHud {
         float x = 26f * s, y = 18f * s;
         bold.draw(b, sim.shipName.toUpperCase(Locale.ROOT), x, y, 0.5f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 1f);
         font.draw(b, destinationLine, x, y + 44f * s, 0.27f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.9f);
-        float by = y + 86f * s;
+        if (careerLine != null && !careerLine.isEmpty()) {
+            font.draw(b, careerLine, x, y + 68f * s, 0.22f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.92f);
+        }
+        float by = y + 100f * s;
         font.draw(b, "HULL", x, by, 0.24f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
         bar(b, x + 56f * s, by + 8f * s, 190f * s, 7f * s, sim.hull / sim.maxHull, sim.hull < sim.maxHull * 0.3f ? Palette.RED : Palette.GREEN, 0.95f);
         font.drawRight(b, String.format(Locale.ROOT, "%.0f", sim.hull), x + 326f * s, by, 0.24f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
@@ -470,6 +493,9 @@ public final class OrbitHud {
         font.draw(b, destinationLine, wx, wy + 30f * s, 0.21f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.85f);
         if (flightInfoLine != null && !flightInfoLine.isEmpty()) {
             font.draw(b, flightInfoLine, wx, wy + 52f * s, 0.2f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.9f);
+        }
+        if (careerLine != null && !careerLine.isEmpty()) {
+            font.draw(b, careerLine, wx, wy + 72f * s, 0.19f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.88f);
         }
         float rxText = cockpitDesignX(1270f, w, h);
         bold.drawRight(b, "RAIDERS " + sim.kills, rxText, wy, 0.34f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.96f);

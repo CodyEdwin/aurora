@@ -1,5 +1,99 @@
 # Changelog
 
+## 0.9.0 — 2026-12-23
+### Added
+- **Backgrounds & traits (start selection, `engine:sandbox`):**
+  - `Background` catalog: Bounty Hunter (Marked Hunter: +25% bounty rewards, +30% Combat XP, 250 cr), Smuggler
+    (False Hull: −25% contraband detection, +15% fence prices, 400 cr), Explorer (Field Cartographer: +1 survey data
+    per scan, +10% survey sales, 300 cr), Trader (Haggler: −10% buys, +10% sales, +6 cargo, 500 cr), Pirate
+    (Corsair: +1 raid loot, +10% fence prices, 200 cr) and Colonist (Homesteader: +20 outpost storage, +4 cargo,
+    −25% wages, 350 cr). Each grants starting items, faction standing and a skill head start exactly once.
+  - Fresh characters auto-open the BACKGROUND tab on entering the sandbox; legacy v0.8 saves load as Trader with
+    0 credits, empty crew/log and no prompt.
+- **Credits, market & fencing (`Market`, `SandboxWorld`):**
+  - Host-authoritative credits (never negative) with `buy:<item>,<count>`, `sell:<item>,<count>`,
+    `fence:<item>,<count>` and `sellsurvey:<count>`; deterministic per-location price factors (0.70–1.40×) for
+    Reactor Coolant, Med Vials, Glow Spice and Uncut Stims; legal vs contraband separation; cargo capacity
+    (10 base + ship bays + Trader/Colonist bonuses + Quartermaster crew) enforced and displayed.
+  - New trade goods/contraband items and Fabricator recipes (COOLANT, MED_VIALS, SPICE, STIMS) with a new GOODS
+    crafting tab; `Skill.TRADE`/`SMUGGLING` XP and Faction standing follow every trade.
+- **Faction contract boards (`Contract`, `ContractType`, `ContractBoard`, `Faction`):**
+  - Deterministic board per location + epoch (10 minutes of host career clock) with six rotating offers: BOUNTY,
+    SMUGGLE, SURVEY, TRADE, RAID and COLONY; accept up to 3, track progress, claim credits + reputation + item
+    rewards (Bounty Hunter background bonus applies) or abandon for a −4 reputation hit. Hostile reputation
+    (< −25) locks a faction's offers.
+  - Helios Authority, Free Traders Union and Blackwake Syndicate with −100..100 reputation, tiers (HOSTILE / WARY /
+    NEUTRAL / RESPECTED / ALLIED), price favour 0.90–1.10×, and two one-time questline outcomes per faction at 30
+    and 70 standing (title, outcome key persisted, credit reward).
+- **Path mechanics:**
+  - **Bounty Hunter:** orbit raider kills and NPC raider captures progress BOUNTY; boarding a captured raider via
+    `commandeer` adds the board/capture bonus tick; new `huntbounty` surface bounty action (15 s cooldown, 25 cr +
+    Combat XP + Authority rep).
+  - **Smuggler:** Fabricator-crafted contraband; new `ShipModule.SHIELD_CARGO` + `SHIELD_CARGO_KIT` recipe +
+    procedural `ship_shield_cargo.glb` (+8 cargo, 3 power, ×0.45 scan risk) installed at STARBASE SHIPWORKS (10
+    system cards); landing (`orbitdock`) or `checkpoint` runs a deterministic outpost scanner — risk grows with
+    units, drops with Smuggler background/Smuggling skill/Shielded Cargo; caught = 40 cr/unit fine (capped at
+    wallet), contraband confiscated, −8 Authority rep; clean pass grants Smuggling XP; black-market fence accepts
+    any trade good and progresses SMUGGLE for contraband.
+  - **Explorer/Surveyor:** `survey` scans the current world once per character (+1 base + background/crew bonuses
+    survey data), advances SURVEY contracts and is sellable at the Free Traders board (`sellsurvey:`).
+  - **Trader/Hauler:** per-location legal goods market; selling units advances TRADE contracts and Trader rep.
+  - **Pirate:** `raid:<npcId>` while piloting in docking range of an NPC trader hauler (60 s target cooldown,
+    seeded loot 2–5 items incl. +1 for Pirate, cargo-limited) advances RAID, grants Combat XP and shifts
+    Authority/Trader/Syndicate standing; loot fences on the black market.
+  - **Colonist:** `upgradebase` upgrades an owned outpost to tier 1–3 (cost 180 × next tier): +40 storage/tier,
+    +10% extractor output/tier, extra crew berth at tier 2; places/upgrades/hires advance COLONY.
+- **Crew & stations (`CrewMember`, `CrewStation`, `CrewMarket`):**
+  - Rotating deterministic recruits (4 per location/epoch, levels 1–3, hire cost 125–235 cr, wage 20–46 cr/min);
+    `hire:`, `fire:`, `assign:<id>,<station>`; stations GUNNER (+8% gun damage/level in host-validated gunner
+    fire), ENGINEER (+6% outpost output/level), QUARTERMASTER (+2 cargo, +4% sell prices/level), SURVEYOR (+6%
+    survey data sales/level, +1 scan data at Lv2+); wages charged every 60 s of host time by `stepCareer` (most
+    recent hire walks out if payroll fails); roster persists in snapshots.
+- **Use-based skills (`Skill`, `CareerState`):**
+  - COMBAT, TRADE, SURVEY, SMUGGLING, ENGINEERING and PILOTING gain XP from play (kills/captures/raids/bounties,
+    buys/sells, scans/survey sales, fencing/checkpoint runs, building/upgrading/hiring, grav jumps) with rank
+    thresholds 40/110/220/400 (ranks 0–4) and passive bonuses (damage, prices, survey sales, scan risk/fence,
+    outpost output/storage, jump range), persisted per player.
+- **Career UI & HUD (`engine:ui`, `game`):**
+  - `CareerScreen` overlay with five tabs — BACKGROUND (six cards + detail + CHOOSE), CONTRACTS (active/offer rows,
+    detail, progress bar, ACCEPT/CLAIM/ABANDON + SURVEY/BOUNTY/UPGRADE/CHECKPOINT), CREW (roster/offers, team
+    bonuses, HIRE/FIRE + station buttons), MARKET (goods rows with buy/sell/fence prices, cargo/credits/survey data,
+    checkpoint status, BUY/SELL/FENCE/SELL SURVEY) and CAREER (three faction cards with reputation bars/outcomes +
+    six skill rows with rank pips and XP). Keyboard, mouse and touch share one geometry/hit-test model tested at
+    1280x720, 1604x720 and 1920x1080.
+  - `StarfallGame` `CAREER` state with hotkeys `K/N/T/J/U`, tab/row navigation, action keys, Android CAREER touch
+    button and orbit `CAREER [K]` button; checkpoint scan banner toast; `SandboxHud` and chase/cockpit `OrbitHud`
+    career lines (credits, path, cargo, contraband risk, active contract).
+- **Snapshots & multiplayer (`SandboxWorld`, `SandboxSession`, `SharedOrbitLink`):**
+  - Optional `time=<worldTime>,<raidCount>` and per-player `E|/F|/Y|/Q|/H|` rows plus trailing `B|` tier/owner
+    columns; v0.3–v0.8 snapshots load unchanged. `SharedOrbitLink.LocalState` carries a defensive `CareerState`
+    copy, contraband risk, trade cargo and active-contract line; host tick steps the career clock and marks dirty
+    on epoch/wage changes; commands remain host-validated.
+- **Assets, harness, docs & release:**
+  - `ship_shield_cargo.glb` via `tools:assetgen`; `ShipyardScreen` 10 cards with compact 41 px rows;
+    `CraftingScreen` GOODS tab + new category colours; 7 deterministic harness scripts (`background_select`,
+    `career`, `career_skills`, `crew`, `market`, `contraband_scan`, `colonist_outpost`) wired into
+    `scripts/render-gallery.sh`; docs (README, SANDBOX, MULTIPLAYER, GAMEPLAY, ARCHITECTURE, RENDERING, ROADMAP,
+    AGENTS) updated; version 0.9.0 / versionCode 10.
+
+### Tests
+- 165 JUnit tests (+18): `CareerTest` (14) covers backgrounds, legacy/default loading, market price determinism and
+  arbitrage, cargo limits, contracts rotation/gating/rewards for all six archetypes, reputation tiers/milestones,
+  bounty kills/captures/surface bounty, smuggler contraband/scan/confiscation/shield cargo, explorer survey/sale, pirate
+  raids/fence, crew hire/assign/bonuses/wages/quit/persist, use-based skills, colonist upgrade/storage/production,
+  and full career snapshot round-trip; `CareerScreenTest` (2) validates geometry/hit tests at three resolutions and
+  HUD/career button layout; `CareerSessionTest` (2) covers local host validation/clock and a real relay e2e for
+  backgrounds, contracts, fencing, crew assignment, checkpoint capture, tamper rejection and epoch sync.
+
+### Deferred
+- Contracts use generated titles/objectives rather than hand-authored dialogue chains; surface bounties and
+  checkpoints are host-validated sim actions, not bespoke encounter set-pieces; crew are stat companions (ship
+  avatars remain players); contraband is tracked in the player's cargo inventory; four trade goods with unlimited
+  market supply; moons remain non-landable; v0.7/v0.8 deferrals (container loot UI, station collision props,
+  fleet-switch UI, NPC traffic AI, encrypted relay traffic, bespoke frontier textures, per-rig extractor selection)
+  remain open; v0.9.0+ items (relay server browser, room passwords/TLS, rejoin grace, snapshot deltas, moddable
+  data files) follow.
+
 ## 0.8.0 — 2026-12-23
 ### Added
 - **Procedural Frontier universe (`engine:sandbox`, pure Java):**

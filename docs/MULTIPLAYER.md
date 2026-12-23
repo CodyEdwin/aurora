@@ -1,4 +1,4 @@
-# Multiplayer — Sandbox Protocol (v0.8.0)
+# Multiplayer — Sandbox Protocol (v0.9.0)
 
 Starfall turns the game into a **multiplayer sandbox**: host a shared Vesper world (and now a shared Vesper Orbit)
 and let friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via
@@ -80,7 +80,10 @@ background and lists `host  port  world  players/capacity  code`.
   `interior:x,z,yaw,pitch`, `pilot`, `board:ship,<ownerId>`, `board:npc,<npcId>`, `comeaboard:<playerId>`,
   `leaveaboard`, `sitgunner`, `gunner:<playerId>`, `gunnerfire:dx,dy,dz,targetId`, `trade:<npcId>,<offerId>`,
   `commandeer:<npcId>`, `power:eng,wpn,shd,grav`, plus v0.8 `jump:<systemId>,<planetId>`, `mine:<asteroidId>`,
-  `collect`) sent over the `COMMAND` packet. Host validation: `orbithit`
+  `collect`, plus v0.9 `background:<BACKGROUND>`, `buy:<item>,<count>`, `sell:<item>,<count>`, `fence:<item>,<count>`,
+  `sellsurvey:<count>`, `survey`, `checkpoint`, `contract:accept|abandon|claim,<id>`, `hire:<index>`, `fire:<crewId>`,
+  `assign:<crewId>,<STATION>`, `upgradebase`, `raid:<npcId>`, `huntbounty`) sent over the `COMMAND` packet. Host
+  validation: `orbithit`
   checks player/raider/damage (0 < damage ≤ 200, dead raiders/captured raiders ignored; ids ≥ 100 address NPC raiders,
   capturing at 0 hull); `orbit:` and `shipstarter` require a flight-ready/creative ship; `gather:` checks node
   cooldown + 3.4 m range; `craft:` checks unlock prerequisites, station (placed Field Fabricator) and inputs
@@ -91,13 +94,22 @@ background and lists `host  port  world  players/capacity  code`.
   of your own orbiting ship within 75 m of a valid target (trade also checks offer affordability; commandeer requires
   a captured raider); `gunnerfire` requires the GUNNER seat, owner piloting, cannons + WPN power online, host
   cooldown, target alive within 600 m and 10° of the supplied direction, and derives damage from the owner's blueprint
-  × WPN multiplier; `power` requires integers 0–4 per channel summing to ≤ the ship's pip capacity. Legacy
-  `build:`/`unbuild:` are creative-only since v0.5.
+  × WPN multiplier (now also × owner's Combat skill and Gunner crew bonus); `power` requires integers 0–4 per
+  channel summing to ≤ the ship's pip capacity. Legacy `build:`/`unbuild:` are creative-only since v0.5. v0.9 host
+  validation: `background:` only once per fresh character; `buy:` legal goods only, affordable and within trade cargo
+  capacity; `sell:` legal goods you own; `fence:` any trade good you own; `survey` once per world per character;
+  `checkpoint` on the surface (outcome stored in `career.lastScanResult` and broadcast); `contract:*` checks the
+  current epoch/location board, 3-contract log cap, hostile-faction lock, completion before claim; `hire:` checks
+  offer index, roster cap and credits; `assign:` swaps the previous holder out; `upgradebase` requires an owned
+  structure on the current planet and credits; `raid:` requires piloting in 75 m of a trader off cooldown with cargo
+  room; `huntbounty` requires surface + cooldown. Invalid or tampered client commands are rejected without mutating
+  state (covered by `CareerSessionTest`).
 - **Lobby handshake:** `JOIN_REQUEST {name, code}` → `JOIN_ACCEPT {playerId, worldName, seed, capacity, creative}`
   + `SNAPSHOT` (full deterministic `SandboxWorld.save()` text), or `JOIN_REJECT {reason}` for a wrong code or a full
   lobby. `NetHost` drops rejected relay slots without closing the shared relay link.
 - **State snapshots:** `SandboxWorld.save()` is a deterministic text snapshot (`SANDBOX1` header, players with legacy
-  resources + `I|` crafting inventory + `C|` crafted history, props with physics state, ships with
+  resources + `I|` crafting inventory + `C|` crafted history + v0.9 `E|/F|/Y|/Q|/H|` career rows, `time=` career clock,
+  props with physics state, ships with
   pose/throttle/blueprint, orbit clock/kills and `O|` raider rows, `T|` placed structures and `G|` gather cooldowns). The
   host broadcasts a fresh snapshot at 10 Hz whenever the world is dirty (commands, joins, host movement, orbit hits)
   and immediately after each accepted command; while any ship is in orbit it also marks the world dirty every 0.25 s so
@@ -191,12 +203,14 @@ background and lists `host  port  world  players/capacity  code`.
 - Orbit positions are replicated in 10 Hz snapshots and smoothed on receivers; there is no client-side prediction of
   your own ship (local flight is simulated locally and only its pose is published). Raider AI does not attack players
   in shared mode yet (co-op target practice with patrol/respawn/kill counter).
-- v0.7 still has one planet and one orbit instance; ship interiors, docking/boarding/commandeering, barter trade,
-  multi-crew gunner and reactor power are live, while the multi-planet star system + grav jumps (v0.8.0) and
-  Starfield-style profession paths with credits/factions/contracts (v0.9.0) remain planned in docs/ROADMAP.md.
-- v0.7 limits: GRAV only charges readiness (no jump travel yet); trading is barter without credits; stations in
-  interiors are walk-through props; passengers do not get a helm/flight HUD aboard another ship (gunner fires from
-  the walking camera); NPC traffic patrols deterministically; no fleet-switch UI for the previous hull yet.
+- v0.9 Paths & Paychecks is live in co-op: credits, backgrounds, contracts, contraband scan outcomes, crew, skills
+  and the rotating contract board replicate through snapshots and are advanced by the host career clock
+  (`SandboxSession.tick` → `SandboxWorld.stepCareer`). `SharedOrbitLink.LocalState` exposes a defensive career
+  snapshot (`career`, `contrabandRisk`, `tradeCargoUsed/Capacity`, `activeContractLine`) for clients' UI.
+- Remaining limits: trade is a seeded per-location market (four goods, unlimited supply) with no player-to-player
+  credit transfer yet; NPC trader raids are a host-validated action rather than full trader combat AI; stations in
+  interiors are walk-through props; passengers do not get a helm/flight HUD aboard another ship; NPC traffic patrols
+  deterministically; no fleet-switch UI for the previous hull yet; moons are not landable.
 - Commands and chat are trusted from the host's perspective; add per-player permissions/rate limits and optional
   password-authenticated TLS for public relays.
 - Full snapshots at 10 Hz are fine for small sandbox worlds; switch to entity deltas/dirty sets when prop/ship counts

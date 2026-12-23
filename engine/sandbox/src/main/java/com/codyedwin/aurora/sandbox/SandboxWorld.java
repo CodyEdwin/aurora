@@ -52,6 +52,8 @@ public final class SandboxWorld {
         public final Map<Item, Integer> items = new EnumMap<>(Item.class);
         /** Recipe ids crafted at least once; gates the unlock chain. */
         public final Set<String> crafted = new LinkedHashSet<>();
+        /** v0.9 Paths &amp; Paychecks career: background, credits, reputation, skills, contracts, crew. */
+        public final CareerState career = new CareerState();
 
         public int countItem(Item item) {
             return items.getOrDefault(item, 0);
@@ -114,6 +116,10 @@ public final class SandboxWorld {
         /** Fractional production carried between ticks. */
         public float carry;
         public float simulatedSeconds;
+        /** v0.9 colonist outpost tier (0..{@link #COLONY_MAX_TIER}); each tier enlarges storage/output. */
+        public int tier;
+        /** v0.9 player who founded/upgraded this outpost (-1 = unclaimed). */
+        public int ownerId = -1;
 
         public int storageTotal() {
             int n = 0;
@@ -187,6 +193,8 @@ public final class SandboxWorld {
         /** Player id that commandeered this vessel (-1 = still NPC). */
         public int commandeeredBy = -1;
         public float phase;
+        /** v0.9 pirate raid cooldown (seconds, host-side, not persisted). */
+        public float raidCooldown;
 
         public boolean aliveTarget() {
             return !trader && !captured && commandeeredBy < 0;
@@ -254,6 +262,24 @@ public final class SandboxWorld {
     /** Maximum offline outpost catch-up simulated on load (8 hours). */
     public static final float MAX_OFFLINE_CATCHUP_SECONDS = 8f * 3600f;
 
+    // ---- v0.9 Paths & Paychecks constants ----
+    /** Crew wages are charged once per this many seconds of host world time. */
+    public static final float WAGE_PERIOD = 60f;
+    /** Extra outpost storage per colonist outpost tier. */
+    public static final int COLONY_STORAGE_PER_TIER = 40;
+    public static final int COLONY_MAX_TIER = 3;
+    /** Base credit cost to upgrade an outpost; scales with the next tier. */
+    public static final int BASE_UPGRADE_COST = 180;
+    /** Credit fine per confiscated contraband unit when a checkpoint inspection fails. */
+    public static final int SCAN_FINE_PER_UNIT = 40;
+    /** Scanner detection chance without any concealment (before per-unit risk). */
+    public static final float SCAN_BASE_RISK = 0.55f;
+    /** Detection multiplier when the ship has a Shielded Cargo Hold installed. */
+    public static final float SCAN_SHIELD_FACTOR = 0.45f;
+    public static final float SURFACE_BOUNTY_COOLDOWN = 15f;
+    public static final float RAID_COOLDOWN = 60f;
+    public static final int SURFACE_BOUNTY_CREDITS = 25;
+
     public String worldName = "Vesper Yard";
     public long seed = 1867L;
     public boolean creative;
@@ -280,6 +306,11 @@ public final class SandboxWorld {
     /** Shared orbital clock (seconds) driving raider patrol positions and respawn timers. */
     public float orbitTime;
     public int orbitKills;
+    /** v0.9 host career clock (seconds): drives contract board rotation, wages and cooldowns. */
+    public float worldTime;
+    /** v0.9 deterministic pirate-raid sequence counter (persisted for repeatable loot). */
+    public int raidCount;
+    private float wageCarrySeconds;
 
     public SandboxWorld() {
     }
@@ -599,7 +630,7 @@ public final class SandboxWorld {
 
     public int outpostStorageCapacity(int systemId, int planetId) {
         return BASE_STORAGE_CAPACITY + structureCountOnPlanet(StructureType.STORAGE_LOCKER, systemId, planetId)
-                * LOCKER_STORAGE_CAPACITY;
+                * LOCKER_STORAGE_CAPACITY + outpostBonusStorage(systemId, planetId);
     }
 
     public int outpostSolarPower(int systemId, int planetId) {
@@ -614,7 +645,8 @@ public final class SandboxWorld {
     }
 
     public float outpostProductionRate(int systemId, int planetId) {
-        return outpostPoweredExtractors(systemId, planetId) * EXTRACTOR_RATE;
+        return outpostPoweredExtractors(systemId, planetId) * EXTRACTOR_RATE
+                * outpostProductionMultiplier(systemId, planetId);
     }
 
     /** One-line status for HUD/crafting panels. */
@@ -622,11 +654,11 @@ public final class SandboxWorld {
         Planet planet = universe().planet(systemId, planetId);
         PlanetBase base = planetBase(systemId, planetId);
         return String.format(java.util.Locale.ROOT,
-                "EXTRACTORS %d/%d powered  |  BUFFER %d  |  STORAGE %d/%d  |  LINKS %d  |  %s",
+                "EXTRACTORS %d/%d powered  |  BUFFER %d  |  STORAGE %d/%d  |  LINKS %d  |  TIER %d  |  %s",
                 outpostPoweredExtractors(systemId, planetId),
                 structureCountOnPlanet(StructureType.EXTRACTOR, systemId, planetId),
                 base.buffer, base.storageTotal(), outpostStorageCapacity(systemId, planetId),
-                structureCountOnPlanet(StructureType.CARGO_LINK, systemId, planetId),
+                structureCountOnPlanet(StructureType.CARGO_LINK, systemId, planetId), base.tier,
                 planet != null ? planet.primaryResource().displayName : "-");
     }
 
@@ -666,7 +698,7 @@ public final class SandboxWorld {
             }
             int powered = outpostPoweredExtractors(systemId, planetId);
             if (powered > 0) {
-                base.carry += powered * EXTRACTOR_RATE * dt;
+                base.carry += powered * EXTRACTOR_RATE * outpostProductionMultiplier(systemId, planetId) * dt;
                 int made = (int) Math.floor(base.carry);
                 if (made > 0) {
                     base.carry -= made;
@@ -731,7 +763,12 @@ public final class SandboxWorld {
     // ------------------------------------------------------------------ v0.8 grav jumps & travel
 
     public float jumpRange(Ship ship) {
-        return ship == null ? 0f : ShipBlueprint.jumpRangeLy(ship.blueprint.stats(), ship.power());
+        if (ship == null) {
+            return 0f;
+        }
+        float base = ShipBlueprint.jumpRangeLy(ship.blueprint.stats(), ship.power());
+        Player owner = players.get(ship.ownerId);
+        return base * (owner != null ? owner.career.jumpRangeMult() : 1f);
     }
 
     /** Plain-language reason a jump cannot start, or null when the route is valid. */
@@ -977,7 +1014,7 @@ public final class SandboxWorld {
     /** Maximum installable count for each ship module in the simple assembly layout. */
     public static int maxInstallable(ShipModule module) {
         return switch (module) {
-            case COCKPIT, ENGINE, THRUSTER, SHIELD, CANNON, CARGO, MINER -> 1;
+            case COCKPIT, ENGINE, THRUSTER, SHIELD, CANNON, CARGO, MINER, SHIELD_CARGO -> 1;
             case POWER, GRAV -> 2; // extra reactor powers a grav drive; a second grav drive extends range
             case HULL -> 0;  // hull plating is part of the frame; no separate hull kit
         };
@@ -995,6 +1032,7 @@ public final class SandboxWorld {
             case CARGO -> new int[] {0, -1, 0};
             case MINER -> new int[] {2, 0, 0};
             case GRAV -> index == 0 ? new int[] {0, 0, -2} : new int[] {0, 0, -3};
+            case SHIELD_CARGO -> new int[] {0, -1, 1};
             case HULL -> new int[] {0, 1, 1};
         };
     }
@@ -1095,6 +1133,12 @@ public final class SandboxWorld {
         st.systemId = p.systemId;
         st.planetId = p.planetId;
         structures.put(st.id, st);
+        PlanetBase base = planetBase(st.systemId, st.planetId);
+        if (base.ownerId < 0) {
+            base.ownerId = playerId;
+        }
+        addSkillXp(playerId, Skill.ENGINEERING, 4);
+        progressContracts(playerId, "colony", 1);
         log.add("place:" + playerId + ":" + type.name() + ":" + st.id + ":" + planetKey(st.systemId, st.planetId));
         return true;
     }
@@ -1325,6 +1369,11 @@ public final class SandboxWorld {
                 }
             }
         }
+        for (NpcShip n : npcShips.values()) {
+            if (n.raidCooldown > 0f) {
+                n.raidCooldown = Math.max(0f, n.raidCooldown - dt);
+            }
+        }
         for (Map<Integer, AsteroidNode> field : asteroidFields.values()) {
             for (AsteroidNode a : field.values()) {
                 if (a.respawnTimer > 0f) {
@@ -1368,6 +1417,9 @@ public final class SandboxWorld {
             if (n.hp <= 0f) {
                 n.captured = true;
                 log.add("orbitcapture:" + n.id + ":" + playerId);
+                addSkillXp(playerId, Skill.COMBAT, 18);
+                addReputation(playerId, Faction.HELIOS_AUTHORITY, 2);
+                progressContracts(playerId, "bounty_kills", 1);
             }
             return true;
         }
@@ -1383,6 +1435,9 @@ public final class SandboxWorld {
             r.respawnTimer = ORBIT_RAIDER_RESPAWN;
             orbitKills++;
             log.add("orbitkill:" + raiderId + ":" + playerId);
+            addSkillXp(playerId, Skill.COMBAT, 12);
+            addReputation(playerId, Faction.HELIOS_AUTHORITY, 1);
+            progressContracts(playerId, "bounty_kills", 1);
         }
         return true;
     }
@@ -1396,6 +1451,8 @@ public final class SandboxWorld {
         Player p = new Player();
         p.id = id;
         p.name = name == null || name.isBlank() ? "Pathfinder-" + id : name;
+        // Fresh v0.9 characters pick a background at start selection before earning credits.
+        p.career.backgroundChosen = false;
         p.x = 2.6f;
         p.y = 6f;
         p.z = 24.5f;
@@ -1690,6 +1747,8 @@ public final class SandboxWorld {
             if (!ship.cargo.isEmpty()) {
                 ship.cargo.clear();
             }
+            // v0.9 smuggler checkpoint: landing runs the outpost scanner on carried contraband.
+            scanAtOutpost(playerId);
             return true;
         }
         if (cmd.startsWith("interior:")) {
@@ -1788,6 +1847,119 @@ public final class SandboxWorld {
         if (cmd.equals("collect")) {
             return collectBase(playerId);
         }
+        // ---- v0.9 Paths & Paychecks commands ----
+        if (cmd.startsWith("background:")) {
+            return chooseBackground(playerId, Background.parse(cmd.substring(11)));
+        }
+        if (cmd.startsWith("buy:")) {
+            String[] q = cmd.substring(4).split(",");
+            if (q.length < 2) {
+                return false;
+            }
+            try {
+                Item it = itemById(q[0].trim());
+                return it != null && buyGoods(playerId, it, Integer.parseInt(q[1].trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("sell:")) {
+            String[] q = cmd.substring(5).split(",");
+            if (q.length < 2) {
+                return false;
+            }
+            try {
+                Item it = itemById(q[0].trim());
+                return it != null && sellGoods(playerId, it, Integer.parseInt(q[1].trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("fence:")) {
+            String[] q = cmd.substring(6).split(",");
+            if (q.length < 2) {
+                return false;
+            }
+            try {
+                Item it = itemById(q[0].trim());
+                return it != null && fenceGoods(playerId, it, Integer.parseInt(q[1].trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("sellsurvey:")) {
+            try {
+                return sellSurveyData(playerId, Integer.parseInt(cmd.substring(11).trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.equals("survey")) {
+            return survey(playerId);
+        }
+        if (cmd.equals("checkpoint")) {
+            if (!players.containsKey(playerId)) {
+                return false;
+            }
+            Ship own = playerShip(playerId);
+            if (own != null && own.inOrbit) {
+                return false;
+            }
+            scanAtOutpost(playerId);
+            return true; // outcome (clean/passed/caught) is carried in career.lastScanResult
+        }
+        if (cmd.startsWith("contract:")) {
+            String[] q = cmd.substring(9).split(",", 2);
+            if (q.length < 2) {
+                return false;
+            }
+            String action = q[0].trim();
+            String id = q[1].trim();
+            return switch (action) {
+                case "accept" -> acceptContract(playerId, id);
+                case "abandon" -> abandonContract(playerId, id);
+                case "claim" -> claimContract(playerId, id);
+                default -> false;
+            };
+        }
+        if (cmd.startsWith("hire:")) {
+            try {
+                return hireCrew(playerId, Integer.parseInt(cmd.substring(5).trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("fire:")) {
+            try {
+                return fireCrew(playerId, Integer.parseInt(cmd.substring(5).trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("assign:")) {
+            String[] q = cmd.substring(7).split(",");
+            if (q.length < 2) {
+                return false;
+            }
+            try {
+                return assignCrew(playerId, Integer.parseInt(q[0].trim()), CrewStation.parse(q[1]));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.equals("upgradebase")) {
+            return upgradeOutpost(playerId);
+        }
+        if (cmd.startsWith("raid:")) {
+            try {
+                return raidShipping(playerId, Integer.parseInt(cmd.substring(5).trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.equals("huntbounty")) {
+            return huntSurfaceBounty(playerId);
+        }
         if (cmd.startsWith("orbithit:")) {
             String[] q = cmd.substring(9).split(",");
             if (q.length < 2) {
@@ -1816,7 +1988,750 @@ public final class SandboxWorld {
         return false;
     }
 
-    // ------------------------------------------------------------------ v0.7 interior / docking / crew helpers
+    // ------------------------------------------------------------------ v0.9 Paths & Paychecks
+
+    /** Current contract-board rotation epoch derived from host world time. */
+    public int contractEpoch() {
+        return (int) Math.floor(worldTime / ContractBoard.ROTATION_SECONDS);
+    }
+
+    /**
+     * Host career clock: advances world time, contract rotation, crew wages and cooldowns. Called by
+     * the host session tick on every mode (surface, shipyard, orbit). Returns true if state changed.
+     */
+    public boolean stepCareer(float dt) {
+        if (dt <= 0f || Float.isNaN(dt) || Float.isInfinite(dt)) {
+            return false;
+        }
+        int epochBefore = contractEpoch();
+        worldTime += dt;
+        boolean changed = contractEpoch() != epochBefore;
+        for (Player p : players.values()) {
+            if (p.career.bountyCooldown > 0f) {
+                p.career.bountyCooldown = Math.max(0f, p.career.bountyCooldown - dt);
+            }
+        }
+        wageCarrySeconds += dt;
+        int guard = 0;
+        while (wageCarrySeconds >= WAGE_PERIOD && guard++ < 64) {
+            wageCarrySeconds -= WAGE_PERIOD;
+            if (chargeWages()) {
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private boolean chargeWages() {
+        boolean changed = false;
+        for (Player p : players.values()) {
+            if (p.career.crew().isEmpty()) {
+                continue;
+            }
+            int due = p.career.wagesDue();
+            if (due <= 0) {
+                continue;
+            }
+            if (p.career.credits >= due) {
+                p.career.credits -= due;
+                changed = true;
+            } else if (!p.career.crew().isEmpty()) {
+                // Can't make payroll: the most recently hired hand walks.
+                int lastId = -1;
+                for (int id : p.career.crew().keySet()) {
+                    lastId = id;
+                }
+                CrewMember quit = p.career.crew().remove(lastId);
+                p.career.credits = 0;
+                if (quit != null) {
+                    log.add("crewquit:" + p.id + ":" + quit.id);
+                }
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    // ---- background / reputation / skills ----
+
+    /** Applies a chosen background package exactly once for a fresh character. */
+    public boolean chooseBackground(int playerId, Background bg) {
+        Player p = players.get(playerId);
+        if (p == null || bg == null || p.career.backgroundChosen) {
+            return false;
+        }
+        CareerState c = p.career;
+        c.background = bg;
+        c.backgroundChosen = true;
+        c.credits = bg.startingCredits;
+        c.surveyData = bg.startingSurveyData;
+        for (Map.Entry<Item, Integer> en : bg.startingItems().entrySet()) {
+            p.addItem(en.getKey(), en.getValue());
+        }
+        for (Faction f : Faction.values()) {
+            c.setRep(f, bg.startingRep(f));
+        }
+        for (Skill s : Skill.values()) {
+            int xp = bg.startingSkillXp(s);
+            if (xp > 0) {
+                c.addSkillXp(s, xp, 1f);
+            }
+        }
+        // Starting standing may already satisfy a low milestone (none do at v0.9 values, kept general).
+        for (Faction f : Faction.values()) {
+            checkMilestones(p, f);
+        }
+        log.add("background:" + playerId + ":" + bg.name());
+        return true;
+    }
+
+    private void checkMilestones(Player p, Faction f) {
+        CareerState c = p.career;
+        int rep = c.rep(f);
+        for (int i = 0; i < Faction.MILESTONES.length; i++) {
+            if (rep >= Faction.MILESTONES[i] && !c.hasOutcome(f, i)) {
+                c.recordOutcome(f, i);
+                int reward = f.milestoneRewards[i];
+                c.earn(reward);
+                log.add("outcome:" + p.id + ":" + f.outcomeKey(i) + ":" + reward);
+            }
+        }
+    }
+
+    /** Host-authoritative reputation change; crosses questline milestones and pays their rewards. */
+    public int addReputation(int playerId, Faction f, int delta) {
+        Player p = players.get(playerId);
+        if (p == null || f == null || delta == 0) {
+            return p == null || f == null ? 0 : p.career.rep(f);
+        }
+        int before = p.career.rep(f);
+        int after = p.career.addRep(f, delta);
+        if (after != before) {
+            checkMilestones(p, f);
+        }
+        return after;
+    }
+
+    /** Adds use-based skill XP (background specialisation applies). Returns true on rank-up. */
+    public boolean addSkillXp(int playerId, Skill skill, int baseXp) {
+        Player p = players.get(playerId);
+        if (p == null || skill == null || baseXp <= 0) {
+            return false;
+        }
+        boolean up = p.career.addSkillXp(skill, baseXp, p.career.background.xpMult(skill));
+        if (up) {
+            log.add("skillrank:" + playerId + ":" + skill.name() + ":" + p.career.skillRank(skill));
+        }
+        return up;
+    }
+
+    // ---- contracts ----
+
+    /** Deterministic offers currently posted at the player's location and world epoch. */
+    public List<Contract> contractOffers(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return new ArrayList<>();
+        }
+        Universe u = universe();
+        StarSystem sys = u.system(p.systemId);
+        Planet body = u.planet(p.systemId, p.planetId);
+        return new ArrayList<>(ContractBoard.offers(seed, p.systemId, p.planetId, contractEpoch(),
+                sys != null ? sys.name : "Helios", body != null ? body.name : "Vesper"));
+    }
+
+    public String contractBlockReason(int playerId, String offerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        Contract offer = ContractBoard.find(contractOffers(playerId), offerId);
+        if (offer == null) {
+            return "Offer expired - check the board";
+        }
+        if (p.career.activeContractCount() >= CareerState.MAX_ACTIVE_CONTRACTS) {
+            return "CONTRACT LOG FULL (" + CareerState.MAX_ACTIVE_CONTRACTS + ")";
+        }
+        if (p.career.contract(offer.id) != null) {
+            return "ALREADY ACCEPTED";
+        }
+        if (Faction.blocksContracts(p.career.rep(offer.faction))) {
+            return "HOSTILE with " + offer.faction.displayName;
+        }
+        return null;
+    }
+
+    public boolean acceptContract(int playerId, String offerId) {
+        Player p = players.get(playerId);
+        if (p == null || p.interior || contractBlockReason(playerId, offerId) != null) {
+            return false;
+        }
+        Contract offer = ContractBoard.find(contractOffers(playerId), offerId);
+        if (offer == null) {
+            return false;
+        }
+        Contract active = offer.copy();
+        active.progress = 0;
+        active.status = Contract.Status.ACTIVE;
+        p.career.contracts().put(active.id, active);
+        log.add("contractaccept:" + playerId + ":" + active.id);
+        return true;
+    }
+
+    public boolean abandonContract(int playerId, String contractId) {
+        Player p = players.get(playerId);
+        if (p == null || contractId == null) {
+            return false;
+        }
+        Contract c = p.career.contracts().remove(contractId);
+        if (c == null) {
+            return false;
+        }
+        c.status = Contract.Status.ABANDONED;
+        p.career.abandonedContracts++;
+        addReputation(playerId, c.faction, -4);
+        log.add("contractabandon:" + playerId + ":" + contractId);
+        return true;
+    }
+
+    public boolean claimContract(int playerId, String contractId) {
+        Player p = players.get(playerId);
+        if (p == null || contractId == null) {
+            return false;
+        }
+        Contract c = p.career.contract(contractId);
+        if (c == null || !c.isComplete()) {
+            return false;
+        }
+        int reward = c.rewardCredits;
+        if (c.type == ContractType.BOUNTY) {
+            reward = Math.round(reward * p.career.background.bountyRewardMult);
+        }
+        p.career.earn(reward);
+        addReputation(playerId, c.faction, c.rewardRep);
+        if (c.rewardItem != null && c.rewardItemCount > 0) {
+            p.addItem(c.rewardItem, c.rewardItemCount);
+        }
+        p.career.completedContracts++;
+        p.career.contracts().remove(contractId);
+        c.status = Contract.Status.CLAIMED;
+        log.add("contractclaim:" + playerId + ":" + contractId + ":" + reward);
+        return true;
+    }
+
+    /** Advances every active contract listening to {@code targetKey}; progress is capped at target. */
+    public boolean progressContracts(int playerId, String targetKey, int amount) {
+        Player p = players.get(playerId);
+        if (p == null || targetKey == null || amount <= 0 || p.career.contracts().isEmpty()) {
+            return false;
+        }
+        boolean any = false;
+        for (Contract c : p.career.contracts().values()) {
+            if (!targetKey.equals(c.targetKey)) {
+                continue;
+            }
+            int before = Math.min(c.progress, c.targetCount);
+            c.progress = Math.min(c.targetCount, c.progress + amount);
+            if (c.progress != before) {
+                any = true;
+                if (c.isComplete() && before < c.targetCount) {
+                    c.status = Contract.Status.COMPLETE;
+                    log.add("contractdone:" + playerId + ":" + c.id);
+                }
+            }
+        }
+        return any;
+    }
+
+    // ---- trade / market / fence / survey ----
+
+    /** Trade goods + contraband currently carried against cargo capacity. */
+    public int tradeCargoUsed(Player p) {
+        if (p == null) {
+            return 0;
+        }
+        int n = 0;
+        for (Item it : Market.tradeable()) {
+            n += p.countItem(it);
+        }
+        return n;
+    }
+
+    /** Effective cargo capacity for trade goods (base + ship bays + background + crew). */
+    public int cargoCapacity(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return 0;
+        }
+        Ship ship = playerShip(playerId);
+        int cap = BASE_CARGO_CAPACITY + (ship != null ? ship.blueprint.stats().cargo : 0)
+                + p.career.background.cargoBonus + p.career.quartermasterCargoBonus();
+        return Math.max(1, cap);
+    }
+
+    public boolean buyGoods(int playerId, Item item, int count) {
+        Player p = players.get(playerId);
+        if (p == null || !Market.isTradeable(item) || Market.isContraband(item) || count < 1 || count > 99) {
+            return false;
+        }
+        int unit = Market.buyPrice(this, playerId, p.systemId, p.planetId, item);
+        long total = (long) unit * count;
+        if (unit <= 0 || total > Integer.MAX_VALUE || !p.career.canAfford((int) total)) {
+            return false;
+        }
+        if (tradeCargoUsed(p) + count > cargoCapacity(playerId)) {
+            return false;
+        }
+        p.career.spend((int) total);
+        p.addItem(item, count);
+        addSkillXp(playerId, Skill.TRADE, 2);
+        log.add("buy:" + playerId + ":" + item.id() + ":" + count + ":" + total);
+        return true;
+    }
+
+    public boolean sellGoods(int playerId, Item item, int count) {
+        Player p = players.get(playerId);
+        if (p == null || !Market.isTradeable(item) || Market.isContraband(item) || count < 1 || count > 99
+                || p.countItem(item) < count) {
+            return false;
+        }
+        int unit = Market.sellPrice(this, playerId, p.systemId, p.planetId, item);
+        long total = (long) unit * count;
+        if (unit <= 0 || total > Integer.MAX_VALUE) {
+            return false;
+        }
+        p.removeItem(item, count);
+        p.career.earn((int) total);
+        addSkillXp(playerId, Skill.TRADE, 6);
+        addReputation(playerId, Faction.FREE_TRADERS, 1);
+        progressContracts(playerId, "trade_units", count);
+        log.add("sell:" + playerId + ":" + item.id() + ":" + count + ":" + total);
+        return true;
+    }
+
+    public boolean fenceGoods(int playerId, Item item, int count) {
+        Player p = players.get(playerId);
+        if (p == null || !Market.isTradeable(item) || count < 1 || count > 99 || p.countItem(item) < count) {
+            return false;
+        }
+        int unit = Market.fencePrice(this, playerId, p.systemId, p.planetId, item);
+        long total = (long) unit * count;
+        if (unit <= 0 || total > Integer.MAX_VALUE) {
+            return false;
+        }
+        boolean contraband = Market.isContraband(item);
+        p.removeItem(item, count);
+        p.career.earn((int) total);
+        addSkillXp(playerId, Skill.SMUGGLING, contraband ? 10 : 4);
+        addReputation(playerId, Faction.BLACKWAKE, 1);
+        if (contraband) {
+            addReputation(playerId, Faction.HELIOS_AUTHORITY, -1);
+            progressContracts(playerId, "smuggling_units", count);
+        }
+        log.add("fence:" + playerId + ":" + item.id() + ":" + count + ":" + total);
+        return true;
+    }
+
+    public boolean sellSurveyData(int playerId, int count) {
+        Player p = players.get(playerId);
+        if (p == null || count < 1 || count > 99 || p.career.surveyData < count) {
+            return false;
+        }
+        int unit = Market.surveyDataPrice(this, playerId);
+        long total = (long) unit * count;
+        if (unit <= 0 || total > Integer.MAX_VALUE) {
+            return false;
+        }
+        p.career.surveyData -= count;
+        p.career.earn((int) total);
+        addSkillXp(playerId, Skill.SURVEY, 6);
+        addReputation(playerId, Faction.FREE_TRADERS, 1);
+        log.add("sellsurvey:" + playerId + ":" + count + ":" + total);
+        return true;
+    }
+
+    /** Scans the player's current world once per character: yields survey data and advances contracts. */
+    public boolean survey(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null || p.interior) {
+            return false;
+        }
+        String key = planetKey(p.systemId, p.planetId);
+        if (p.career.surveyedBodies().contains(key)) {
+            return false;
+        }
+        p.career.surveyedBodies().add(key);
+        int gain = 1 + p.career.background.surveyYieldBonus + p.career.surveyorScanBonus();
+        p.career.surveyData += gain;
+        addSkillXp(playerId, Skill.SURVEY, 10);
+        addReputation(playerId, Faction.FREE_TRADERS, 1);
+        progressContracts(playerId, "survey", 1);
+        log.add("survey:" + playerId + ":" + key + ":" + gain);
+        return true;
+    }
+
+    // ---- smuggling: contraband checkpoint scans ----
+
+    /** Total contraband units carried (crafting inventory + ship hold). */
+    public int contrabandUnits(Player p) {
+        if (p == null) {
+            return 0;
+        }
+        int n = p.countItem(Item.SPICE) + p.countItem(Item.STIMS);
+        Ship ship = playerShip(p.id);
+        if (ship != null) {
+            n += ship.cargo.getOrDefault(Item.SPICE, 0) + ship.cargo.getOrDefault(Item.STIMS, 0);
+        }
+        return n;
+    }
+
+    /** Probability (0.02..0.95) that an outpost checkpoint inspection finds the player's contraband. */
+    public float inspectionChance(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return 0f;
+        }
+        int units = contrabandUnits(p);
+        if (units <= 0) {
+            return 0f;
+        }
+        float risk = Math.min(0.85f, SCAN_BASE_RISK + 0.05f * units);
+        risk *= p.career.background.contrabandDetectionMult;
+        risk *= p.career.smugglingDetectionMult();
+        Ship ship = playerShip(playerId);
+        if (ship != null && ship.blueprint.count(ShipModule.SHIELD_CARGO) > 0) {
+            risk *= SCAN_SHIELD_FACTOR;
+        }
+        return Math.max(0.02f, Math.min(0.95f, risk));
+    }
+
+    /**
+     * Outpost/station scanner checkpoint (called on landing and by the {@code checkpoint} command).
+     * Deterministic from (seed, player, scanCount, worldTime). Contraband found is confiscated with a
+     * fine (credits never go negative) and Authority reputation loss; a clean pass grants Smuggling XP.
+     */
+    public boolean scanAtOutpost(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return false;
+        }
+        Ship ship = playerShip(playerId);
+        if (ship != null && ship.inOrbit) {
+            return false;
+        }
+        CareerState c = p.career;
+        int units = contrabandUnits(p);
+        String msg;
+        if (units <= 0) {
+            c.lastScanResult = CareerState.ScanResult.CLEAN;
+            msg = "CHECKPOINT CLEAR: no contraband aboard.";
+            c.lastScanMessage = msg;
+            log.add("scan:" + playerId + ":clean");
+            c.scanCount++;
+            return false;
+        }
+        float risk = inspectionChance(playerId);
+        Rng rng = new Rng(CareerMath.hash(seed, playerId * 977L + 31L, c.scanCount, (long) Math.floor(worldTime * 1000f)));
+        float roll = rng.nextFloat();
+        c.scanCount++;
+        boolean caught = roll < risk;
+        if (caught) {
+            int fine = Math.min(c.credits, units * SCAN_FINE_PER_UNIT);
+            c.credits -= fine;
+            p.addItem(Item.SPICE, -p.countItem(Item.SPICE));
+            p.addItem(Item.STIMS, -p.countItem(Item.STIMS));
+            for (Item it : new Item[] {Item.SPICE, Item.STIMS}) {
+                if (ship != null && ship.cargo.containsKey(it)) {
+                    ship.cargo.remove(it);
+                }
+            }
+            addReputation(playerId, Faction.HELIOS_AUTHORITY, -8);
+            addSkillXp(playerId, Skill.SMUGGLING, 2);
+            c.lastScanResult = CareerState.ScanResult.CAUGHT;
+            msg = "INSPECTION FAILED: " + units + " contraband confiscated, fined " + fine + " cr.";
+            c.lastScanMessage = msg;
+            log.add("scan:" + playerId + ":caught:" + units + ":" + fine);
+        } else {
+            addSkillXp(playerId, Skill.SMUGGLING, 8);
+            addReputation(playerId, Faction.BLACKWAKE, 1);
+            c.lastScanResult = CareerState.ScanResult.PASSED;
+            msg = "SCANNERS FOOLED: " + units + " contraband slipped past the checkpoint.";
+            c.lastScanMessage = msg;
+            log.add("scan:" + playerId + ":passed:" + units);
+        }
+        return caught;
+    }
+
+    // ---- pirate raids & surface bounties ----
+
+    public String raidBlockReason(int playerId, int npcId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        Ship own = playerShip(playerId);
+        if (own == null || !own.inOrbit) {
+            return "Launch to orbit first";
+        }
+        if (p.seat != Seat.PILOT || p.interior) {
+            return "Take the pilot seat to raid";
+        }
+        if (p.aboardShipId != 0 && p.aboardShipId != own.id) {
+            return "Only the ship's helm can raid";
+        }
+        NpcShip npc = npcShips().get(npcId);
+        if (npc == null || !npc.trader || npc.commandeeredBy >= 0) {
+            return "No trader in range";
+        }
+        if (npc.raidCooldown > 0f) {
+            return String.format(java.util.Locale.ROOT, "LANE ALERT - target cooled off (%.0fs)", npc.raidCooldown);
+        }
+        float[] pose = npcPose(npcId);
+        if (dist3(own.x, own.y, own.z, pose[0], pose[1], pose[2]) > DOCK_RANGE) {
+            return "OUT OF RANGE (" + Math.round(DOCK_RANGE) + " m)";
+        }
+        if (tradeCargoUsed(p) >= cargoCapacity(playerId)) {
+            return "CARGO HOLD FULL (" + tradeCargoUsed(p) + "/" + cargoCapacity(playerId) + ")";
+        }
+        return null;
+    }
+
+    /** Host-validated pirate raid on an NPC trader: steals trade goods and advances RAID contracts. */
+    public boolean raidShipping(int playerId, int npcId) {
+        if (raidBlockReason(playerId, npcId) != null) {
+            return false;
+        }
+        Player p = players.get(playerId);
+        if (p == null) {
+            return false;
+        }
+        NpcShip npc = npcShips().get(npcId);
+        Rng rng = new Rng(CareerMath.hash(seed, playerId * 131L + npcId, raidCount++));
+        int free = Math.max(0, cargoCapacity(playerId) - tradeCargoUsed(p));
+        int want = 2 + rng.nextInt(2) + p.career.background.raidLootBonus;
+        Item[] pool = Market.tradeable();
+        int looted = 0;
+        StringBuilder summary = new StringBuilder();
+        for (int i = 0; i < want && looted < free; i++) {
+            Item it = pool[rng.nextInt(pool.length)];
+            p.addItem(it, 1);
+            looted++;
+            if (summary.length() > 0) {
+                summary.append(',');
+            }
+            summary.append(it.id());
+        }
+        if (looted <= 0) {
+            return false;
+        }
+        npc.raidCooldown = RAID_COOLDOWN;
+        addSkillXp(playerId, Skill.COMBAT, 15);
+        addReputation(playerId, Faction.HELIOS_AUTHORITY, -6);
+        addReputation(playerId, Faction.FREE_TRADERS, -5);
+        addReputation(playerId, Faction.BLACKWAKE, 5);
+        progressContracts(playerId, "raid", 1);
+        log.add("raid:" + playerId + ":" + npcId + ":" + summary);
+        return true;
+    }
+
+    /** Surface bounty hunt: a short host-side cooldown action that pays credits and advances BOUNTY. */
+    public boolean huntSurfaceBounty(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null || p.interior) {
+            return false;
+        }
+        Ship ship = playerShip(playerId);
+        if (ship != null && ship.inOrbit) {
+            return false;
+        }
+        if (p.career.bountyCooldown > 0f) {
+            return false;
+        }
+        int reward = SURFACE_BOUNTY_CREDITS + 5 * p.career.skillRank(Skill.COMBAT);
+        p.career.earn(reward);
+        p.career.bountyCooldown = SURFACE_BOUNTY_COOLDOWN;
+        addSkillXp(playerId, Skill.COMBAT, 12);
+        addReputation(playerId, Faction.HELIOS_AUTHORITY, 2);
+        progressContracts(playerId, "bounty_kills", 1);
+        log.add("surfacebounty:" + playerId + ":" + reward);
+        return true;
+    }
+
+    // ---- crew ----
+
+    public List<CrewMember> crewOffers(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return new ArrayList<>();
+        }
+        List<CrewMember> out = new ArrayList<>();
+        for (CrewMember cm : CrewMarket.offers(seed, p.systemId, p.planetId, contractEpoch())) {
+            boolean alreadyHired = false;
+            for (CrewMember hired : p.career.crew().values()) {
+                if (hired.name.equals(cm.name)) {
+                    alreadyHired = true;
+                    break;
+                }
+            }
+            if (!alreadyHired) {
+                out.add(cm);
+            }
+        }
+        return out;
+    }
+
+    public int maxCrew(int playerId) {
+        return CareerState.BASE_MAX_CREW + (maxBaseTier(playerId) >= 2 ? 1 : 0);
+    }
+
+    public int maxBaseTier(int playerId) {
+        int best = 0;
+        for (PlanetBase base : planetBases.values()) {
+            if (base != null && base.ownerId == playerId) {
+                best = Math.max(best, base.tier);
+            }
+        }
+        return best;
+    }
+
+    public boolean hireCrew(int playerId, int offerIndex) {
+        Player p = players.get(playerId);
+        if (p == null || p.interior) {
+            return false;
+        }
+        List<CrewMember> offers = crewOffers(playerId);
+        if (offerIndex < 0 || offerIndex >= offers.size()) {
+            return false;
+        }
+        if (p.career.crew().size() >= maxCrew(playerId)) {
+            return false;
+        }
+        CrewMember offer = offers.get(offerIndex);
+        if (!p.career.canAfford(offer.hireCost)) {
+            return false;
+        }
+        p.career.spend(offer.hireCost);
+        CrewMember hired = offer.copy();
+        hired.id = p.career.nextCrewId++;
+        hired.hireCost = -1;
+        hired.station = CrewStation.UNASSIGNED;
+        p.career.crew().put(hired.id, hired);
+        addSkillXp(playerId, Skill.ENGINEERING, 5);
+        progressContracts(playerId, "colony", 1);
+        log.add("hire:" + playerId + ":" + hired.id + ":" + hired.name);
+        return true;
+    }
+
+    public boolean fireCrew(int playerId, int crewId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return false;
+        }
+        CrewMember removed = p.career.crew().remove(crewId);
+        if (removed == null) {
+            return false;
+        }
+        log.add("fire:" + playerId + ":" + crewId);
+        return true;
+    }
+
+    public boolean assignCrew(int playerId, int crewId, CrewStation station) {
+        Player p = players.get(playerId);
+        if (p == null || station == null) {
+            return false;
+        }
+        CrewMember crew = p.career.crewById(crewId);
+        if (crew == null) {
+            return false;
+        }
+        if (station != CrewStation.UNASSIGNED) {
+            CrewMember other = p.career.crewAt(station);
+            if (other != null && other.id != crew.id) {
+                other.station = CrewStation.UNASSIGNED;
+            }
+        }
+        crew.station = station;
+        log.add("assign:" + playerId + ":" + crewId + ":" + station.name());
+        return true;
+    }
+
+    // ---- colonist outposts ----
+
+    public int outpostTier(int systemId, int planetId) {
+        PlanetBase base = planetBases.get(planetKey(systemId, planetId));
+        return base == null ? 0 : base.tier;
+    }
+
+    /** Cost of the next outpost upgrade on a planet, or -1 when already at max tier. */
+    public int outpostUpgradeCost(int systemId, int planetId) {
+        int tier = outpostTier(systemId, planetId);
+        return tier >= COLONY_MAX_TIER ? -1 : BASE_UPGRADE_COST * (tier + 1);
+    }
+
+    public boolean upgradeOutpost(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null || p.interior) {
+            return false;
+        }
+        Ship ship = playerShip(playerId);
+        if (ship != null && ship.inOrbit) {
+            return false;
+        }
+        boolean hasOwnStructure = false;
+        for (Structure st : structures.values()) {
+            if (st.ownerId == playerId && st.systemId == p.systemId && st.planetId == p.planetId) {
+                hasOwnStructure = true;
+                break;
+            }
+        }
+        if (!hasOwnStructure) {
+            return false;
+        }
+        int cost = outpostUpgradeCost(p.systemId, p.planetId);
+        if (cost < 0 || !p.career.canAfford(cost)) {
+            return false;
+        }
+        p.career.spend(cost);
+        PlanetBase base = planetBase(p.systemId, p.planetId);
+        if (base.ownerId < 0) {
+            base.ownerId = playerId;
+        }
+        base.tier = Math.min(COLONY_MAX_TIER, base.tier + 1);
+        addSkillXp(playerId, Skill.ENGINEERING, 20);
+        addReputation(playerId, Faction.HELIOS_AUTHORITY, 2);
+        progressContracts(playerId, "colony", 2);
+        log.add("upgradebase:" + playerId + ":" + planetKey(p.systemId, p.planetId) + ":" + base.tier);
+        return true;
+    }
+
+    /** Extra outpost storage from the tier and its founder's colonist/engineering bonuses. */
+    public int outpostBonusStorage(int systemId, int planetId) {
+        PlanetBase base = planetBases.get(planetKey(systemId, planetId));
+        if (base == null) {
+            return 0;
+        }
+        int extra = base.tier * COLONY_STORAGE_PER_TIER;
+        Player owner = base.ownerId >= 0 ? players.get(base.ownerId) : null;
+        if (owner != null) {
+            extra += owner.career.background.outpostStorageBonus + owner.career.outpostStorageBonus();
+        }
+        return extra;
+    }
+
+    /** Outpost production multiplier: tier, founder's Engineering skill and Engineer crew. */
+    public float outpostProductionMultiplier(int systemId, int planetId) {
+        PlanetBase base = planetBases.get(planetKey(systemId, planetId));
+        if (base == null) {
+            return 1f;
+        }
+        float mult = 1f + 0.10f * base.tier;
+        Player owner = base.ownerId >= 0 ? players.get(base.ownerId) : null;
+        if (owner != null) {
+            mult *= owner.career.outpostProductionMult() * owner.career.engineerProductionMult();
+        }
+        return mult;
+    }
+
 
     private static float dist3(float ax, float ay, float az, float bx, float by, float bz) {
         float dx = ax - bx, dy = ay - by, dz = az - bz;
@@ -2132,7 +3047,8 @@ public final class SandboxWorld {
         if (dot < GUNNER_AIM_COS) {
             return false;
         }
-        float damage = st.weaponDamage * power.damageMult() / Math.max(1, st.cannons);
+        float damage = st.weaponDamage * power.damageMult() * owner.career.gunnerDamageMult()
+                * owner.career.combatDamageMult() / Math.max(1, st.cannons);
         float baseCooldown = st.weaponRate > 0f ? Math.max(0.07f, 1f / st.weaponRate) : 0f;
         float rate = power.fireRateMult();
         if (rate <= 0f) {
@@ -2246,6 +3162,9 @@ public final class SandboxWorld {
         p.aboardShipId = captured.id;
         p.seat = Seat.PILOT;
         p.interior = false;
+        addSkillXp(playerId, Skill.COMBAT, 10);
+        addReputation(playerId, Faction.BLACKWAKE, 2);
+        progressContracts(playerId, "bounty_kills", 1); // board & capture bonus
         log.add("commandeer:" + playerId + ":" + npcId + ":" + captured.id);
         return true;
     }
@@ -2388,6 +3307,7 @@ public final class SandboxWorld {
         sb.append("next=").append(nextPlayerId).append(',').append(nextPropId).append(',').append(nextShipId).append(',')
                 .append(nextStructureId).append('\n');
         sb.append("U|1|").append(seed).append('\n');
+        sb.append("time=").append(worldTime).append(',').append(raidCount).append('\n');
         ensureOrbitRaiders();
         sb.append("orbit=").append(orbitTime).append(',').append(orbitKills).append('\n');
         ensureNpcShips();
@@ -2423,6 +3343,7 @@ public final class SandboxWorld {
             if (!p.crafted.isEmpty()) {
                 sb.append("C|").append(p.id).append('|').append(String.join(",", p.crafted)).append('\n');
             }
+            appendCareerRows(sb, p);
         }
         for (Structure st : structures.values()) {
             sb.append("T|").append(st.id).append('|').append(st.ownerId).append('|').append(st.type.name()).append('|')
@@ -2447,7 +3368,7 @@ public final class SandboxWorld {
         for (Map.Entry<String, PlanetBase> world : new java.util.TreeMap<>(planetBases).entrySet()) {
             PlanetBase base = world.getValue();
             if (base == null || (base.buffer == 0 && base.storageTotal() == 0 && base.carry == 0f
-                    && base.simulatedSeconds == 0f && base.bufferItem == null)) {
+                    && base.simulatedSeconds == 0f && base.bufferItem == null && base.tier == 0 && base.ownerId < 0)) {
                 continue;
             }
             String[] sp = world.getKey().split(":");
@@ -2463,7 +3384,8 @@ public final class SandboxWorld {
             sb.append("B|").append(sp[0]).append('|').append(sp[1]).append('|')
                     .append(base.bufferItem == null ? "-" : base.bufferItem.id()).append('|')
                     .append(base.buffer).append('|').append(base.carry).append('|')
-                    .append(base.simulatedSeconds).append('|').append(inv).append('\n');
+                    .append(base.simulatedSeconds).append('|').append(inv).append('|')
+                    .append(base.tier).append('|').append(base.ownerId).append('\n');
         }
         for (Map.Entry<Integer, Map<Integer, AsteroidNode>> fieldEn : new java.util.TreeMap<>(asteroidFields).entrySet()) {
             for (AsteroidNode a : new java.util.TreeMap<>(fieldEn.getValue()).values()) {
@@ -2504,6 +3426,68 @@ public final class SandboxWorld {
             }
         }
         return sb.toString();
+    }
+
+    private static String cleanField(String s) {
+        return s == null ? "" : s.replace("|", "/").replace("\n", " ").replace(",", ";").trim();
+    }
+
+    /** v0.9 optional career rows (E/F/Y/Q/H) appended per player; legacy loaders ignore them. */
+    private static void appendCareerRows(StringBuilder sb, Player p) {
+        CareerState c = p.career;
+        StringBuilder surveyed = new StringBuilder();
+        for (String key : c.surveyedBodies()) {
+            if (surveyed.length() > 0) {
+                surveyed.append(',');
+            }
+            surveyed.append(key);
+        }
+        StringBuilder outcomes = new StringBuilder();
+        for (String key : c.questOutcomes()) {
+            if (outcomes.length() > 0) {
+                outcomes.append(',');
+            }
+            outcomes.append(key);
+        }
+        sb.append("E|").append(p.id).append('|').append(Math.max(0, c.credits)).append('|')
+                .append(c.background.name()).append('|').append(c.backgroundChosen ? 1 : 0).append('|')
+                .append(c.surveyData).append('|').append(c.completedContracts).append('|')
+                .append(c.abandonedContracts).append('|').append(c.scanCount).append('|')
+                .append(c.lastScanResult.name()).append('|').append(c.nextCrewId).append('|')
+                .append(surveyed.length() == 0 ? "-" : surveyed).append('|')
+                .append(outcomes.length() == 0 ? "-" : outcomes).append('|')
+                .append(cleanField(c.lastScanMessage)).append('\n');
+        sb.append("F|").append(p.id);
+        for (Faction f : Faction.values()) {
+            sb.append('|').append(c.rep(f));
+        }
+        sb.append('\n');
+        sb.append("Y|").append(p.id).append('|');
+        boolean firstSkill = true;
+        for (Skill s : Skill.values()) {
+            if (!firstSkill) {
+                sb.append(',');
+            }
+            firstSkill = false;
+            sb.append(c.skillXp(s));
+        }
+        sb.append('\n');
+        for (Contract ct : c.contracts().values()) {
+            sb.append("Q|").append(p.id).append('|').append(ct.id).append('|')
+                    .append(ct.type == null ? "-" : ct.type.name()).append('|')
+                    .append(ct.faction == null ? "-" : ct.faction.name()).append('|')
+                    .append(cleanField(ct.title)).append('|').append(cleanField(ct.description)).append('|')
+                    .append(ct.targetKey == null ? "-" : ct.targetKey).append('|').append(ct.targetCount).append('|')
+                    .append(ct.progress).append('|').append(ct.rewardCredits).append('|').append(ct.rewardRep).append('|')
+                    .append(ct.rewardItem == null ? "-" : ct.rewardItem.id()).append('|').append(ct.rewardItemCount).append('|')
+                    .append(ct.epoch).append('|').append(ct.systemId).append('|').append(ct.planetId).append('|')
+                    .append(ct.status == null ? Contract.Status.ACTIVE.name() : ct.status.name()).append('\n');
+        }
+        for (CrewMember cm : c.crew().values()) {
+            sb.append("H|").append(p.id).append('|').append(cm.id).append('|').append(cleanField(cm.name)).append('|')
+                    .append(cm.station == null ? CrewStation.UNASSIGNED.name() : cm.station.name()).append('|')
+                    .append(cm.level).append('|').append(cm.wage).append('\n');
+        }
     }
 
     public static SandboxWorld load(String text) {
@@ -2647,7 +3631,7 @@ public final class SandboxWorld {
                         }
                     }
                 } else if (line.startsWith("B|")) {
-                    String[] p = line.split("\\|", 8);
+                    String[] p = line.split("\\|", 10);
                     if (p.length >= 7) {
                         int sys = Integer.parseInt(p[1].trim()), body = Integer.parseInt(p[2].trim());
                         PlanetBase base = w.planetBase(sys, body);
@@ -2655,6 +3639,12 @@ public final class SandboxWorld {
                         base.buffer = Integer.parseInt(p[4].trim());
                         base.carry = Float.parseFloat(p[5]);
                         base.simulatedSeconds = Float.parseFloat(p[6]);
+                        if (p.length >= 9) {
+                            base.tier = Math.max(0, Math.min(COLONY_MAX_TIER, Integer.parseInt(p[8].trim())));
+                        }
+                        if (p.length >= 10) {
+                            base.ownerId = Integer.parseInt(p[9].trim());
+                        }
                         if (p.length >= 8 && !p[7].isEmpty()) {
                             for (String token : p[7].split(",")) {
                                 String[] kv = token.split(":", 2);
@@ -2779,6 +3769,128 @@ public final class SandboxWorld {
                                     s.cargo.put(it, Integer.parseInt(kv[1]));
                                 }
                             }
+                        }
+                    }
+                } else if (line.startsWith("time=")) {
+                    String[] p = line.substring(5).split(",");
+                    if (p.length >= 1) {
+                        w.worldTime = Math.max(0f, Float.parseFloat(p[0].trim()));
+                    }
+                    if (p.length >= 2) {
+                        w.raidCount = Math.max(0, Integer.parseInt(p[1].trim()));
+                    }
+                } else if (line.startsWith("E|")) {
+                    String[] p = line.split("\\|", 14);
+                    Player pl = w.players.get(Integer.parseInt(p[1].trim()));
+                    if (pl != null && p.length >= 4) {
+                        CareerState c = pl.career;
+                        c.credits = Math.max(0, Integer.parseInt(p[2].trim()));
+                        Background bg = Background.parse(p[3]);
+                        c.background = bg != null ? bg : Background.TRADER;
+                        if (p.length >= 5) {
+                            c.backgroundChosen = p[4].trim().equals("1");
+                        }
+                        if (p.length >= 6) {
+                            c.surveyData = Math.max(0, Integer.parseInt(p[5].trim()));
+                        }
+                        if (p.length >= 7) {
+                            c.completedContracts = Math.max(0, Integer.parseInt(p[6].trim()));
+                        }
+                        if (p.length >= 8) {
+                            c.abandonedContracts = Math.max(0, Integer.parseInt(p[7].trim()));
+                        }
+                        if (p.length >= 9) {
+                            c.scanCount = Math.max(0, Integer.parseInt(p[8].trim()));
+                        }
+                        if (p.length >= 10) {
+                            try {
+                                c.lastScanResult = CareerState.ScanResult.valueOf(p[9].trim());
+                            } catch (IllegalArgumentException ignored) {
+                                c.lastScanResult = CareerState.ScanResult.NONE;
+                            }
+                        }
+                        if (p.length >= 11) {
+                            c.nextCrewId = Math.max(1, Integer.parseInt(p[10].trim()));
+                        }
+                        if (p.length >= 12 && !"-".equals(p[11].trim()) && !p[11].isEmpty()) {
+                            for (String key : p[11].split(",")) {
+                                if (!key.isBlank()) {
+                                    c.surveyedBodies().add(key.trim());
+                                }
+                            }
+                        }
+                        if (p.length >= 13 && !"-".equals(p[12].trim()) && !p[12].isEmpty()) {
+                            for (String key : p[12].split(",")) {
+                                if (!key.isBlank()) {
+                                    c.questOutcomes().add(key.trim());
+                                }
+                            }
+                        }
+                        if (p.length >= 14) {
+                            c.lastScanMessage = p[13];
+                        }
+                    }
+                } else if (line.startsWith("F|")) {
+                    String[] p = line.split("\\|", 5);
+                    Player pl = w.players.get(Integer.parseInt(p[1].trim()));
+                    if (pl != null && p.length >= 5) {
+                        for (int i = 0; i < Faction.values().length && i + 2 < p.length; i++) {
+                            pl.career.setRep(Faction.values()[i], Integer.parseInt(p[i + 2].trim()));
+                        }
+                    }
+                } else if (line.startsWith("Y|")) {
+                    String[] p = line.split("\\|", 3);
+                    Player pl = w.players.get(Integer.parseInt(p[1].trim()));
+                    if (pl != null && p.length >= 3 && !p[2].isEmpty()) {
+                        String[] xp = p[2].split(",");
+                        for (int i = 0; i < Skill.values().length && i < xp.length; i++) {
+                            pl.career.setSkillXp(Skill.values()[i], Integer.parseInt(xp[i].trim()));
+                        }
+                    }
+                } else if (line.startsWith("Q|")) {
+                    String[] p = line.split("\\|", 18);
+                    Player pl = w.players.get(Integer.parseInt(p[1].trim()));
+                    if (pl != null && p.length >= 18) {
+                        Contract ct = new Contract();
+                        ct.id = p[2];
+                        ct.type = ContractType.parse(p[3]);
+                        ct.faction = Faction.parse(p[4]);
+                        ct.title = p[5];
+                        ct.description = p[6];
+                        ct.targetKey = "-".equals(p[7]) ? "" : p[7];
+                        ct.targetCount = Math.max(1, Integer.parseInt(p[8].trim()));
+                        ct.progress = Math.max(0, Integer.parseInt(p[9].trim()));
+                        ct.rewardCredits = Math.max(0, Integer.parseInt(p[10].trim()));
+                        ct.rewardRep = Integer.parseInt(p[11].trim());
+                        ct.rewardItem = "-".equals(p[12].trim()) || p[12].isEmpty() ? null : itemById(p[12].trim());
+                        ct.rewardItemCount = Math.max(0, Integer.parseInt(p[13].trim()));
+                        ct.epoch = Integer.parseInt(p[14].trim());
+                        ct.systemId = Integer.parseInt(p[15].trim());
+                        ct.planetId = Integer.parseInt(p[16].trim());
+                        try {
+                            ct.status = Contract.Status.valueOf(p[17].trim());
+                        } catch (IllegalArgumentException ignored) {
+                            ct.status = Contract.Status.ACTIVE;
+                        }
+                        if (ct.type != null && !ct.id.isBlank()) {
+                            pl.career.contracts().put(ct.id, ct);
+                        }
+                    }
+                } else if (line.startsWith("H|")) {
+                    String[] p = line.split("\\|", 7);
+                    Player pl = w.players.get(Integer.parseInt(p[1].trim()));
+                    if (pl != null && p.length >= 7) {
+                        CrewMember cm = new CrewMember();
+                        cm.id = Integer.parseInt(p[2].trim());
+                        cm.name = p[3];
+                        CrewStation st = CrewStation.parse(p[4]);
+                        cm.station = st != null ? st : CrewStation.UNASSIGNED;
+                        cm.level = Math.max(1, Math.min(3, Integer.parseInt(p[5].trim())));
+                        cm.wage = Math.max(1, Integer.parseInt(p[6].trim()));
+                        cm.hireCost = -1;
+                        if (cm.id > 0) {
+                            pl.career.crew().put(cm.id, cm);
+                            pl.career.nextCrewId = Math.max(pl.career.nextCrewId, cm.id + 1);
                         }
                     }
                 } else if (line.startsWith("U|")) {

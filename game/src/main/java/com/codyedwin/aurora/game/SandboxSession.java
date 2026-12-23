@@ -419,6 +419,10 @@ public final class SandboxSession implements SharedOrbitLink {
             if (world.stepOutposts(dt)) {
                 hostDirty = true;
             }
+            // v0.9 career clock: contract-board rotation, crew wages and bounty cooldowns.
+            if (world.stepCareer(dt)) {
+                hostDirty = true;
+            }
             boolean orbitActive = false;
             for (SandboxWorld.Ship ship : world.ships().values()) {
                 if (ship.inOrbit) {
@@ -757,6 +761,11 @@ public final class SandboxSession implements SharedOrbitLink {
     }
 
     @Override
+    public int localPlayerId() {
+        return localPlayerId;
+    }
+
+    @Override
     public LocalState localState() {
         if (world == null) {
             return null;
@@ -874,6 +883,19 @@ public final class SandboxSession implements SharedOrbitLink {
         for (int i = 0; i < st.tradeAffordable.length && i < TradeOffer.values().length; i++) {
             st.tradeAffordable[i] = TradeOffer.values()[i].canAfford(p);
         }
+        // v0.9 career state for the Career/Crew/Market screens and HUD (host snapshot on clients).
+        st.career = p.career.copy();
+        st.contrabandRisk = world.inspectionChance(localPlayerId);
+        st.tradeCargoUsed = world.tradeCargoUsed(p);
+        st.tradeCargoCapacity = world.cargoCapacity(localPlayerId);
+        StringBuilder contractLine = new StringBuilder();
+        for (com.codyedwin.aurora.sandbox.Contract ct : p.career.contracts().values()) {
+            if (contractLine.length() > 0) {
+                contractLine.append("  |  ");
+            }
+            contractLine.append(ct.title).append(" ").append(ct.progressLabel());
+        }
+        st.activeContractLine = contractLine.toString();
         return st;
     }
 
