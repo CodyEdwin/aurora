@@ -49,6 +49,10 @@ public final class OrbitSession implements Disposable {
     private final FontAtlas boldFont;
     private final String lobbyCode;
     private final SharedOrbitLink link;
+    private final int cockpitFrameTexture;
+    private boolean cockpitView;
+    private final Vector3 camLocal = new Vector3();
+    private final List<OrbitHud.Blip> radarBlips = new ArrayList<>();
     private final List<OrbitTarget> targetViews = new ArrayList<>();
     private final List<OrbitTarget> internalTargets = new ArrayList<>();
     /** Optional touch overlay source (Android); drawn over the HUD while visible. */
@@ -90,9 +94,25 @@ public final class OrbitSession implements Disposable {
         this.ui = new UiBatch(renderer.shaders());
         this.font = FontAtlas.load("ui_font");
         this.boldFont = FontAtlas.load("ui_font_bold");
+        this.cockpitFrameTexture = content.uiTexture("cockpit_frame").handle();
         camYaw = sim.yawDeg;
         camPitch = sim.pitchDeg;
         camRoll = sim.rollDeg;
+    }
+
+    /** True while flying from the first-person cockpit instead of the third-person chase camera. */
+    public boolean isCockpitView() {
+        return cockpitView;
+    }
+
+    public void setCockpitView(boolean cockpit) {
+        this.cockpitView = cockpit;
+    }
+
+    /** Switches between chase camera and first-person cockpit; returns the new state. */
+    public boolean toggleCockpitView() {
+        cockpitView = !cockpitView;
+        return cockpitView;
     }
 
     /**
@@ -332,9 +352,9 @@ public final class OrbitSession implements Disposable {
     /** Fills the render scene with space, planet, station, asteroids, ship, raiders and FX. */
     public void populateScene(RenderScene scene, float dt) {
         if (link != null) {
-            sceneBuilder.populate(sim, scene, visibleRemote, targetViews);
+            sceneBuilder.populate(sim, scene, visibleRemote, targetViews, cockpitView);
         } else {
-            sceneBuilder.populate(sim, scene, null, null);
+            sceneBuilder.populate(sim, scene, null, null, cockpitView);
         }
         for (Fx p : fx) {
             float f = Math.max(0f, p.life / p.maxLife);
@@ -344,6 +364,40 @@ public final class OrbitSession implements Disposable {
     }
 
     private void updateCamera(float dt) {
+        Camera cam = lastCamera;
+        if (cockpitView) {
+            // First-person pilot seat: tighter look tracking so steering feels direct, ship roll
+            // carried into the horizon, throttle/boost FOV kick and subtle engine/turbulence shake.
+            camYaw = Easing.damp(camYaw, sim.yawDeg, 12f, dt);
+            camPitch = Easing.damp(camPitch, sim.pitchDeg, 12f, dt);
+            camRoll = Easing.damp(camRoll, sim.rollDeg, 9f, dt);
+            float targetFov = 72f + sim.throttle * 6f + (sim.boosting ? 9f : 0f);
+            camFov = Easing.damp(camFov, targetFov, 5f, dt);
+            float t = sim.time;
+            float spd = Math.min(1f, sim.speed / Math.max(1f, sim.maxSpeed));
+            float hit = sim.hitCooldown > 0.75f ? Math.min(1f, (sim.hitCooldown - 0.75f) / 0.6f) : 0f;
+            float amp = 1f + (sim.boosting ? 1.8f : 0f) + hit * 5.5f;
+            float shakeRoll = ((float) Math.sin(t * 37f) * 0.22f * spd + (float) Math.sin(t * 15.7f) * 0.08f) * amp
+                    + (float) Math.sin(t * 61f) * hit * 0.9f;
+            float shakeYaw = ((float) Math.sin(t * 29f + 0.7f) * 0.13f * spd + (float) Math.sin(t * 12.3f) * 0.06f) * amp;
+            float shakePitch = ((float) Math.sin(t * 33f + 1.9f) * 0.11f * spd) * amp;
+            camRot.idt().rotate(Vector3.Y, -camYaw + shakeYaw).rotate(Vector3.X, camPitch + shakePitch).rotate(Vector3.Z, camRoll + shakeRoll);
+            camRot.getRotation(camQuat, true);
+            if (cam == null) {
+                return;
+            }
+            cam.rotation.set(camQuat);
+            cam.forward(fwd);
+            cam.up(up);
+            // Seat position in ship-local space: slightly above and behind the cockpit centre.
+            float bob = (float) Math.sin(t * 23f) * 0.014f * spd + (float) Math.sin(t * 47f + 0.4f) * 0.008f * (sim.boosting ? 2f : 1f);
+            camLocal.set(0f, 0.62f + bob + hit * 0.03f * (float) Math.sin(t * 54f), 0.18f);
+            cam.position.set(sim.position).add(camLocal.mul(camRot));
+            cam.fovDeg = camFov;
+            cam.near = 0.08f;
+            cam.far = 14000f;
+            return;
+        }
         camYaw = Easing.damp(camYaw, sim.yawDeg, 6f, dt);
         camPitch = Easing.damp(camPitch, sim.pitchDeg, 6f, dt);
         camRoll = Easing.damp(camRoll, sim.rollDeg, 5f, dt);
@@ -351,7 +405,6 @@ public final class OrbitSession implements Disposable {
         camFov = Easing.damp(camFov, targetFov, 4f, dt);
         camRot.idt().rotate(Vector3.Y, -camYaw).rotate(Vector3.X, camPitch).rotate(Vector3.Z, camRoll);
         camRot.getRotation(camQuat, true);
-        Camera cam = lastCamera;
         if (cam == null) {
             return;
         }
@@ -431,7 +484,24 @@ public final class OrbitSession implements Disposable {
             }
             hudTargets = internalTargets;
         }
-        hud.render(ui, font, boldFont, sim, hudTargets, w, h, s, time, projector, lobbyCode, dockHint);
+        if (cockpitView) {
+            // Radar contacts: raiders/targets in red, remote crew ships in cyan, dock beacon green.
+            radarBlips.clear();
+            for (OrbitTarget rd : hudTargets) {
+                if (rd != null && rd.alive) {
+                    radarBlips.add(new OrbitHud.Blip(rd.x, rd.z, Palette.RED[0], Palette.RED[1], Palette.RED[2]));
+                }
+            }
+            if (link != null) {
+                for (SharedOrbitLink.RemoteShip rs : visibleRemote) {
+                    radarBlips.add(new OrbitHud.Blip(rs.x, rs.z, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2]));
+                }
+            }
+            radarBlips.add(new OrbitHud.Blip(OrbitSimulation.DOCK_POS.x, OrbitSimulation.DOCK_POS.z, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2]));
+            hud.renderCockpit(ui, font, boldFont, sim, hudTargets, cockpitFrameTexture, w, h, s, time, projector, lobbyCode, dockHint, radarBlips);
+        } else {
+            hud.render(ui, font, boldFont, sim, hudTargets, w, h, s, time, projector, lobbyCode, dockHint);
+        }
         // Remote player ship name tags (shared orbit).
         if (link != null) {
             float[] pt = new float[2];
@@ -460,7 +530,7 @@ public final class OrbitSession implements Disposable {
         camYaw = sim.yawDeg;
         camPitch = sim.pitchDeg;
         camRoll = sim.rollDeg;
-        camFov = 66f + sim.throttle * 8f;
+        camFov = (cockpitView ? 72f : 66f) + sim.throttle * 8f;
     }
 
     @Override

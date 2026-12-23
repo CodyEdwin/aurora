@@ -96,6 +96,17 @@ public final class OrbitScene {
      */
     public void populate(OrbitSimulation sim, RenderScene scene, List<SharedOrbitLink.RemoteShip> remoteShips,
                          List<OrbitTarget> targets) {
+        populate(sim, scene, remoteShips, targets, false);
+    }
+
+    /**
+     * Same as {@link #populate(OrbitSimulation, RenderScene, List, List)} with an option to hide the
+     * local ship exterior (first-person cockpit view: the camera sits inside the cockpit, so drawing
+     * the hull around it would clip through the canopy). Remote ships, raiders, station, planet and
+     * asteroids are unaffected.
+     */
+    public void populate(OrbitSimulation sim, RenderScene scene, List<SharedOrbitLink.RemoteShip> remoteShips,
+                         List<OrbitTarget> targets, boolean hideLocalShip) {
         configureEnvironment(scene.environment);
         // Planet Vesper: unit sphere GLB scaled to the simulation's planet radius.
         tmpMat.idt().translate(OrbitSimulation.PLANET_CENTER)
@@ -119,9 +130,11 @@ public final class OrbitScene {
                     .scl(a.scale * 1.05f);
             scene.draw(asteroidModel, tmpMat);
         }
-        // Player ship assembled from the blueprint grid.
-        shipTransform(sim, shipMat);
-        drawShip(sim.blueprint, shipMat, scene);
+        // Player ship assembled from the blueprint grid (hidden in first-person cockpit view).
+        if (!hideLocalShip) {
+            shipTransform(sim, shipMat);
+            drawShip(sim.blueprint, shipMat, scene);
+        }
         // Remote players' ships in orbit (assembled from their blueprints at replicated poses).
         if (remoteShips != null) {
             for (int i = 0; i < remoteShips.size(); i++) {

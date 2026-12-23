@@ -141,3 +141,29 @@ See docs/WORLD.md.
 - **Roadmap:** docs/ROADMAP.md now carries the Starfield-inspired "Living Universe" north star (v0.6 cockpit/interiors/
   docking, v0.7 procedural star systems/multi-planet/outposts, v0.8 paths/credits/factions/contracts/smuggling/
   bounty hunting, P2P hosting + community tooling).
+
+## v0.6.0 additions — first-person cockpit view
+- **`tools/assetgen/UiGen`**: procedural cockpit canopy frame renderer (Java2D → 1600x720 ARGB PNG
+  `generated/ui/cockpit_frame.png`): transparent canopy window with glass lip/reflections, gunmetal A-pillars with
+  cyan conduit strips/rivets/caution chevrons, sensor brow, dashboard with light strip, raised binnacle hood and three
+  recessed instrument wells at shared design coordinates (speed 610,596; throttle 990,596; radar 1320,614) inside the
+  16:9-safe centre (x 160..1440). Wired into `Main` ui scope; guarded by `CockpitFrameTest`.
+- **`game/Content`**: `uiTexture(name)` loads/caches generated UI PNGs as clamped, mipmapped `GpuTexture`s (disposed
+  with Content).
+- **`game/OrbitScene`**: `populate(..., boolean hideLocalShip)` skips drawing the local blueprint hull in cockpit mode
+  while remote ships, raiders, station, planet, asteroids and FX still draw.
+- **`engine/ui/OrbitHud`**: cockpit constants + pure geometry helpers (`cockpitFrameUv`, `cockpitDesignX/Y`,
+  `cockpitScaleX`, `viewButtonRect/At`, `Blip`); `renderCockpit(...)` composites the frame and live instruments
+  (speed/throttle dials with arcs + needles, boost arc, heading recess, hull/shield/weapon console, 700 m heading-up
+  radar with blips, ship/score/lobby text, reticle, target brackets, dock marker/prompt, damage warning, hint);
+  `drawViewButton` shown in both views; chase hints mention `V cockpit`.
+- **`game/OrbitSession`**: `cockpitView` state + `isCockpitView/setCockpitView/toggleCockpitView`; cockpit camera in
+  `updateCamera` (seat-local offset rotated by ship orientation, faster damping, FOV 72→87 with throttle/boost, speed/
+  boost/hit shake + bob, near 0.08); `populateScene` passes `cockpitView` as hideLocalShip; `drawHud` builds radar
+  blips (targets red, remote ships cyan, dock green) and calls `renderCockpit` in cockpit mode; `snapCamera` resets the
+  right FOV base.
+- **`game/StarfallGame`**: `cockpitPreferred` loaded/saved via `Gdx.app.getPreferences("starfall")`; `toggleOrbitView`;
+  `V` in ORBIT; tappable view-button check in ORBIT `touchDown` before `OrbitTouchInput`; new `orbit_cockpit` harness
+  script (deterministic pose near station/asteroids/raiders; adds gallery image).
+- **Tests:** `tools/assetgen/CockpitFrameTest` and `UiLogicTest.cockpitFrameUvDesignMappingAndViewButtonGeometry`
+  (112 tests total). No shader or network protocol changes.

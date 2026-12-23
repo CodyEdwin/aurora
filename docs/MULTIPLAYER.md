@@ -1,4 +1,4 @@
-# Multiplayer — Sandbox Protocol (v0.5.0)
+# Multiplayer — Sandbox Protocol (v0.6.0)
 
 Starfall turns the game into a **multiplayer sandbox**: host a shared Vesper world (and now a shared Vesper Orbit)
 and let friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via
@@ -148,6 +148,9 @@ background and lists `host  port  world  players/capacity  code`.
 
 - Passphrases gate lobby entry but traffic is not encrypted; there is no hosted public relay or community server
   browser yet (self-host `tools:relay` + `relay.txt`).
+- The v0.6.0 first-person cockpit view is purely client-side presentation over the same shared orbit simulation
+  (no protocol change): each player can independently fly in chase or cockpit view and still sees remote ships, shared
+  raiders, brackets and name tags in both views.
 - Orbit positions are replicated in 10 Hz snapshots and smoothed on receivers; there is no client-side prediction of
   your own ship (local flight is simulated locally and only its pose is published). Raider AI does not attack players
   in shared mode yet (co-op target practice with patrol/respawn/kill counter).

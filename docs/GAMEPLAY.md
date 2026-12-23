@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v0.5.0)
+# Starfall: Helios Reach — Gameplay (v0.6.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -66,6 +66,14 @@ In a sandbox: `B` opens the shipyard grid builder (`LMB` place, `RMB` remove/ref
 Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` pulse cannons, HUD with hull/shield/boost/speed,
 raider brackets + LOCK, dock marker. The legacy on-foot quest loop remains available through the scripted harness
 (`--script hud|combat|scanner|inventory|pause|victory|death`) and its simulation code is unchanged.
+
+## v0.6.0 Cockpit view — Starfield-style first-person flight — see docs/SANDBOX.md and docs/RENDERING.md
+In Vesper Orbit press `V` (or tap the top-right CHASE/COCKPIT button) to switch from the chase camera to a seated
+first-person cockpit. A generated canopy frame (pillars, brow, console, instrument wells) overlays the live 3D view;
+the instrument wells show a speed dial, throttle/boost dial, heading, hull/shield/weapon console, and a 700 m heading-up
+radar; the canopy window carries brackets/LOCK, dock prompt, kills, reticle and damage flashes. The camera adds
+throttle/boost FOV kick and engine/turbulence/hit shake; the preference is remembered. Chase view remains one key/tap
+away and is the default for existing saves.
 
 ## v0.5.0 From Scratch — survival crafting, starbases & simple ship assembly — see docs/SANDBOX.md
 The default sandbox is now a survival progression: gather raw resources with `E` at 21 hand-gather nodes around Helios

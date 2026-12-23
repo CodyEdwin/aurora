@@ -25,11 +25,13 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   Locker + Solar Array + Habitat Pod + Starbase Core placed in the world, simple 8-system STARBASE SHIPWORKS with
   live hangar bay and crafted kits, launch gating on flight readiness, host-authoritative multiplayer replication,
   Android touch controls + on-foot CRAFT/SHIPWORKS buttons, gallery 24 images, 110 tests, APK 0.5.0 (versionCode 6).
-- **v0.6.0 — Cockpit & Living Ship (next).**
-  - *First-person cockpit view:* `V`/`C` toggles between chase camera and a pilot-seat camera (camera at cockpit
-    position, subtle head-drift/g-force shake, FOV kick), with a bespoke procedural cockpit overlay: canopy frame and
-    struts, dashboard gauges (speed/throttle/hull/shield/boost/power), radar/compass strip, weapon heat/cooldown,
-    target lead reticle, cockpit glass reflections; same physics and HUD data as chase view; touch button + knob.
+- **v0.6.0 (this release) — Cockpit View.** Starfield-style first-person pilot seat: procedural 1600x720 canopy
+  frame (pillars, cyan conduits, brow sensor, dashboard, binnacle, instrument wells, glass lips), live speed/throttle
+  dials with needles and boost arc, heading recess, hull/shield/weapon console, heading-up 700 m radar blips, target
+  brackets/LOCK, dock prompts, damage warnings, cockpit camera with throttle/boost FOV kick and speed/boost/hit shake,
+  `V` key + tappable CHASE/COCKPIT button with remembered preference, deterministic `orbit_cockpit` gallery shot,
+  `CockpitFrameTest` + `UiLogicTest` cockpit geometry tests; 112 tests total. (Interiors/docking/power moved to v0.7.0.)
+- **v0.7.0 — Living Ship (next).**
   - *Walk-around ship interior:* `F` unbuckles from the pilot seat into a first-person cabin view (cockpit, reactor
     corridor, cargo hold rooms assembled from the installed modules, landing gear/hangar pad view) while the ship keeps
     coasting in orbit; sit back down to fly. Simple walk/collide inside a procedural interior module; shows crew and
@@ -39,7 +41,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
     multi-crew pilot/gunner seats.
   - *Ship systems depth:* power allocation (engines/weapons/shields/grav drive), weapon groups, hull/shield readouts
     in both views; advanced ship workshop stays optional beneath the simple STARBASE SHIPWORKS flow.
-- **v0.7.0 — Procedural Frontier.**
+- **v0.8.0 — Procedural Frontier.**
   - Seeded `StarSystem`/`Universe` (3–5 systems, each 2–5 planets + moons + asteroid belts, resource/atmosphere/hazard
     profiles) derived from the world seed; star map with scan/survey info; grav-drive jump range from reactor/grav
     modules.
@@ -48,7 +50,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
     orbit with the ship mining laser feeding refined resources.
   - Outposts v2: extractors that produce while you are away (step on host / catch-up on load), storage, cargo links,
     solar power management; ships can land at a planet base.
-- **v0.8.0 — Paths & Paychecks (play your way).**
+- **v0.9.0 — Paths & Paychecks (play your way).**
   - Credits/economy, background + traits chosen at start (small, meaningful modifiers: e.g. Bounty Hunter, Scrapper,
     Smuggler, Explorer, Settler, Trader).
   - Contract boards at outposts/stations: **Bounty Hunter** (hunt raider captains in space or surface bounties, board
@@ -63,7 +65,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   - Authored/CC0 PBR assets + cockpit/interior models, TAA, clustered lights, ASTC/ETC2 mobile textures, device
     benchmark suite, moddable data files for recipes/items/contracts.
 
-### Near-term technical notes for v0.6.0
+### Near-term technical notes for v0.7.0 (Living Ship)
 - Orbit camera/rendering: add `CockpitView` presentation layer in `OrbitSession` (camera local pose = cockpit module
   position + look deltas, no ship model near-plane clipping, FX origin adjusted, weapon tracers from cockpit), with
   `OrbitHud` cockpit skin drawn from pure geometry in `engine:ui` (tested hit/geometry and view toggles). Keep chase cam
@@ -168,14 +170,17 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
   co-op raiders, pose uploads, shared hits/kills, dock flags), live parked ship preview above the pad + shipyard
   HANGAR VIEW bay camera, CONTINUE SANDBOX + host lobby `L` snapshot loading (legacy-compatible), Android orbit touch
   controls + HUD overlay, snapshot/API tests, docs, gallery & APK refresh.
-- **v0.5.0 (this release) — From Scratch**: survival gathering → 24-recipe crafting chain → starbases → simple
+- **v0.5.0 — From Scratch**: survival gathering → 24-recipe crafting chain → starbases → simple
   STARBASE SHIPWORKS ship assembly from crafted kits, launch gating, multiplayer replication, touch UI fixes, 24-image
   gallery, 110 tests, APK 0.5.0 (versionCode 6).
-- **v0.6.0 — Cockpit & Living Ship**: first-person cockpit view, walk-around ship interiors, docking/boarding/
-  commandeering, power allocation and multi-crew ships.
-- **v0.7.0 — Procedural Frontier**: seeded star systems, planet scanning, grav jumps, procedural surface sites,
+- **v0.6.0 (this release) — Cockpit View**: Starfield-style first-person cockpit with procedural canopy frame, live
+  gauges/radar/brackets, seated camera with shake/FOV kick, keyboard + touch toggle, 25-image gallery, 112 tests,
+  APK 0.6.0 (versionCode 7).
+- **v0.7.0 — Living Ship**: walk-around ship interiors while coasting in orbit, docking/boarding/commandeering,
+  power allocation, multi-crew ships.
+- **v0.8.0 — Procedural Frontier**: seeded star systems, planet scanning, grav jumps, procedural surface sites,
   asteroid mining, outposts with extractors/cargo links.
-- **v0.8.0 — Paths & Paychecks**: credits, backgrounds/traits, contracts & factions (bounty hunter, smuggler,
+- **v0.9.0 — Paths & Paychecks**: credits, backgrounds/traits, contracts & factions (bounty hunter, smuggler,
   explorer, trader, pirate, colonist), contraband scans, crew, use-based skills.
 
 ## Known limitations of v0.1.0

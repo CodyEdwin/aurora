@@ -131,13 +131,26 @@ eight system cards on the left, a detail pane in the middle, and the live **HANG
 - Legacy grid ships (v0.3/v0.4 saves) still load and fly unchanged; the legacy `build:`/`unbuild:` commands and
   `shipstarter` are now creative-only so survival cannot bypass crafting.
 
-### 5. Fly, gather in orbit and share
+### 5. Fly from the cockpit (v0.6.0)
 
 Launching marks the ship `inOrbit` and publishes its pose (`orbit:`); docking clears it (`orbitdock`). Vesper Orbit is
 shared and host-authoritative: remote ships render from replicated blueprints, the four relay-station raiders are co-op
 targets with HP/respawn/kill counters (`orbithit:`), and the HUD shows shared target brackets + remote name tags. See
 [docs/MULTIPLAYER.md](MULTIPLAYER.md) for the transport and replication model, and the Android orbit touch overlay
 (floating left stick + FIRE / BOOST / DOCK / THR ± / ROLL L/R).
+
+**Cockpit view (v0.6.0):** press `V` (or tap the **CHASE / COCKPIT** button top-right on Android, checked before the
+touch overlay) to toggle between the third-person chase camera and Starfield-style first-person flight from the pilot
+seat. The choice is remembered in preferences. In cockpit mode the local hull exterior is hidden
+(`OrbitScene.populate(..., hideLocalShip)`), the camera sits at ship-local (0, 0.62, 0.18) rotated by the ship
+attitude with tighter look damping, throttle/boost FOV kick (72 → 87°), speed/boost/hit-scaled roll/yaw/pitch shake
+and seat bob. `OrbitHud.renderCockpit` draws the generated 1600x720 canopy frame (`UiGen` → `cockpit_frame.png`,
+16:9-safe instrument zone, cover-cropped via `cockpitFrameUv`) and seats live instruments in its wells: sweep-arc speed
+dial with needle; throttle dial with boost-energy inner arc; heading value in the binnacle recess; hull/shield bars,
+weapon status, fire-ready bar and flashing HULL CRITICAL; a heading-up 700 m radar with blips for raiders, remote
+crew ships and the dock beacon; ship tag, raiders killed, lobby code, reticle, target brackets with HP + LOCK, dock
+beacon/prompt, damage flash, controls hint and the COCKPIT/CHASE toggle. The same physics, shared hits, FX, audio and
+touch steering/flight buttons work identically in both views; `orbit_cockpit` renders a deterministic showcase shot.
 
 ## FIELD FABRICATOR screen (`C`)
 
@@ -189,14 +202,15 @@ sandbox worlds.
   pause (Resume / Graphics / Save snapshot / Quit).
 - Field Fabricator: `W/S` select, `A/D`/`Tab` tab, `Enter` craft, `P` place, `C`/`Esc` close.
 - STARBASE SHIPWORKS: `W/S` select, `1-8` select, `Enter`/`Space` install, `B`/`Esc` close.
-- Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` cannons, `E` dock, `Esc` leave; Android overlay:
-  left stick steer, FIRE, BOOST, DOCK, THR ±, ROLL L/R.
+- Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` cannons, `V` toggle cockpit/chase view, `E`
+  dock, `Esc` leave; Android overlay: left stick steer, FIRE, BOOST, DOCK, THR ±, ROLL L/R + tappable CHASE/COCKPIT.
 - Lobby: host `C` creative/survival, `R` new code, `L` load save, `Enter` start, `Esc` back.
 
 ## Headless harness scripts
 
-`--script title|menu|host|join|direct|sandbox|shipyard|crafting|orbit|orbit_combat` plus legacy scripts
+`--script title|menu|host|join|direct|sandbox|shipyard|crafting|orbit|orbit_combat|orbit_cockpit` plus legacy scripts
 `hud|combat|scanner|inventory|pause|victory|death` render deterministic 1280×720 gallery images. `sandbox` shows
 Blake's crafted starbase around the pad and Alex's crafting supplies; `crafting` opens the Field Fabricator on the
 COMPONENTS tab with a READY Power Coupler; `shipyard` shows STARBASE SHIPWORKS with a nearly complete ship and live
-HANGAR VIEW; `orbit` / `orbit_combat` drive the standalone orbit simulation.
+HANGAR VIEW; `orbit` / `orbit_combat` drive the standalone orbit simulation in chase view; `orbit_cockpit` shows the
+first-person cockpit framing Vesper's limb, the relay station, asteroid field and raider wing.

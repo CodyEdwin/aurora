@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.6.0 — 2026-12-23
+### Added
+- **Starfield-style first-person cockpit view (V key / tappable CHASE·COCKPIT button):**
+  - `tools:assetgen/UiGen` generates a deterministic 1600x720 RGBA canopy frame (`generated/ui/cockpit_frame.png`):
+    clear trapezoid canopy window with curved glass lip and subtle reflection wedges, gunmetal A-pillars with ribs,
+    cyan conduit strips, rivets and caution chevrons, top brow with sensor lens + status LEDs, dashboard with gradient
+    lighting, cyan light strip, raised centre binnacle hood with status recess, three recessed instrument wells
+    (speed 610,596; throttle 990,596; radar 1320,614) and lower vent grilles. Critical instruments live in the central
+    16:9-safe zone (design x 160..1440) so the frame survives horizontal cover-cropping.
+  - `Content.uiTexture(name)` loads generated UI PNGs as cached clamped/mipmapped `GpuTexture`s; `OrbitScene.populate`
+    gained a `hideLocalShip` flag so the first-person camera never clips through its own hull (remote ships, raiders,
+    station, asteroids, planet and FX still render).
+  - `OrbitHud.renderCockpit`: aspect-correct frame quad (`cockpitFrameUv` / `cockpitDesignX/Y` helpers) plus live
+    instruments laid out over the frame art — circular speed dial with sweep arc, ticks and needle; throttle dial with
+    boost-energy inner arc; heading readout in the binnacle recess; left console with hull/shield bars, weapon status,
+    fire-ready bar and flashing HULL CRITICAL warning; right console radar (700 m, heading-up) with sweep line,
+    range rings and blips for raiders, remote crew ships and the dock beacon; window overlays for ship tag, raiders
+    killed, lobby code, reticle, target brackets with HP + LOCK, dock beacon/prompt, damage flash, controls hint and
+    the COCKPIT/CHASE toggle button (`OrbitHud.viewButtonRect/viewButtonAt`).
+  - `OrbitSession` cockpit mode: `isCockpitView/setCockpitView/toggleCockpitView`, camera seated at ship-local
+    (0, 0.62, 0.18) rotated by the ship orientation, tighter look damping, throttle/boost FOV kick (72 → 87°),
+    speed/boost/hit-scaled roll/yaw/pitch shake plus seat bob, near plane 0.08; chase camera unchanged; `snapCamera`
+    resets both modes. The shared/local raider targets, remote ships, FX, audio and touch controls behave identically
+    in both views.
+  - `StarfallGame`: `V` toggles cockpit/chase in ORBIT; the HUD view button is tappable on Android before the orbit
+    touch overlay; preference is remembered via LibGDX Preferences (`starfall/orbit_cockpit`); chase HUD hint and
+    new orbit view button show the shortcut. New deterministic `orbit_cockpit` harness script (planet limb, relay
+    station, asteroid field and four raiders framed through the canopy) + gallery image.
+- **Tests:** 112 JUnit tests (+2): `tools:assetgen/CockpitFrameTest` verifies image size/alpha (transparent canopy,
+  opaque frame/pillars/brow/dash, dark instrument wells), 16:9-safe well placement and byte-for-byte determinism;
+  `UiLogicTest.cockpitFrameUvDesignMappingAndViewButtonGeometry` covers UV cover-cropping, design→screen mapping at
+  720p/1080p/phone aspect, well spacing and view-button hit-testing across scales.
+- **Docs/version:** README, CHANGELOG, SANDBOX, GAMEPLAY, MULTIPLAYER, ARCHITECTURE, RENDERING, ROADMAP and AGENTS
+  updated (roadmap: v0.6.0 cockpit view shipped; v0.7.0 Living Ship for interiors/docking/boarding/power; v0.8.0
+  Procedural Frontier; v0.9.0 Paths & Paychecks). Version 0.6.0 (versionCode 7).
+
 ## 0.5.0 — 2026-12-23
 ### Added
 - **ARK-style survival progression — everything is crafted ("From Scratch"):**

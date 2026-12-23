@@ -19,7 +19,7 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.5.0)
+## Current status (v0.6.0)
 - Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
   player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
   (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
@@ -52,13 +52,19 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `build:/unbuild:/shipstarter`, launch requires a flight-ready ship; `CraftingScreen` FIELD FABRICATOR UI + `CRAFTING`
   state and E-gather loop; `ShipyardScreen` rewritten as STARBASE SHIPWORKS (8 system cards, INSTALL, live bay,
   FLIGHT READY); structures + gather nodes rendered in `SurfaceSession`; `SandboxHud` SUPPLIES/gather markers/prompt +
-  Android CRAFT/SHIPWORKS buttons; `GameInputProcessor.touchDown` touch fix. Next: v0.6 cockpit view, ship interiors,
-  docking/boarding; v0.7 procedural star systems; v0.8 paths/contracts — see docs/ROADMAP.md "North Star".
+  Android CRAFT/SHIPWORKS buttons; `GameInputProcessor.touchDown` touch fix.
+- v0.6.0 Cockpit View: `tools/assetgen/UiGen` procedural 1600x720 RGBA canopy frame (`generated/ui/cockpit_frame.png`,
+  16:9-safe well positions), `Content.uiTexture`, `OrbitScene.populate(..., hideLocalShip)`, `OrbitHud.renderCockpit`
+  (frame UV crop, speed/throttle dials, heading recess, hull/shield/weapon console, 700 m heading-up radar with blips,
+  brackets/LOCK, dock prompt, warnings, view button), `OrbitSession` cockpit camera (seat offset, damping, FOV 72-87,
+  speed/boost/hit shake/bob, toggle + remembered preference), `StarfallGame` V key + tappable view button + new
+  `orbit_cockpit` harness script. Next: v0.7 Living Ship interiors/docking/power; v0.8 Procedural Frontier; v0.9 Paths
+  & Paychecks — see docs/ROADMAP.md "North Star".
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
   shipyard|orbit|orbit_combat --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 110 (core 17, assets 5, assetgen 1, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5,
-  physics 5, render 16, sandbox 14 incl. 5 crafting, ui 5, world 5, game 5). Run `./gradlew test` (includes real TCP
+- Unit tests: 112 (core 17, assets 5, assetgen 2, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5,
+  physics 5, render 16, sandbox 14 incl. 5 crafting, ui 6, world 5, game 5). Run `./gradlew test` (includes real TCP
   loopback Netty tests in engine:net + game, relay shared-orbit + survival gather/craft/place/install e2e tests, and
   `TextureGenSeamTest` which regenerates the four terrain PBR materials into a temp dir and asserts seamless edges).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
@@ -97,8 +103,18 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `MouseDeltaProviders.markMouseActivity()` (touches must not count as mouse activity) and on CRAFT/SHIPWORKS rects in
   `SandboxHud.craftTouchRect/shipTouchRect` being checked before `session.touch.touchDown`. The `crafting` harness
   script opens the COMPONENTS tab on Power Coupler; `sandbox` seeds Blake's starbase + Alex's inventory directly for
-  deterministic screenshots. Docs/ROADMAP.md "North Star" is the binding product direction for v0.6+ (cockpit view,
-  ship interiors/docking, procedural star systems, Starfield-style paths).
+  deterministic screenshots. Docs/ROADMAP.md "North Star" is the binding product direction for v0.7+ (ship
+  interiors/docking/power, procedural star systems, Starfield-style paths).
+- v0.6.0 gotchas: cockpit frame art is generated into `assets/generated/ui/cockpit_frame.png` (assetgen ui scope runs
+  when `ui_font.png` or `cockpit_frame.png` is missing; delete the file to regenerate). `UiGen` well coordinates
+  (speed 610,596; throttle 990,596; radar 1320,614; radii 64/64/66) MUST match `OrbitHud.GAUGE_*`/`RADAR_*`; the
+  central 16:9-safe design zone is x 160..1440. `OrbitHud.cockpitFrameUv(w,h)` returns {u0,u1} cover-crop for the
+  frame; use `cockpitDesignX/Y` to place live UI over design-space art. Cockpit mode hides the local hull via
+  `OrbitScene.populate(..., true)` and uses near plane 0.08; chase mode is unchanged. The view button rect
+  (`OrbitHud.viewButtonRect`, y=158*s) is checked in `GameInputProcessor.touchDown` ORBIT branch before
+  `OrbitTouchInput`; `V` toggles via `StarfallGame.toggleOrbitView` and persists to LibGDX Preferences key
+  `starfall/orbit_cockpit`. Script `orbit_cockpit` uses a tuned pose (ship at -20,62,230, pitch -9°) to frame the
+  station, asteroids and raiders without the planet-pole ocean specular dome.
 - v0.2.2 device fixes: `Launcher` applies edge-to-edge cutout mode on Android 15+, registers
   `setOnCapturedPointerListener` for captured mouse look/buttons (`AndroidMouseDelta` implements `MouseDeltaProvider`
   + `MouseButtons`), `GdxInputSource` inverts Y, always writes movement axes and drains look deltas. Engine perf:

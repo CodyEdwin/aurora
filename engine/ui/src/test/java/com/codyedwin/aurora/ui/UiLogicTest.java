@@ -224,6 +224,47 @@ class UiLogicTest {
     }
 
     @Test
+    void cockpitFrameUvDesignMappingAndViewButtonGeometry() {
+        // 16:9: the 1600x720 frame is cover-cropped horizontally to the central 80% (u 0.1..0.9).
+        float[] uv169 = OrbitHud.cockpitFrameUv(1280f, 720f);
+        assertEquals(0.1f, uv169[0], 1e-4f);
+        assertEquals(0.9f, uv169[1], 1e-4f);
+        // Wide phone (20:9-ish 1604x720): full width is used, no crop.
+        float[] uvPhone = OrbitHud.cockpitFrameUv(1604f, 720f);
+        assertEquals(0f, uvPhone[0], 1e-4f);
+        assertEquals(1f, uvPhone[1], 1e-4f);
+        // Exactly 16:9 design aspect also uses the full texture.
+        float[] uvDesign = OrbitHud.cockpitFrameUv(1600f, 720f);
+        assertEquals(0f, uvDesign[0], 1e-4f);
+        assertEquals(1f, uvDesign[1], 1e-4f);
+        // Instrument wells (design coords inside the 16:9-safe centre 160..1440) map into the screen.
+        float speedX = OrbitHud.cockpitDesignX(OrbitHud.GAUGE_SPEED_X, 1280f, 720f);
+        float throttleX = OrbitHud.cockpitDesignX(OrbitHud.GAUGE_THROTTLE_X, 1280f, 720f);
+        float radarX = OrbitHud.cockpitDesignX(OrbitHud.RADAR_X, 1280f, 720f);
+        assertTrue(speedX > 100f && speedX < 550f, "speed gauge centre-left: " + speedX);
+        assertTrue(throttleX > 730f && throttleX < 1180f, "throttle gauge centre-right: " + throttleX);
+        assertTrue(radarX > 1000f && radarX < 1260f, "radar on the right console: " + radarX);
+        assertEquals(1280f * 0.5f, OrbitHud.cockpitDesignX(800f, 1280f, 720f), 1e-3f);
+        assertEquals(1604f * 0.5f, OrbitHud.cockpitDesignX(800f, 1604f, 720f), 1e-3f);
+        assertEquals(OrbitHud.GAUGE_SPEED_Y, OrbitHud.cockpitDesignY(OrbitHud.GAUGE_SPEED_Y, 720f), 1e-3f);
+        assertEquals(596f * 1080f / 720f, OrbitHud.cockpitDesignY(OrbitHud.GAUGE_SPEED_Y, 1080f), 1e-2f);
+        float scale169 = OrbitHud.cockpitScaleX(1280f, 720f);
+        assertEquals(1f, scale169, 1e-4f);
+        // All three wells stay clear of each other (radii include bezel slack in the frame art).
+        assertTrue(Math.abs(throttleX - speedX) > 2f * OrbitHud.GAUGE_RADIUS);
+        assertTrue(radarX - throttleX > OrbitHud.GAUGE_RADIUS + OrbitHud.RADAR_RADIUS);
+        // View toggle button: top-right, below the lobby text, inside the screen at both scales.
+        for (float[] whs : new float[][] {{1280f, 720f, 1f}, {1604f, 720f, 1f}, {1920f, 1080f, 1.5f}}) {
+            float w = whs[0], h = whs[1], sc = whs[2];
+            float[] r = OrbitHud.viewButtonRect(w, h, sc);
+            assertTrue(r[0] > w * 0.75f && r[0] + r[2] <= w - 20f * sc);
+            assertTrue(r[1] > 90f * sc && r[1] + r[3] < h * 0.5f, "button sits below the top HUD lines");
+            assertTrue(OrbitHud.viewButtonAt(r[0] + r[2] * 0.5f, r[1] + r[3] * 0.5f, w, h, sc));
+            assertFalse(OrbitHud.viewButtonAt(r[0] - 4f, r[1] + 4f, w, h, sc));
+        }
+    }
+
+    @Test
     void pauseGraphicsItemShowsLivePresetAndKeepsStableIndices() {
         assertEquals("RESUME", Screens.pauseItemLabel(Screens.PAUSE_RESUME, "MOBILE"));
         assertEquals("GRAPHICS: MOBILE", Screens.pauseItemLabel(Screens.PAUSE_GRAPHICS, "MOBILE"));

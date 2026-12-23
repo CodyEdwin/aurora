@@ -130,7 +130,7 @@ public final class Screens {
         }
         font.draw(b, "Pause menu: GRAPHICS cycles quality live (MOBILE / LOW / MEDIUM / HIGH / ULTRA)", x + 2f * s, h * 0.68f + 126f * s,
                 0.305f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.75f);
-        font.drawRight(b, "AURORA ENGINE v0.5.0", w - 26f * s, 22f * s, 0.32f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawRight(b, "AURORA ENGINE v0.6.0", w - 26f * s, 22f * s, 0.32f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
     }
 
     // ------------------------------------------------------------------ pause

@@ -39,6 +39,9 @@ public final class Main {
             if (force || !java.nio.file.Files.exists(out.resolve("generated/textures/grass_blades.png"))) {
                 FontAndFoliageGen.generateGrassCard(out);
             }
+            if (force || !java.nio.file.Files.exists(out.resolve("generated/ui/cockpit_frame.png"))) {
+                new UiGen().generateCockpitFrame(out);
+            }
         }
         System.out.println("[assetgen] done in " + (System.currentTimeMillis() - start) + " ms -> " + out.toAbsolutePath());
     }

@@ -1,6 +1,7 @@
 package com.codyedwin.aurora.game;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.utils.Disposable;
 import com.codyedwin.aurora.assets.gltf.GltfAsset;
 import com.codyedwin.aurora.assets.gltf.GltfLoader;
@@ -8,6 +9,7 @@ import com.codyedwin.aurora.render.GpuModel;
 import com.codyedwin.aurora.render.MaterialLibrary;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.gl.GpuMesh;
+import com.codyedwin.aurora.render.gl.GpuTexture;
 import com.codyedwin.aurora.render.gl.VertexLayout;
 import java.util.HashMap;
 import java.util.Map;
@@ -22,6 +24,7 @@ public final class Content implements Disposable {
 
     private final MaterialLibrary materials;
     private final Map<String, GpuModel> models = new HashMap<>();
+    private final Map<String, GpuTexture> uiTextures = new HashMap<>();
     public final GpuMesh grassQuad;
     public final RenderScene.GpuTextureRef grassAtlasRef;
 
@@ -53,6 +56,26 @@ public final class Content implements Disposable {
         return materials;
     }
 
+    /**
+     * Loads (and caches) a generated UI art PNG from {@code generated/ui/<name>.png} as a clamped,
+     * mipmapped texture for HUD overlays (e.g. the first-person cockpit frame).
+     */
+    public GpuTexture uiTexture(String name) {
+        GpuTexture existing = uiTextures.get(name);
+        if (existing != null) {
+            return existing;
+        }
+        byte[] bytes = Gdx.files.internal("generated/ui/" + name + ".png").readBytes();
+        Pixmap pixmap = new Pixmap(bytes, 0, bytes.length);
+        try {
+            GpuTexture tex = GpuTexture.fromPixmap(pixmap, true, false);
+            uiTextures.put(name, tex);
+            return tex;
+        } finally {
+            pixmap.dispose();
+        }
+    }
+
     @Override
     public void dispose() {
         for (GpuModel m : models.values()) {
@@ -60,5 +83,9 @@ public final class Content implements Disposable {
         }
         models.clear();
         grassQuad.dispose();
+        for (GpuTexture t : uiTextures.values()) {
+            t.dispose();
+        }
+        uiTextures.clear();
     }
 }

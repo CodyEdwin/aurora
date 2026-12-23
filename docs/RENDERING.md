@@ -146,3 +146,17 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
   edge. Before the fix the 6 m `GL_REPEAT` tiling showed a world-fixed grid of subtle seams across the sand on
   device; `TextureGenSeamTest` asserts wrap-edge continuity for all four terrain layers (`regolith`, `alien_grass`,
   `rock_basalt`, `cobalt_ore`).
+
+## First-person cockpit rendering (v0.6.0)
+- **Frame art (`UiGen` → `cockpit_frame.png`):** 1600x720 RGBA generated with Java2D (gradients, radial bevels,
+  antialiased polygons). The canopy window is cleared to alpha 0 with a soft inner shadow and translucent glare
+  wedges; pillars/brow/dash are opaque gunmetal with cyan strips, sensors, vents, rivets and caution chevrons. Three
+  instrument wells + a binnacle display recess are part of the art at fixed design coordinates shared with
+  `OrbitHud` (unit-tested). On 16:9 screens the frame is cover-cropped horizontally (u 0.1..0.9); phone aspects
+  (>= 20:9) use the full width — all instruments sit within design x 160..1440 so nothing is clipped.
+- **Compositing:** `OrbitHud.renderCockpit` draws the frame as a single textured UI quad over the 3D HDR pass, then
+  vector UI primitives and font atlas text on top (no new shaders → 25/25 GLES 3.0 programs unchanged). The cockpit
+  camera hides the local ship hull (its GLB modules would otherwise intersect the near plane), lowers near plane to
+  0.08 and keeps the full orbit scene (planet Vesper, banded cloud/land torus rings, relay station, asteroids,
+  raiders, remote ships, FX) behind the frame. Planet limb, station and raider framing for the `orbit_cockpit`
+  screenshot were tuned to avoid the ocean specular highlight at the pole and keep brackets legible.

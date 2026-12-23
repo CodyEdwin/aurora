@@ -4,30 +4,29 @@
 **Starfall: Helios Reach** — a Starfield-inspired **multiplayer sandbox** set on the alien frontier world *Vesper*.
 Host a shared world, invite friends with a join code, mine resources, build modular ships and fly them into orbit.
 
-> **v0.5.0 — From Scratch: survival crafting, starbases & STARBASE SHIPWORKS.**
-> - **Gather → craft → build → fly:** Starfall is now an ARK-style survival-builder in a Starfield universe. You land
->   on Vesper with nothing: hand-gather Cobalt Ore, Crystal Shards, Regolith, Salvage, Alien Fiber and Ice from glowing
->   nodes around the outpost, then craft **one recipe after another** — ingots, hull plates, crystal cores, carbon
->   weave and pulse cells unlock the hand-built Field Fabricator, which unlocks circuits, power couplers, thruster
->   nozzles, shield emitters, cannon assemblies, mining laser heads, ship kits and starbase pieces.
-> - **Build a starbase:** craft and place a Field Fabricator, Storage Locker, Solar Array, Habitat Pod and the
->   Starbase Core around the pad; they render in the world with glow lights and replicate to every player. Everything
->   is crafted — survival worlds start with **zero ship and zero free materials** (creative mode stays free for
->   tooling and screenshots).
-> - **STARBASE SHIPWORKS — a ship builder you can actually read:** no more cryptic multi-layer grid. Pick one of eight
->   system cards (Cockpit Frame, Ion Engine, Maneuver Thruster, Fusion Reactor, Deflector Shield, Pulse Cannon, Cargo
->   Bay, Mining Laser), read its flavour/effects/needed kit and press one big INSTALL button. Crafted kits are installed
->   into a valid hidden hull layout, shown live in the right-hand **HANGAR VIEW** window; the header tells you FLIGHT
->   READY or exactly what is missing. Launching from the pad requires a flight-ready ship.
-> - **FIELD FABRICATOR (`C`):** a tabbed recipe browser (SURVIVAL / COMPONENTS / SHIP KITS / STRUCTURES) with recipe
->   rows, flavour, have/need input counts, plain-language blockers, big CRAFT and PLACE buttons; works with keyboard,
->   mouse and phone touch (on-foot Android touch overlay regains working controls plus CRAFT and SHIPWORKS buttons).
-> - **Still here from v0.4:** shared Vesper Orbit (remote ships, host-authoritative co-op raiders, pose sync, HUD
->   target brackets/name tags), live parked ships + hangar bay camera, CONTINUE SANDBOX + host-lobby `L` snapshot
->   loading, Android orbit touch controls, seamless regolith ground.
+> **v0.6.0 — Cockpit View: fly Vesper Orbit from inside the pilot seat, Starfield-style.**
+> - **First-person cockpit (`V` or the CHASE/COCKPIT button):** a generated 1600x720 canopy frame wraps the live 3D
+>   view — gunmetal A-pillars, cyan conduits, sensor brow, dashboard with binnacle hood and instrument wells, glass
+>   edge reflections — while live instruments sit in the wells: speed dial with needle, throttle dial with boost arc,
+>   heading readout, hull/shield console with HULL CRITICAL warning, weapon status, and a heading-up 700 m radar with
+>   raider, crew-ship and dock-beacon blips. Target brackets/LOCK, dock prompt, kills, reticle and the view toggle
+>   live in the window; the camera sits in the cockpit with throttle/boost FOV kick, subtle engine/turbulence shake
+>   and carry-through ship roll; the chase camera remains one tap away.
+> - **From Scratch survival crafting (v0.5):** start with nothing on Vesper, gather Cobalt Ore, Crystal Shards,
+>   Regolith, Salvage, Alien Fiber and Ice from 21 glowing nodes with `E`, craft through 24 prerequisite-gated recipes
+>   (ingots/plates/cores → hand-built Field Fabricator → components → ship kits + structures → Starbase Core), place
+>   starbases with `P`, and assemble a flight-ready ship in the simple, flavourful **STARBASE SHIPWORKS** (`B`) from
+>   eight system cards and crafted kits — no grid puzzles, launch gated on FLIGHT READY.
+> - **Shared Vesper Orbit & multiplayer:** peer-to-peer hosting (direct, LAN discovery or relay without port
+>   forwarding), host-authoritative shared world + shared orbit (remote ships, co-op raiders, pose sync, shared
+>   hits/kills), chat/roster, CONTINUE SANDBOX and host-lobby snapshot loading, Android on-foot + orbit touch controls
+>   with CRAFT / SHIPWORKS buttons, parked-ship previews and live hangar bay.
+> - **Living Universe roadmap:** the Starfield-inspired plan continues in [docs/ROADMAP.md](docs/ROADMAP.md) — v0.7.0
+>   Living Ship (walkable interiors, docking/boarding/commandeering, power allocation, multi-crew), v0.8.0 Procedural
+>   Frontier (seeded star systems, multi-planet landings, asteroid mining, extractor outposts), v0.9.0 Paths &
+>   Paychecks (credits, backgrounds/traits, bounty hunter, smuggler contraband + scans, trader, explorer, factions).
 >
-> See [docs/SANDBOX.md](docs/SANDBOX.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and the new Starfield-inspired
-> multi-system roadmap in [docs/ROADMAP.md](docs/ROADMAP.md).
+> See [docs/SANDBOX.md](docs/SANDBOX.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Starfall: Helios Reach — Helios Outpost sandbox with crew HUD](docs/screenshots/game_sandbox.png)
 
@@ -35,12 +34,12 @@ Host a shared world, invite friends with a join code, mine resources, build modu
 | --- | --- |
 | ![](docs/screenshots/game_title.png) Main menu over the live vista | ![](docs/screenshots/game_host.png) Host lobby with join code & crew |
 | ![](docs/screenshots/game_join.png) Join lobby (code + LAN lobbies) | ![](docs/screenshots/game_crafting.png) Field Fabricator recipe chain |
-| ![](docs/screenshots/game_shipyard.png) STARBASE SHIPWORKS + live hangar bay | ![](docs/screenshots/game_orbit_combat.png) Shared orbit raider encounter with HUD |
+| ![](docs/screenshots/game_shipyard.png) STARBASE SHIPWORKS + live hangar bay | ![](docs/screenshots/game_orbit_cockpit.png) First-person cockpit view |
 | ![](docs/screenshots/game_orbit.png) Vesper Orbit — built ship & station | ![](docs/screenshots/game_orbit_combat.png) Raider encounter with HUD |
 | ![](docs/screenshots/game_hud.png) On-foot HUD (single-player legacy) | ![](docs/screenshots/outpost.png) Helios Outpost vista |
 
 All screenshots are real frames rendered by the engine through Mesa llvmpipe at 1280×720 — no mockups. The full
-24-image gallery (8 world vistas + legacy gameplay/menus + sandbox/crafting/shipworks/lobbies/orbit) lives in `docs/screenshots/`.
+25-image gallery (8 world vistas + legacy gameplay/menus + sandbox/crafting/shipworks/lobbies/orbit/cockpit) lives in `docs/screenshots/`.
 
 ## Play it
 
@@ -72,7 +71,7 @@ lists hosts automatically via UDP LAN discovery; direct `ip:port` remains availa
 | Sandbox survival | `E` gather at glowing nodes · `C` Field Fabricator (craft + place) · `B` STARBASE SHIPWORKS · `G` toolgun · `Enter` chat · `Esc` pause menu |
 | Field Fabricator | `W/S` select recipe · `A/D` / `Tab` switch tab · `Enter` / click CRAFT · `P` / click PLACE structure · `C`/`Esc` close |
 | STARBASE SHIPWORKS | `W/S` select system · `1-8` jump to system · `Enter` / click INSTALL · `C` open crafting · `B`/`Esc` close |
-| Vesper Orbit | mouse steer · `W/S` throttle · `A/D` roll · `Shift` boost · `LMB` pulse cannons · `E` dock at beacon · `Esc` return to surface (Android: left stick steer + FIRE/BOOST/DOCK/THR ±/ROLL buttons) |
+| Vesper Orbit | mouse steer · `W/S` throttle · `A/D` roll · `Shift` boost · `LMB` pulse cannons · `V` toggle first-person cockpit / chase view · `E` dock at beacon · `Esc` return to surface (Android: left stick steer + FIRE/BOOST/DOCK/THR ±/ROLL buttons + tappable CHASE/COCKPIT button) |
 | Pause menu | Resume / `GRAPHICS: <preset>` live cycle (`Enter`/click, `Left/Right`) / Save snapshot / Quit to title |
 | Lobbies | Host: `C` creative↔survival · `R` new code · `L` load `saves/sandbox_slot1.txt` · `Enter` start · `Esc` back. Join: type code, `W/S` LAN list, `Enter` join. Direct: `Tab` field, `Enter` connect |
 
@@ -89,21 +88,22 @@ BOOST, DOCK, THR ±, ROLL L/R) is shown by default. Hardware keyboard + mouse re
 | **On foot (legacy + sandbox)** | `PlayerController`, VK-7 rifle, Sentinels/Wisps, mining cutter, interactions, RPG stats/inventory/quests/save (legacy quest scripts), procedural audio (27 SFX), HUD/menus from v0.2.x; in sandbox the HUD switches to `SandboxHud` |
 | **Multiplayer (`engine:net`, `tools:relay`)** | Netty 4.1 packet framing, `SF-XXXX-XXXX` lobby codes, `NetHost`/`NetClient` (direct TCP + relay), `RelayServer` rendezvous forwarding (no port forwarding), UDP LAN discovery, roster/snapshot/state/commands/chat, host-authoritative shared orbit (raider sync + remote ships), capacity & wrong-code rejection; real-socket loopback + relay e2e tests |
 | **Survival crafting (`engine:sandbox`)** | `Item` (30 items), `Recipe` (24 recipes: SURVIVAL → COMPONENTS → SHIP KITS → STRUCTURES with prerequisites + Field Fabricator station), `GatherNode` (21-node raw-material ring, 20 s respawn), `StructureType` (Field Fabricator, Storage Locker, Solar Array, Habitat Pod, Starbase Core); `SandboxWorld` per-player inventory + crafted history + structures + gather cooldowns, host-validated `gather:/craft:/install:/place:` commands, auto-layout `installModule`, `stepGather`, v0.5 snapshot sections (backward compatible), `prepareForHost`. Legacy `ShipBlueprint`/`ShipModule`/`OrbitRaider` shared-orbit state retained |
+| **Cockpit view (`game`, `engine:ui`, `tools:assetgen`)** | `UiGen` procedural 1600x720 RGBA canopy frame + instrument wells (`cockpit_frame.png`), `Content.uiTexture`, `OrbitScene` hide-local-hull flag, `OrbitHud.renderCockpit` live gauges/radar/brackets/warnings/view button, `OrbitSession` cockpit camera (seat offset, damping, FOV kick, shake/bob) + remembered `V` toggle, Android tappable view button, `orbit_cockpit` harness shot |
 | **Crafting UI, Shipworks & Orbit (`game`)** | `CraftingScreen` (FIELD FABRICATOR tabs/cards/detail/CRAFT/PLACE) with `StarfallGame` state `CRAFTING`, E-gather interaction + HUD prompt/markers/SUPPLIES, Android CRAFT/SHIPWORKS buttons; `ShipyardScreen` rewritten as simple **STARBASE SHIPWORKS** (8 system cards, flavour/effects/kit have-need, INSTALL, live HANGAR VIEW bay, FLIGHT READY header, locked onboarding); structures + gather nodes rendered in `SurfaceSession.populateSandbox`; `OrbitScene`/`OrbitSession`/`OrbitHud`/`OrbitSimulation` shared orbit; parked ships hover above the pad |
 | **UI (`engine:ui`)** | `SandboxScreens` (main menu with CONTINUE SANDBOX, host/join/direct lobbies with host `L` load), new `CraftingScreen`, rewritten `ShipyardScreen` (+ bay geometry helpers), `SandboxHud` (roster, code, chat, SUPPLIES, gather prompt/markers/on-foot buttons, toolgun, remote tags), `OrbitHud` (+ remote name tags, `drawTouch`), plus v0.2 HUD/screens and on-foot touch overlay |
-| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, on-foot + orbit touch overlays; APK `versionName 0.5.0` `versionCode 6` |
+| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, on-foot + orbit touch overlays; APK `versionName 0.6.0` `versionCode 7` |
 | **Assets** | 100% procedural via `tools:assetgen`: 15 seamless PBR material sets (regolith tile V-seam fixed in v0.4.0, guarded by `TextureGenSeamTest`), 32 GLB models (22 world/ship + 9 shipyard modules + planet_vesper), grass card, font atlases |
-| **Verification** | 110 JUnit tests (core 17, assets 5, assetgen 1, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5, physics 5, render 16, sandbox 14 incl. 5 crafting, ui 5, world 5, game 5), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + gallery QC 30/30), MOBILE smoke QC, APK verify, real-device ADB/AuroraPerf verification |
+| **Verification** | 112 JUnit tests (core 17, assets 5, assetgen 2, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5, physics 5, render 16, sandbox 14 incl. 5 crafting, ui 6, world 5, game 5), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + gallery QC 31/31), MOBILE QC, APK verify, real-device ADB/AuroraPerf verification |
 
 ## Honest scope
 
-v0.5.0 delivers the **survival-crafting foundation**: a complete recipe chain from hand-gathering raw nodes to a
-crafted base, Starbase Core and a flight-ready ship, with a simple, readable STARBASE SHIPWORKS screen and shared
-multiplayer replication of inventories, structures and ships. Still on the roadmap for v0.6+ (see
-[docs/ROADMAP.md](docs/ROADMAP.md)): a procedurally generated multi-planet star system/universe with grav jumps,
-flyable/boardable ships and walk-around ship interiors with a first-person cockpit view, docking/boarding other ships,
-and Starfield-style paths (bounty hunter, smuggler/contraband scans, trader, explorer with credits, factions and
-contracts). Relay join works across networks once `relay.txt` points at a reachable `tools:relay` instance (peer-to-peer
+v0.6.0 adds the **first-person cockpit view** on top of v0.5.0's survival crafting foundation: a procedural canopy
+frame with live speed/throttle dials, hull/shield console, heading display, radar, target brackets and dock prompts,
+a seated cockpit camera with shake and FOV kick, and keyboard/touch toggles back to the chase camera. Still on the
+roadmap (see [docs/ROADMAP.md](docs/ROADMAP.md)): walk-around ship interiors, docking/boarding/commandeering and
+multi-crew ships (v0.7.0), a procedurally generated multi-planet star system with grav jumps, asteroid mining and
+extractor outposts (v0.8.0), and Starfield-style paths with credits, factions, bounty hunting, smuggling/contraband
+scans, trading and exploration contracts (v0.9.0). Relay join works across networks once `relay.txt` points at a reachable `tools:relay` instance (peer-to-peer
 style hosting, no central server required); LAN and direct play work without one. Desktop screenshots come from
 software rendering (llvmpipe); performance numbers come from the Mali-G57 phone.
 
