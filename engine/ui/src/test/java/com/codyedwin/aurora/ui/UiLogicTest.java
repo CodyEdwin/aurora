@@ -261,6 +261,160 @@ class UiLogicTest {
             assertTrue(r[1] > 90f * sc && r[1] + r[3] < h * 0.5f, "button sits below the top HUD lines");
             assertTrue(OrbitHud.viewButtonAt(r[0] + r[2] * 0.5f, r[1] + r[3] * 0.5f, w, h, sc));
             assertFalse(OrbitHud.viewButtonAt(r[0] - 4f, r[1] + 4f, w, h, sc));
+            // INTERIOR button sits directly below the view toggle without overlapping it.
+            float[] ir = OrbitHud.interiorButtonRect(w, h, sc);
+            assertTrue(ir[0] == r[0] && ir[2] == r[2]);
+            assertTrue(ir[1] >= r[1] + r[3], "interior button below the view button");
+            assertTrue(ir[1] + ir[3] < h * 0.45f);
+            assertTrue(OrbitHud.interiorButtonAt(ir[0] + ir[2] * 0.5f, ir[1] + ir[3] * 0.5f, w, h, sc));
+            assertFalse(OrbitHud.interiorButtonAt(ir[0] - 4f, ir[1] + 4f, w, h, sc));
+        }
+    }
+
+    @Test
+    void powerWidgetGeometryHitTestingAndReadabilityAcrossLayouts() {
+        for (float[] cfg : new float[][] {{1280f, 720f, 1f, 0f}, {1604f, 720f, 1f, 0f}, {1920f, 1080f, 1.5f, 0f},
+                {1280f, 720f, 1f, 1f}, {1604f, 720f, 1f, 1f}, {1920f, 1080f, 1.5f, 1f}}) {
+            float w = cfg[0], h = cfg[1], sc = cfg[2];
+            boolean cockpit = cfg[3] > 0.5f;
+            float[] panel = OrbitHud.powerPanelRect(w, h, sc, cockpit);
+            assertTrue(panel[0] >= 0f && panel[1] >= 0f && panel[0] + panel[2] <= w && panel[1] + panel[3] <= h,
+                    "power panel inside viewport " + w + "x" + h);
+            assertTrue(panel[2] > 200f && panel[3] > 100f, "panel stays legible");
+            if (cockpit) {
+                // Sits in the left window, clear of the centre reticle and the instrument wells.
+                assertTrue(panel[0] + panel[2] < OrbitHud.cockpitDesignX(OrbitHud.GAUGE_SPEED_X, w, h));
+                assertTrue(panel[1] + panel[3] < OrbitHud.cockpitDesignY(OrbitHud.CONSOLE_LEFT_Y, h));
+                assertTrue(panel[0] < w * 0.5f);
+            }
+            float prevBottom = panel[1];
+            for (int ch = 0; ch < 4; ch++) {
+                float[] row = OrbitHud.powerRowRect(ch, w, h, sc, cockpit);
+                assertTrue(row[0] >= panel[0] && row[0] + row[2] <= panel[0] + panel[2] + 0.5f);
+                assertTrue(row[1] >= prevBottom - 0.01f, "rows stack without overlap");
+                assertTrue(row[1] + row[3] <= panel[1] + panel[3]);
+                prevBottom = row[1] + row[3];
+                float[] dec = OrbitHud.powerButtonRect(ch, false, w, h, sc, cockpit);
+                float[] inc = OrbitHud.powerButtonRect(ch, true, w, h, sc, cockpit);
+                assertTrue(dec[0] + dec[2] <= inc[0] + 0.01f, "minus sits left of plus");
+                assertTrue(inc[0] + inc[2] <= row[0] + row[2] + 0.5f);
+                assertTrue(dec[1] >= row[1] && dec[1] + dec[3] <= row[1] + row[3] + 0.5f);
+                // Hit-testing maps the plus, minus and row body to the right channel/delta.
+                OrbitHud.PowerHit plus = OrbitHud.powerHit(inc[0] + inc[2] * 0.5f, inc[1] + inc[3] * 0.5f, w, h, sc, cockpit);
+                assertTrue(plus != null && plus.channel() == ch && plus.delta() == 1);
+                OrbitHud.PowerHit minus = OrbitHud.powerHit(dec[0] + dec[2] * 0.5f, dec[1] + dec[3] * 0.5f, w, h, sc, cockpit);
+                assertTrue(minus != null && minus.channel() == ch && minus.delta() == -1);
+                float bodyX = (row[0] + row[2] * 0.4f);
+                OrbitHud.PowerHit sel = OrbitHud.powerHit(bodyX, row[1] + row[3] * 0.5f, w, h, sc, cockpit);
+                assertTrue(sel != null && sel.channel() == ch && sel.delta() == 0);
+                assertEquals(ch, OrbitHud.powerRowAt(bodyX, row[1] + row[3] * 0.5f, w, h, sc, cockpit));
+            }
+            assertTrue(OrbitHud.powerHit(panel[0] - 12f, panel[1] - 12f, w, h, sc, cockpit) == null);
+            assertEquals(-1, OrbitHud.powerRowAt(panel[0] + 2f, panel[1] + panel[3] - 2f, w, h, sc, cockpit));
+        }
+    }
+
+    @Test
+    void dockPanelGeometryActionsTradeOffersAndHitTesting() {
+        for (float[] cfg : new float[][] {{1280f, 720f, 1f}, {1604f, 720f, 1f}, {1920f, 1080f, 1.5f}}) {
+            float w = cfg[0], h = cfg[1], sc = cfg[2];
+            float[] panel = OrbitHud.dockPanelRect(w, h, sc);
+            assertTrue(panel[0] >= 0f && panel[1] >= 0f && panel[0] + panel[2] <= w && panel[1] + panel[3] <= h);
+            assertTrue(panel[2] > 500f * sc && panel[3] > 250f * sc);
+            float prevBottom = 0f;
+            for (int slot = 0; slot < 5; slot++) {
+                float[] r = OrbitHud.dockActionRect(slot, w, h, sc);
+                assertTrue(r[0] >= panel[0] && r[0] + r[2] < panel[0] + panel[2] * 0.5f, "actions on the left column");
+                assertTrue(r[1] + r[3] <= panel[1] + panel[3] - 20f * sc);
+                if (slot > 0) {
+                    assertTrue(r[1] >= prevBottom, "action slots never overlap");
+                }
+                prevBottom = r[1] + r[3];
+            }
+            for (int i = 0; i < com.codyedwin.aurora.sandbox.TradeOffer.values().length; i++) {
+                float[] r = OrbitHud.dockOfferRect(i, w, h, sc);
+                assertTrue(r[0] > panel[0] + panel[2] * 0.45f && r[0] + r[2] <= panel[0] + panel[2] + 0.5f);
+                assertTrue(r[1] + r[3] <= panel[1] + panel[3] - 20f * sc);
+                if (i > 0) {
+                    assertTrue(r[1] >= OrbitHud.dockOfferRect(i - 1, w, h, sc)[1] + OrbitHud.dockOfferRect(i - 1, w, h, sc)[3] - 0.5f);
+                }
+            }
+            // Player-ship target: COME ABOARD plus an invite when a guest is nearby.
+            OrbitHud.DockPanelState ship = new OrbitHud.DockPanelState();
+            ship.playerShip = true;
+            ship.title = "Blake's Ship";
+            ship.nearbyGuestName = "Casey";
+            assertEquals(OrbitHud.HIT_BOARD, OrbitHud.dockActionCode(ship, 0));
+            assertEquals(OrbitHud.HIT_INVITE, OrbitHud.dockActionCode(ship, 1));
+            assertEquals("COME ABOARD  [B]", OrbitHud.dockActionLabel(ship, OrbitHud.HIT_BOARD));
+            assertTrue(OrbitHud.dockActionLabel(ship, OrbitHud.HIT_INVITE).contains("CASEY"));
+            float[] boardRect = OrbitHud.dockActionRect(0, w, h, sc);
+            assertEquals(OrbitHud.HIT_BOARD, OrbitHud.dockHit(boardRect[0] + boardRect[2] * 0.5f,
+                    boardRect[1] + boardRect[3] * 0.5f, w, h, sc, ship));
+            float[] inviteRect = OrbitHud.dockActionRect(1, w, h, sc);
+            assertEquals(OrbitHud.HIT_INVITE, OrbitHud.dockHit(inviteRect[0] + 10f * sc, inviteRect[1] + 10f * sc, w, h, sc, ship));
+            // Trader: BOARD + TRADE, clickable offer rows, close button, empty areas ignored.
+            OrbitHud.DockPanelState trader = new OrbitHud.DockPanelState();
+            trader.npc = true;
+            trader.trader = true;
+            trader.offerAffordable[0] = true;
+            assertEquals(OrbitHud.HIT_BOARD, OrbitHud.dockActionCode(trader, 0));
+            assertEquals(OrbitHud.HIT_TRADE, OrbitHud.dockActionCode(trader, 1));
+            assertEquals(-1, OrbitHud.dockActionCode(trader, 2));
+            float[] tradeRect = OrbitHud.dockActionRect(1, w, h, sc);
+            assertEquals(OrbitHud.HIT_TRADE, OrbitHud.dockHit(tradeRect[0] + 5f, tradeRect[1] + 5f, w, h, sc, trader));
+            for (int i = 0; i < com.codyedwin.aurora.sandbox.TradeOffer.values().length; i++) {
+                float[] or = OrbitHud.dockOfferRect(i, w, h, sc);
+                assertEquals(OrbitHud.HIT_OFFER_BASE + i, OrbitHud.dockHit(or[0] + or[2] * 0.5f, or[1] + or[3] * 0.5f, w, h, sc, trader));
+            }
+            float[] close = OrbitHud.dockCloseRect(w, h, sc);
+            assertEquals(OrbitHud.HIT_CLOSE, OrbitHud.dockHit(close[0] + 4f, close[1] + 4f, w, h, sc, trader));
+            assertEquals(OrbitHud.HIT_NONE, OrbitHud.dockHit(4f, 4f, w, h, sc, trader));
+            // Empty action slot does not hit-test even if clicked.
+            float[] emptySlot = OrbitHud.dockActionRect(3, w, h, sc);
+            assertEquals(OrbitHud.HIT_NONE, OrbitHud.dockHit(emptySlot[0] + 5f, emptySlot[1] + 5f, w, h, sc, trader));
+            // Captured raider: BOARD + COMMANDEER.
+            OrbitHud.DockPanelState raider = new OrbitHud.DockPanelState();
+            raider.npc = true;
+            raider.capturedRaider = true;
+            assertEquals(OrbitHud.HIT_BOARD, OrbitHud.dockActionCode(raider, 0));
+            assertEquals(OrbitHud.HIT_COMMANDEER, OrbitHud.dockActionCode(raider, 1));
+            assertTrue(OrbitHud.dockActionLabel(raider, OrbitHud.HIT_COMMANDEER).contains("COMMANDEER"));
+            // Passenger: only LEAVE.
+            OrbitHud.DockPanelState passenger = new OrbitHud.DockPanelState();
+            passenger.passenger = true;
+            assertEquals(OrbitHud.HIT_LEAVE, OrbitHud.dockActionCode(passenger, 0));
+            assertEquals(-1, OrbitHud.dockActionCode(passenger, 1));
+            assertEquals(OrbitHud.HIT_NONE, OrbitHud.dockHit(4f, 4f, w, h, sc, passenger));
+        }
+        assertEquals("3 COBALT", OrbitHud.tradeCostLabel(com.codyedwin.aurora.sandbox.TradeOffer.HULL_PLATE));
+        assertEquals("2 ICE + 2 SALVAGE", OrbitHud.tradeCostLabel(com.codyedwin.aurora.sandbox.TradeOffer.PULSE_CELL));
+    }
+
+    @Test
+    void interiorHudPanelsFitAndStayClearOfEachOther() {
+        for (float[] cfg : new float[][] {{1280f, 720f, 1f}, {1604f, 720f, 1f}, {1920f, 1080f, 1.5f}}) {
+            float w = cfg[0], h = cfg[1], sc = cfg[2];
+            float[] room = OrbitHud.interiorRoomPanelRect(w, h, sc);
+            float[] crew = OrbitHud.interiorCrewPanelRect(w, h, sc, 4);
+            float[] prompt = OrbitHud.interiorPromptRect(w, h, sc);
+            assertTrue(room[0] >= 0f && room[1] >= 0f && room[0] + room[2] <= w && room[1] + room[3] <= h);
+            assertTrue(crew[0] > room[0] + room[2], "crew manifest sits opposite the room panel");
+            assertTrue(crew[0] + crew[2] <= w && crew[1] + crew[3] <= h);
+            assertTrue(prompt[0] >= 0f && prompt[0] + prompt[2] <= w && prompt[1] > room[1] + room[3]);
+            assertTrue(prompt[1] + prompt[3] < h - 24f * sc, "prompt leaves space for the control hint");
+            // More crew rows grow downward but stay on screen.
+            float[] crew6 = OrbitHud.interiorCrewPanelRect(w, h, sc, 6);
+            assertTrue(crew6[3] > crew[3] && crew6[1] + crew6[3] < h * 0.6f);
+        }
+        // All four interior room ids provide readable titles and flavour copy.
+        for (com.codyedwin.aurora.sandbox.ShipInteriorLayout.RoomId id
+                : com.codyedwin.aurora.sandbox.ShipInteriorLayout.RoomId.values()) {
+            assertFalse(id.code.isBlank());
+            assertFalse(id.title.isBlank());
+            assertFalse(id.flavour.isBlank());
+            float[] accent = com.codyedwin.aurora.sandbox.ShipInteriorLayout.accent(id);
+            assertEquals(3, accent.length);
         }
     }
 

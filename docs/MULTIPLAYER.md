@@ -1,4 +1,4 @@
-# Multiplayer — Sandbox Protocol (v0.6.0)
+# Multiplayer — Sandbox Protocol (v0.7.0)
 
 Starfall turns the game into a **multiplayer sandbox**: host a shared Vesper world (and now a shared Vesper Orbit)
 and let friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via
@@ -6,10 +6,13 @@ LAN discovery, or by direct IP. The host is authoritative for the world; clients
 
 > **Status:** the transport, lobby, relay, LAN discovery, authoritative world state, remote players, props, chat,
 > **survival crafting** (gather nodes, inventories, crafted unlock history, placed structures, ship kit installs) and
-> **shared orbit** (remote ships, co-op raiders, pose uploads, shared hits/kills, dock flags) are implemented and
-> covered by real-socket loopback tests, including relay survival gather/craft/place/install and shared-orbit
-> scenarios. Passphrases gate lobby entry; traffic is **not encrypted** yet. Hosting stays peer-to-peer style: any
-> player can host, others join via relay (no port forwarding), LAN discovery or direct IP.
+> **shared orbit** (remote ships, co-op raiders, pose uploads, shared hits/kills, dock flags) and the **v0.7 Living
+> Ship** layer (walk-around interior pose replication, boarding/come aboard/leave, multi-crew gunner + validated gunner
+> volleys, NPC traders/raiders, barter trade, raider commandeering, reactor power replication) are implemented and
+> covered by real-socket loopback tests, including relay survival gather/craft/place/install, shared-orbit and full
+> living-ship multi-crew/docking/trade/commandeer scenarios. Passphrases gate lobby entry; traffic is **not encrypted**
+> yet. Hosting stays peer-to-peer style: any player can host, others join via relay (no port forwarding), LAN discovery
+> or direct IP.
 
 ## Modules
 
@@ -70,12 +73,22 @@ background and lists `host  port  world  players/capacity  code`.
 - **Authoritative host:** `SandboxWorld` lives on the host. Clients never mutate it directly. Commands are plain
   text strings (`move:x,y,z,yaw,pitch`, `spawn:model,x,y,z,yaw`, `remove:id`, `explode:x,y,z,radius`,
   `build:x,y,z,MODULE`, `unbuild:x,y,z`, `orbit:x,y,z,yaw,pitch,roll,throttle`, `orbitdock`, `orbithit:raiderId,damage`,
-  `shipstarter`, `gather:nodeId`, `craft:recipeId`, `install:MODULE`, `place:STRUCTURE_ITEM`) sent over the `COMMAND`
-  packet. Host validation: `orbithit` checks player/raider/damage (0 < damage ≤ 200, dead raiders ignored); `orbit:`
-  and `shipstarter` require a flight-ready/creative ship; `gather:` checks node cooldown + 3.4 m range; `craft:`
-  checks unlock prerequisites, station (placed Field Fabricator) and inputs (creative is free); `install:` checks
-  placed Starbase Core (survival), slot caps, free cell and a crafted kit in the inventory; `place:` checks a crafted
-  structure kit and spacing between structures. Legacy `build:`/`unbuild:` are creative-only since v0.5.
+  `shipstarter`, `gather:nodeId`, `craft:recipeId`, `install:MODULE`, `place:STRUCTURE_ITEM`, plus the v0.7 commands
+  `interior:x,z,yaw,pitch`, `pilot`, `board:ship,<ownerId>`, `board:npc,<npcId>`, `comeaboard:<playerId>`,
+  `leaveaboard`, `sitgunner`, `gunner:<playerId>`, `gunnerfire:dx,dy,dz,targetId`, `trade:<npcId>,<offerId>`,
+  `commandeer:<npcId>`, `power:eng,wpn,shd,grav`) sent over the `COMMAND` packet. Host validation: `orbithit`
+  checks player/raider/damage (0 < damage ≤ 200, dead raiders/captured raiders ignored; ids ≥ 100 address NPC raiders,
+  capturing at 0 hull); `orbit:` and `shipstarter` require a flight-ready/creative ship; `gather:` checks node
+  cooldown + 3.4 m range; `craft:` checks unlock prerequisites, station (placed Field Fabricator) and inputs
+  (creative is free); `install:` checks placed Starbase Core (survival), slot caps, free cell and a crafted kit in
+  the inventory; `place:` checks a crafted structure kit and spacing between structures; `interior:` clamps the pose
+  to the walkable deck of the ship the player is aboard and attaches the player to their orbiting ship if needed;
+  `pilot` requires being aboard your own ship; `board`/`comeaboard`/`trade`/`commandeer` require the PILOT seat
+  of your own orbiting ship within 75 m of a valid target (trade also checks offer affordability; commandeer requires
+  a captured raider); `gunnerfire` requires the GUNNER seat, owner piloting, cannons + WPN power online, host
+  cooldown, target alive within 600 m and 10° of the supplied direction, and derives damage from the owner's blueprint
+  × WPN multiplier; `power` requires integers 0–4 per channel summing to ≤ the ship's pip capacity. Legacy
+  `build:`/`unbuild:` are creative-only since v0.5.
 - **Lobby handshake:** `JOIN_REQUEST {name, code}` → `JOIN_ACCEPT {playerId, worldName, seed, capacity, creative}`
   + `SNAPSHOT` (full deterministic `SandboxWorld.save()` text), or `JOIN_REJECT {reason}` for a wrong code or a full
   lobby. `NetHost` drops rejected relay slots without closing the shared relay link.
@@ -134,7 +147,11 @@ background and lists `host  port  world  players/capacity  code`.
   remote ship lists, 4 shared raider targets, guest `orbithit` HP/kill replication, `orbitdock` clearing `inOrbit`);
   **survival gather/craft/place/install over relay** (legacy build rejected, out-of-range gather rejected, range
   gather with cooldown replicated, craft consumes ore and unlocks the next recipe, host-validated structure placement,
-  Starbase Core gate + kit installs producing a replicated flight-ready ship).
+  Starbase Core gate + kit installs producing a replicated flight-ready ship); **living-ship e2e** (creative starter
+  ships on both sides, boarding the host ship as passenger, crew manifest + interior pose replication with host
+  clamping, owner gunner promotion + validated volley/cooldown/damage replication, power command replication +
+  rejection of over-capacity requests, leaving back to own helm, NPC trader barter, capturing an NPC raider and
+  commandeering it into a new replicated active ship).
 - `engine:sandbox/CraftingTest` (5 tests) covers catalog integrity/acyclic unlocks, gathering, survival progression,
   creative crafting and empty-hangar readiness; `UiLogicTest` (5 tests) covers crafting and shipworks geometry.
 - `engine:sandbox/SandboxTest` (9 tests) cover shared orbit stepping/respawn/hit validation/commands/save-load
@@ -144,7 +161,23 @@ background and lists `host  port  world  players/capacity  code`.
   Netty code tested on desktop loopback. On-device two-phone play is not reproducible from this single-device
   environment — run `tools:relay` on a reachable host and use Join Lobby from a second device to play.
 
-## Known limitations / next steps (v0.6+)
+## v0.7.0 Living Ship replication notes
+
+- **Snapshot rows (optional, backward compatible):** `A|playerId|activeShipId|aboardShipId|interior|SEAT|x|z|yaw|pitch`,
+  `W|shipId|eng,wpn,shd,grav`, `N|npcId|hp|maxHp|captured|commandeeredBy|phase`. Legacy v0.3–v0.6 snapshots without
+  these rows load with defaults (single active ship, no interior/aboard state, balanced 2/2/2/2 power, full-health
+  deterministic NPCs). `next=` remains 4 columns.
+- **Aboard encoding:** `aboardShipId > 0` is a player ship id; `< 0` is `-npcId`. `Players aboard NPC ships share the
+  same interior layout as their blueprint (Mule hauler cargo hold / Corsair skiff) and see NPC crew figures.
+- **Ownership & release:** the host releases passengers to their own orbiting ships when the owner docks or leaves;
+  `removePlayer` lands departing ships and releases crew. Commandeering creates a new owned `Ship` and switches the
+  player's `activeShipId`; the previous ship stays in orbit/world for future fleet switching.
+- **Dock range:** `SandboxWorld.DOCK_RANGE = 75 m`; contacts are shown from 3× range (225 m). NPC ids 1–2 are traders
+  (dock contacts/trade, not shared targets); 3–4 are raiders (shared target ids 103/104, capturable at 0 hull).
+- **No protocol encryption / rate limits yet**; commands remain plain text over the relay/direct channel. Full
+  snapshots at 10 Hz include the new rows but stay small for sandbox player/ship counts.
+
+## Known limitations / next steps (v0.7+)
 
 - Passphrases gate lobby entry but traffic is not encrypted; there is no hosted public relay or community server
   browser yet (self-host `tools:relay` + `relay.txt`).
@@ -154,8 +187,12 @@ background and lists `host  port  world  players/capacity  code`.
 - Orbit positions are replicated in 10 Hz snapshots and smoothed on receivers; there is no client-side prediction of
   your own ship (local flight is simulated locally and only its pose is published). Raider AI does not attack players
   in shared mode yet (co-op target practice with patrol/respawn/kill counter).
-- v0.5 still has one planet and one orbit instance; the multi-planet star system, ship interiors, docking/boarding and
-  Starfield-style profession paths are planned in docs/ROADMAP.md (v0.6.0+).
+- v0.7 still has one planet and one orbit instance; ship interiors, docking/boarding/commandeering, barter trade,
+  multi-crew gunner and reactor power are live, while the multi-planet star system + grav jumps (v0.8.0) and
+  Starfield-style profession paths with credits/factions/contracts (v0.9.0) remain planned in docs/ROADMAP.md.
+- v0.7 limits: GRAV only charges readiness (no jump travel yet); trading is barter without credits; stations in
+  interiors are walk-through props; passengers do not get a helm/flight HUD aboard another ship (gunner fires from
+  the walking camera); NPC traffic patrols deterministically; no fleet-switch UI for the previous hull yet.
 - Commands and chat are trusted from the host's perspective; add per-player permissions/rate limits and optional
   password-authenticated TLS for public relays.
 - Full snapshots at 10 Hz are fine for small sandbox worlds; switch to entity deltas/dirty sets when prop/ship counts

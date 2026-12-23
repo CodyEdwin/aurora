@@ -36,6 +36,7 @@ import com.codyedwin.aurora.sandbox.Resource;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
+import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.StructureType;
 import com.codyedwin.aurora.ui.CraftingScreen;
 import com.codyedwin.aurora.ui.OrbitHud;
@@ -71,7 +72,8 @@ public class StarfallGame extends ApplicationAdapter {
     /** Vistas are camera + lighting presets; anything else is a gameplay script. */
     private static final String[] VISTAS = {"outpost", "title", "dawn_expanse", "cobalt_flats", "lake", "wreck", "monolith", "overview", "ship_check"};
     private static final String[] SCRIPTS = {"title", "menu", "hud", "combat", "scanner", "inventory", "pause", "victory", "death",
-            "sandbox", "shipyard", "crafting", "host", "join", "direct", "orbit", "orbit_combat", "orbit_cockpit"};
+            "sandbox", "shipyard", "crafting", "host", "join", "direct", "orbit", "orbit_combat", "orbit_cockpit",
+            "orbit_interior", "orbit_dock", "orbit_power"};
     /** Prop models available to the toolgun spawn mode. */
     private static final String[] TOOL_PROPS = {"cargo_container", "habitat_dome", "solar_array", "alien_tree", "crystal_cluster", "rock_formation", "monolith_arch"};
     private static final String[] TOOL_MODES = {"OFF", "SPAWN", "REMOVE", "EXPLODE"};
@@ -120,6 +122,8 @@ public class StarfallGame extends ApplicationAdapter {
     private SandboxSession sandboxSession;
     private boolean sandboxActive;
     private OrbitSession orbitSession;
+    /** Active ship id the current OrbitSession was launched with (detects commandeering). */
+    private int orbitShipId;
     private final OrbitTouchInput orbitTouch = new OrbitTouchInput();
     /** Remembered chase/cockpit preference for new orbit sessions. */
     private boolean cockpitPreferred;
@@ -296,6 +300,9 @@ public class StarfallGame extends ApplicationAdapter {
             case "orbit" -> setupOrbitScript(false);
             case "orbit_combat" -> setupOrbitScript(true);
             case "orbit_cockpit" -> setupOrbitCockpitScript();
+            case "orbit_interior" -> setupOrbitInteriorScript();
+            case "orbit_dock" -> setupOrbitDockScript();
+            case "orbit_power" -> setupOrbitPowerScript();
             case "hud" -> {
                 state = State.PLAYING;
                 sim.player.teleport(sim.player.position.x, sim.player.position.y, sim.player.position.z, sim.layout.spawnYawDeg, 2.5f);
@@ -590,7 +597,9 @@ public class StarfallGame extends ApplicationAdapter {
         }
         orbitSession = new OrbitSession(renderer, content, audio, bp, code, link);
         orbitSession.setCockpitView(cockpitPreferred);
+        orbitShipId = sandboxSession != null ? sandboxSession.localActiveShipId() : 0;
         orbitTouch.cancelAll();
+        orbitTouch.setWalkMode(false);
         int bw = Gdx.graphics.getBackBufferWidth();
         int bh = Gdx.graphics.getBackBufferHeight();
         orbitTouch.layout(bw, bh, bh / 720f);
@@ -601,6 +610,38 @@ public class StarfallGame extends ApplicationAdapter {
         applyCursorCapture(true);
         session.touch.cancelAll();
         audio.play(SoundId.UI_CLICK, 0.7f, 1f);
+    }
+
+    /**
+     * Rebuilds the orbit session after the host switched the local player's active ship (for
+     * example commandeering a captured raider): loads the new blueprint and pose from the world.
+     */
+    private void relaunchOrbitForActiveShip() {
+        if (sandboxSession == null || orbitSession == null) {
+            return;
+        }
+        boolean keepCockpit = orbitSession.isCockpitView();
+        ShipBlueprint bp = sandboxSession.localShipBlueprint();
+        String code = sandboxSession.lobbyCode;
+        orbitSession.dispose();
+        orbitSession = new OrbitSession(renderer, content, audio, bp, code, sandboxSession);
+        orbitSession.setCockpitView(keepCockpit);
+        float[] pose = new float[7];
+        if (sandboxSession.localShipPose(pose)) {
+            orbitSession.placeShip(pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6]);
+        }
+        orbitShipId = sandboxSession.localActiveShipId();
+        orbitTouch.cancelAll();
+        orbitTouch.setWalkMode(false);
+        int bw = Gdx.graphics.getBackBufferWidth();
+        int bh = Gdx.graphics.getBackBufferHeight();
+        orbitTouch.layout(bw, bh, bh / 720f);
+        orbitTouch.setVisible(isAndroid());
+        orbitSession.setTouchInput(orbitTouch);
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        setSandboxStatus("Raider commandeered - new helm active");
+        audio.play(SoundId.INTERACT, 0.85f, 1.12f);
     }
 
     private void leaveOrbit(String message) {
@@ -614,6 +655,8 @@ public class StarfallGame extends ApplicationAdapter {
             orbitSession.dispose();
             orbitSession = null;
         }
+        orbitShipId = 0;
+        orbitTouch.setWalkMode(false);
         if (sandboxActive) {
             state = State.PLAYING;
             setSandboxStatus(message);
@@ -1087,6 +1130,159 @@ public class StarfallGame extends ApplicationAdapter {
         session.touch.cancelAll();
     }
 
+    /**
+     * Deterministic walk-around interior showcase: Alex's expanded Dart parked in orbit with
+     * Blake aboard as gunner; Alex stands on the pilot deck looking through the canopy at Vesper
+     * and the relay station. Exercises the real local sandbox link (crew + interior replication).
+     */
+    private void setupOrbitInteriorScript() {
+        closeNetworking();
+        sandboxSession = new SandboxSession(null);
+        sandboxSession.startLocal("Alex", true);
+        sandboxSession.connectAsHost();
+        sandboxActive = true;
+        SandboxWorld w = sandboxSession.world;
+        w.orbitTime = 0f;
+        w.join(1, "Blake");
+        w.applyCommand(0, "shipstarter");
+        w.applyCommand(0, "build:0,-1,0,CARGO");
+        w.applyCommand(0, "build:0,1,1,THRUSTER");
+        w.applyCommand(0, "build:2,0,0,POWER");
+        w.playerShip(0).blueprint.name = "Alex's Dart";
+        w.applyCommand(1, "shipstarter");
+        w.applyCommand(0, "orbit:-20,62,230,4,-7,-4,0.62");
+        w.applyCommand(1, "orbit:6,62,230,0,0,0,0.4");
+        w.applyCommand(1, "board:ship,0");
+        w.applyCommand(0, "gunner:1");
+        w.applyCommand(0, "interior:0,-2.55,0,-2");
+        ShipBlueprint bp = sandboxSession.localShipBlueprint();
+        OrbitSession os = new OrbitSession(renderer, content, audio, bp, sandboxSession.lobbyCode, sandboxSession);
+        orbitShipId = sandboxSession.localActiveShipId();
+        os.placeShip(-20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        os.setCockpitView(false);
+        orbitTouch.cancelAll();
+        orbitTouch.layout(1280f, 720f, 1f);
+        orbitTouch.setVisible(isAndroid());
+        orbitSession = os;
+        state = State.ORBIT;
+        sandboxSession.tick(1f / 60f, null, null);
+        InputState in = new InputState();
+        os.update(1f / 60f, in);
+        os.toggleInterior();
+        os.setInteriorPoseForScript(1.35f, -2.95f, -22f, -4f);
+        for (int i = 0; i < 24; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        orbitTouch.setWalkMode(true);
+        os.setTouchInput(orbitTouch);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /**
+     * Deterministic docked-panel showcase: Alex's Dart hails the Vesper Trader 'Mule' with a hold
+     * of barter goods so the trade offers are affordable and the panel lists BOARD / TRADE.
+     */
+    private void setupOrbitDockScript() {
+        closeNetworking();
+        sandboxSession = new SandboxSession(null);
+        sandboxSession.startLocal("Alex", true);
+        sandboxSession.connectAsHost();
+        sandboxActive = true;
+        SandboxWorld w = sandboxSession.world;
+        w.orbitTime = 0f;
+        w.applyCommand(0, "shipstarter");
+        w.playerShip(0).blueprint.name = "Alex's Dart";
+        SandboxWorld.Player me = w.players().get(0);
+        me.addItem(Item.COBALT_ORE, 5);
+        me.addItem(Item.ICE, 2);
+        me.addItem(Item.SALVAGE, 2);
+        me.addItem(Item.CRYSTAL_SHARD, 2);
+        me.addItem(Item.ALIEN_FIBER, 2);
+        me.addItem(Item.REGOLITH, 2);
+        float[] npc = w.npcPose(1);
+        float sx = npc[0] + 8f, sy = npc[1] + 3f, sz = npc[2] + 42f;
+        float yaw = (float) Math.toDegrees(Math.atan2(npc[0] - sx, -(npc[2] - sz)));
+        w.applyCommand(0, String.format(Locale.ROOT, "orbit:%.2f,%.2f,%.2f,%.2f,0,0,0.35", sx, sy, sz, yaw));
+        ShipBlueprint bp = sandboxSession.localShipBlueprint();
+        OrbitSession os = new OrbitSession(renderer, content, audio, bp, "", sandboxSession);
+        orbitShipId = sandboxSession.localActiveShipId();
+        os.placeShip(sx, sy, sz, yaw, 0f, 0f, 0.35f);
+        orbitTouch.cancelAll();
+        orbitTouch.layout(1280f, 720f, 1f);
+        orbitTouch.setVisible(isAndroid());
+        orbitSession = os;
+        state = State.ORBIT;
+        sandboxSession.tick(1f / 60f, null, null);
+        InputState in = new InputState();
+        os.update(1f / 60f, in);
+        os.openDockPanelForKey("npc,1");
+        for (int i = 0; i < 18; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        os.setTouchInput(orbitTouch);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** Deterministic reactor-power showcase: tuned cockpit pose with asymmetric ENG/WPN/SHD/GRAV pips. */
+    private void setupOrbitPowerScript() {
+        closeNetworking();
+        ShipBlueprint bp = ShipBlueprint.starterShip();
+        bp.name = "Alex's Dart";
+        bp.place(0, 1, 1, ShipModule.THRUSTER, null, true);
+        bp.place(2, 0, 0, ShipModule.POWER, null, true);
+        bp.place(-2, 0, 0, ShipModule.POWER, null, true);
+        OrbitSession os = new OrbitSession(renderer, content, audio, bp, "");
+        os.setCockpitView(true);
+        OrbitSimulation sim = os.sim;
+        sim.position.set(-20f, 62f, 230f);
+        sim.throttle = 0.82f;
+        sim.speed = 168f;
+        sim.yawDeg = 3f;
+        sim.pitchDeg = -9f;
+        sim.rollDeg = -5f;
+        sim.boostEnergy = 78f;
+        sim.setPower(new ShipPower(sim.power.capacity(), 4, 2, 1, 4));
+        sim.shield = 22f;
+        sim.gravCharge = 0.62f;
+        sim.kills = 2;
+        sim.raiders.get(0).position.set(96f, 60f, -128f);
+        sim.raiders.get(1).position.set(-92f, 40f, -108f);
+        sim.raiders.get(2).position.set(18f, 6f, -52f);
+        sim.raiders.get(3).position.set(158f, 22f, -36f);
+        for (OrbitSimulation.Raider rd : sim.raiders) {
+            rd.state = 0;
+            rd.fireCooldown = 6f;
+            rd.yawDeg = 174f;
+        }
+        os.selectPowerChannel(1);
+        InputState in = new InputState();
+        for (int i = 0; i < 20; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+        }
+        os.snapCamera();
+        orbitSession = os;
+        state = State.ORBIT;
+        sandboxActive = false;
+        orbitShipId = 0;
+        orbitTouch.cancelAll();
+        orbitTouch.setVisible(false);
+        orbitSession.setTouchInput(null);
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
     private void setupHostLobbyScript() {
         closeNetworking();
         sandboxSession = new SandboxSession(null);
@@ -1481,6 +1677,8 @@ public class StarfallGame extends ApplicationAdapter {
     /** Input processor for touch forwarding (Android) and pointer-driven menus. */
     private final class GameInputProcessor extends InputAdapter {
         private float pointerDownY;
+        private int interiorLookPointer = -1;
+        private float interiorLookX, interiorLookY;
 
         private void click() {
             audio.play(SoundId.UI_CLICK, 0.7f, 1f);
@@ -1496,9 +1694,14 @@ public class StarfallGame extends ApplicationAdapter {
                 onBackOrEscape();
                 return true;
             }
-            if (state == State.ORBIT && keycode == Input.Keys.V) {
-                toggleOrbitView();
-                return true;
+            if (state == State.ORBIT && orbitSession != null) {
+                if (keycode == Input.Keys.V) {
+                    toggleOrbitView();
+                    return true;
+                }
+                if (orbitSession.handleKey(keycode)) {
+                    return true;
+                }
             }
             if (state == State.TITLE) {
                 int count = SandboxScreens.MAIN_ITEMS.length;
@@ -1787,15 +1990,32 @@ public class StarfallGame extends ApplicationAdapter {
             float w = Gdx.graphics.getBackBufferWidth();
             float h = Gdx.graphics.getBackBufferHeight();
             float s = h / 720f;
-            if (state == State.ORBIT && (isAndroid() || pointer > 0)) {
-                if (OrbitHud.viewButtonAt(screenX, screenY, w, h, s)) {
-                    toggleOrbitView();
+            if (state == State.ORBIT) {
+                if (orbitSession != null && orbitSession.handleUiClick(screenX, screenY, w, h, s)) {
                     touchChosen = true;
                     return true;
                 }
-                orbitTouch.layout(w, h, s);
-                if (orbitTouch.touchDown(pointer, screenX, screenY)) {
-                    touchChosen = true;
+                if (orbitSession != null && orbitSession.isDockPanelOpen()) {
+                    return true;
+                }
+                if (isAndroid() || pointer > 0) {
+                    if (OrbitHud.viewButtonAt(screenX, screenY, w, h, s)) {
+                        toggleOrbitView();
+                        touchChosen = true;
+                        return true;
+                    }
+                    orbitTouch.layout(w, h, s);
+                    if (orbitTouch.touchDown(pointer, screenX, screenY)) {
+                        touchChosen = true;
+                        return true;
+                    }
+                    // Interior walking on touch: dragging anywhere else turns the camera.
+                    if (orbitSession != null && orbitSession.isInteriorMode()) {
+                        interiorLookPointer = pointer;
+                        interiorLookX = screenX;
+                        interiorLookY = screenY;
+                        return true;
+                    }
                     return true;
                 }
                 return true;
@@ -1900,8 +2120,12 @@ public class StarfallGame extends ApplicationAdapter {
                 return true;
             }
             if (state == State.ORBIT) {
-                if (isAndroid() || orbitTouch.isTouched(pointer)) {
+                if (orbitTouch.isTouched(pointer)) {
                     orbitTouch.touchDragged(pointer, screenX, screenY);
+                } else if (pointer == interiorLookPointer && orbitSession != null) {
+                    orbitSession.addTouchLook(screenX - interiorLookX, screenY - interiorLookY);
+                    interiorLookX = screenX;
+                    interiorLookY = screenY;
                 }
                 return true;
             }
@@ -1922,8 +2146,11 @@ public class StarfallGame extends ApplicationAdapter {
         @Override
         public boolean touchUp(int screenX, int screenY, int pointer, int button) {
             if (state == State.ORBIT) {
-                if (isAndroid() || orbitTouch.isTouched(pointer)) {
+                if (orbitTouch.isTouched(pointer) || isAndroid()) {
                     orbitTouch.touchUp(pointer);
+                }
+                if (pointer == interiorLookPointer) {
+                    interiorLookPointer = -1;
                 }
                 return true;
             }
@@ -2288,6 +2515,10 @@ public class StarfallGame extends ApplicationAdapter {
                 }
                 compositeState.endFrame();
                 orbitTouch.layout(w, h, s);
+                orbitTouch.setWalkMode(orbitSession.isInteriorMode());
+                if (orbitSession.isDockPanelOpen()) {
+                    orbitTouch.cancelAll();
+                }
                 // Hardware keyboard/mouse stay primary; the orbit touch overlay adds its steering
                 // look deltas and button holds on top so both schemes can be used interchangeably.
                 hardwareInput.poll(compositeState, dt);
@@ -2297,6 +2528,11 @@ public class StarfallGame extends ApplicationAdapter {
                 orbitSession.update(dt, compositeState);
                 if (sandboxActive && sandboxSession != null) {
                     sandboxSession.tick(dt, null, session.world);
+                    int activeShip = sandboxSession.localActiveShipId();
+                    if (activeShip != 0 && activeShip != orbitShipId) {
+                        relaunchOrbitForActiveShip();
+                        orbitSession.update(0f, idleInput);
+                    }
                 }
                 updatePerformanceGovernor(rawDt);
                 if (orbitSession.sim.dockRequested) {

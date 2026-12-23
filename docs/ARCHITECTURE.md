@@ -167,3 +167,52 @@ See docs/WORLD.md.
   script (deterministic pose near station/asteroids/raiders; adds gallery image).
 - **Tests:** `tools/assetgen/CockpitFrameTest` and `UiLogicTest.cockpitFrameUvDesignMappingAndViewButtonGeometry`
   (112 tests total). No shader or network protocol changes.
+
+## v0.7.0 additions — Living Ship
+- **`engine:sandbox/ShipInteriorLayout`**: deterministic deck synthesis from a `ShipBlueprint` (module counts decide
+  engineering/cargo/crew rooms; cockpit always). Exposes `Room` (rect, ceiling, windows, stations), overlapping
+  `walkRects` (rooms + corridor + doorway thresholds), `canStand/clamp`, `roomAt`, `nearestStation`, `accent`, and
+  shared constants (`WALK_RADIUS`, `EYE_HEIGHT`, room rects). Pure data, no GL/Gdx.
+- **`engine:sandbox/InteriorWalker`**: pure first-person walker (yaw/pitch, WASD/strafe, sprint, pitch clamp,
+  axis-separated sliding collision, out-of-bounds clamp, room tracking, nearest station, forward vector).
+- **`engine:sandbox/ShipPower`**: four channels (ENG/WPN/SHD/GRAV), 0..4 pips, capacity `8 + clamp(floor(max(0,
+  powerMargin)/12), 0, 4)`, balanced default 2/2/2/2 identity multipliers, `adjust/setPips/applyRaw/parse/copy`,
+  effect accessors for speed/boost/drain/weapons/fire rate/damage/shield capacity/regen/grav rate, `serialize`,
+  `summary`. `engine:sandbox/TradeOffer`: five deterministic barter offers with `canAfford/apply`.
+- **`engine:sandbox/SandboxWorld`**: `Seat { NONE, PILOT, GUNNER, PASSENGER }`, player `activeShipId/aboardShipId/
+  interior/interior pose/seat`, `Ship.power()` + `gunnerCooldown`, `NpcShip` (2 traders + 2 raiders; deterministic
+  `orbitNpcPose`, hp, captured, commandeeredBy = -1 sentinel), `ShipBlueprint.raiderSkiff()/traderHauler()`,
+  `ShipBlueprint.copyFrom`, `playerShip` active-ship selection, `blueprintAboard/layoutAboard/playersAboard/
+  isPilotingOwnShip`, host-validated command handlers for `interior:/pilot/board:/comeaboard:/leaveaboard/sitgunner/
+  gunner:/gunnerfire:/trade:/commandeer:/power:`, updated `orbit:`/`orbitdock`/`applyOrbitHit` (NPC ids ≥ 100)/
+  `stepOrbit` (gunner cooldowns, NPC ensure)/`removePlayer`/`prepareForHost`, optional snapshot rows `A|/W|/N|` +
+  legacy normalization. Pure logic; 14 new tests (interior, power, world).
+- **`engine:gameplay/orbit/OrbitSimulation`**: mutable effective `maxSpeed/boostMult/shieldRegen/shotDamage/
+  fireCooldownTime/maxShield` derived from `power` (`setPower/adjustPower/weaponsOnline/gravReady`), `gravCharge`,
+  `interior` coasting flag (helm controls/weapons/dock ignored while walking, ship keeps velocity). Default
+  allocation leaves every base value identical. `engine:gameplay/input/OrbitTouchInput` gains `walkMode`
+  (stick → `InputState.moveX/moveY` instead of look deltas).
+- **`engine:ui/OrbitHud`**: `PowerHit`, `DockPanelState`, `InteriorHudState`; power widget constants + geometry
+  (`powerPanelRect/RowRect/ButtonRect/RowAt/Hit`, `drawPowerWidget`) in chase (left column) and cockpit (left window
+  design 188,270..498,436); dock panel geometry/actions/offers/hit testing (`dockPanelRect/CloseRect/ActionRect/
+  OfferRect/ActionCode/ActionLabel/dockHit/tradeCostLabel/renderDockPanel`), interior overlay (`interiorRoomPanelRect/
+  CrewPanelRect/PromptRect/renderInterior`), INTERIOR button geometry (`interiorButtonRect/At/drawInteriorButton`),
+  crew line on both flight dashboards. All GL-free geometry tested.
+- **`game/InteriorScene`**: procedural deck renderer from the layout using generated models only (hull-panel slabs/
+  walls with window + doorway openings, terminal/reactor/engine/crate/seat/table stations, pathfinder crew avatars,
+  room-accent point lights; 5 lights total). No new shaders/GLBs.
+- **`game/OrbitSession`**: interior mode (own or host-confirmed aboard another vessel), walker + camera carried by
+  the ship pose, interior HUD/prompt/crew updates, pose publish throttle, dock candidate discovery + panel state +
+  actions (B/T/C/I/L/click), power selection/adjust with optimistic publish + host confirm/revert, gunner aim/volley
+  from the interior camera, NPC hull rendering, exposure lift while inside, commandeer relaunch support.
+- **`game/SharedOrbitLink` / `SandboxSession`**: nested `RemoteShip` extensions (shipId/crewCount/pilotName),
+  `NpcView`, `CrewMember`, `LocalState`; default interface hooks implemented by `SandboxSession` (NPC refresh, local
+  state, crew list, interior/power publish, request commands, shared power); `localActiveShipId/localShipPose` for
+  relaunch. Pure relay plumbing, no wire framing changes (commands/snapshots carry the new payloads).
+- **`game/StarfallGame`**: ORBIT key routing (`V`, `F`, `1-4`, `Tab`, brackets/arrows, dock `B/T/C/I/L`), UI click
+  routing before `OrbitTouchInput`, interior touch look drag, walk-mode toggle, dock panel swallow, active-ship
+  change detection → `relaunchOrbitForActiveShip`, new scripts `orbit_interior`, `orbit_dock`, `orbit_power`.
+- **Tests (130 total, +18):** `ShipInteriorTest` (3), `ShipPowerTest` (3), `LivingShipWorldTest` (4),
+  `OrbitPowerInteriorTest` (3), `OrbitTouchInputTest` walk mode (+1), `UiLogicTest` (+3), relay e2e
+  `livingShipInteriorDockingMultiCrewPowerTradeAndCommandeerAcrossRelay` (+1); `SandboxSessionTest` shared-orbit
+  target count updated to 4 wing + 2 NPC raiders.

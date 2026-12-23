@@ -78,6 +78,8 @@ public final class OrbitTouchInput implements InputSource {
     private int stickPointer = -1;
     private float width = 1280f, height = 720f, uiScale = 1f;
     private boolean visible;
+    /** Interior walking: the stick drives walk movement instead of flight look. */
+    private boolean walkMode;
 
     public OrbitTouchInput() {
         for (Control c : Control.values()) {
@@ -126,6 +128,15 @@ public final class OrbitTouchInput implements InputSource {
 
     public void setVisible(boolean visible) {
         this.visible = visible;
+    }
+
+    /** Switches the stick between flight look (false) and interior walk movement (true). */
+    public void setWalkMode(boolean walkMode) {
+        this.walkMode = walkMode;
+    }
+
+    public boolean isWalkMode() {
+        return walkMode;
     }
 
     public float width() {
@@ -262,7 +273,10 @@ public final class OrbitTouchInput implements InputSource {
             return;
         }
         float step = Math.max(0f, Math.min(dt, 0.1f));
-        if (stick.active && (stick.axisX != 0f || stick.axisY != 0f)) {
+        if (walkMode) {
+            // Interior walking: the floating stick becomes a walk pad (x strafe, y forward).
+            state.setMove(stick.active ? stick.axisX : 0f, stick.active ? stick.axisY : 0f);
+        } else if (stick.active && (stick.axisX != 0f || stick.axisY != 0f)) {
             // Analog steering: full deflection turns at the designed rad/s; OrbitSimulation scales
             // by the ship's turn rate, exactly like mouse look deltas.
             state.addLook(stick.axisX * STEER_YAW_RAD_PER_SEC * step, stick.axisY * STEER_PITCH_RAD_PER_SEC * step);

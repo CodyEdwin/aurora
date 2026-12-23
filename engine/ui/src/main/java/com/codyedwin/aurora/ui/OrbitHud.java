@@ -3,6 +3,10 @@ package com.codyedwin.aurora.ui;
 import com.codyedwin.aurora.gameplay.input.OrbitTouchInput;
 import com.codyedwin.aurora.gameplay.orbit.OrbitSimulation;
 import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
+import com.codyedwin.aurora.sandbox.ShipInteriorLayout;
+import com.codyedwin.aurora.sandbox.ShipPower;
+import com.codyedwin.aurora.sandbox.TradeOffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -31,6 +35,52 @@ public final class OrbitHud {
             this.b = b;
         }
     }
+
+    /** Selected reactor channel while drawing the power widget (0..3). */
+    public int selectedPowerChannel = 0;
+
+    /** Pointer hit on the power widget: channel 0..3 plus delta (-1/0/+1). */
+    public record PowerHit(int channel, int delta) {
+    }
+
+    /** Data snapshot for the docked panel (kept GL-free so geometry is unit-testable). */
+    public static final class DockPanelState {
+        public String title = "";
+        public String subtitle = "";
+        public String info = "";
+        public String status = "";
+        public String nearbyGuestName = "";
+        public boolean playerShip;
+        public boolean npc;
+        public boolean trader;
+        public boolean capturedRaider;
+        public boolean passenger;
+        public int selectedOffer;
+        public boolean[] offerAffordable = new boolean[TradeOffer.values().length];
+    }
+
+    /** Data snapshot for the walk-around interior HUD. */
+    public static final class InteriorHudState {
+        public String shipName = "";
+        public String roomCode = "COCKPIT";
+        public String roomTitle = "Pilot Deck";
+        public String flavour = "";
+        public String prompt = "";
+        public String hint = "WASD walk  |  SHIFT sprint  |  MOUSE look  |  F return to seat  |  E interact";
+        public final List<String> crew = new ArrayList<>();
+        public float accentR = Palette.ACCENT[0], accentG = Palette.ACCENT[1], accentB = Palette.ACCENT[2];
+    }
+
+    public static final int HIT_NONE = 0;
+    public static final int HIT_BOARD = 1;
+    public static final int HIT_TRADE = 2;
+    public static final int HIT_COMMANDEER = 3;
+    public static final int HIT_INVITE = 4;
+    public static final int HIT_LEAVE = 5;
+    public static final int HIT_CLOSE = 6;
+    public static final int HIT_OFFER_BASE = 100;
+
+    public static final float POWER_W = 310f, POWER_H = 166f;
 
     // ---- first-person cockpit layout constants (must match tools/assetgen UiGen wells) ----
     public static final float COCKPIT_DESIGN_W = 1600f, COCKPIT_DESIGN_H = 720f;
@@ -86,6 +136,25 @@ public final class OrbitHud {
         return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
     }
 
+    /** INTERIOR (or RETURN / LEAVE) button: top-right, directly below the view toggle. */
+    public static float[] interiorButtonRect(float w, float h, float s) {
+        return new float[] {w - 26f * s - VIEW_BTN_W * s, 198f * s, VIEW_BTN_W * s, VIEW_BTN_H * s};
+    }
+
+    public static boolean interiorButtonAt(float mx, float my, float w, float h, float s) {
+        float[] r = interiorButtonRect(w, h, s);
+        return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
+    /** Draws the tappable interior/return/leave button with the provided label. */
+    public static void drawInteriorButton(UiBatch b, FontAtlas bold, float w, float h, float s, String label) {
+        float[] r = interiorButtonRect(w, h, s);
+        b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.66f);
+        b.frame(r[0], r[1], r[2], r[3], 1.3f, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.7f);
+        bold.drawCentered(b, label, r[0] + r[2] * 0.5f, r[1] + (r[3] - bold.cellH * 0.23f * s) * 0.5f,
+                0.23f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.96f);
+    }
+
     /**
      * Draws the Android flight overlay: the floating left stick (steer) with its deflection knob and
      * the right-side buttons (throttle, roll, fire, boost, dock). Geometry comes straight from the
@@ -135,6 +204,12 @@ public final class OrbitHud {
 
     public void render(UiBatch b, FontAtlas font, FontAtlas bold, OrbitSimulation sim, List<OrbitTarget> targets,
                        float w, float h, float s, float time, Projector projector, String lobbyCode, String dockHint) {
+        render(b, font, bold, sim, targets, w, h, s, time, projector, lobbyCode, dockHint, "");
+    }
+
+    public void render(UiBatch b, FontAtlas font, FontAtlas bold, OrbitSimulation sim, List<OrbitTarget> targets,
+                       float w, float h, float s, float time, Projector projector, String lobbyCode, String dockHint,
+                       String crewLine) {
         float cx = w * 0.5f;
         float cy = h * 0.5f;
         // Damage flash + edge frame when recently hit / low hull.
@@ -232,9 +307,15 @@ public final class OrbitHud {
             bold.drawCentered(b, dockHint, cx, py + 12f * s, 0.4f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
         }
         drawViewButton(b, bold, w, h, s, false);
+        drawInteriorButton(b, bold, w, h, s, "INTERIOR  [F]");
+        if (crewLine != null && !crewLine.isEmpty()) {
+            font.draw(b, crewLine, x, y + 184f * s, 0.21f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.95f);
+        }
+        drawPowerWidget(b, font, bold, sim.power, sim.gravCharge, w, h, s, false, selectedPowerChannel, time);
         // ---- control hints ----
-        font.drawCentered(b, "MOUSE steer  |  W/S throttle  |  A/D roll  |  SHIFT boost  |  LMB pulse cannons  |  V cockpit  |  E dock  |  ESC leave orbit",
-                cx, h - 34f * s, 0.25f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        font.drawCentered(b, "MOUSE steer  |  W/S throttle  |  A/D roll  |  SHIFT boost  |  LMB fire  |  V view  |  F interior  |  E dock  |  1-4/[ ] power",
+                cx, h - 34f * s, 0.24f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        font.drawCentered(b, "ESC leave orbit", cx, h - 58f * s, 0.21f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.7f);
     }
 
     private static void drawViewButton(UiBatch b, FontAtlas bold, float w, float h, float s, boolean cockpit) {
@@ -254,6 +335,12 @@ public final class OrbitHud {
     public void renderCockpit(UiBatch b, FontAtlas font, FontAtlas bold, OrbitSimulation sim, List<OrbitTarget> targets,
                               int frameTexture, float w, float h, float s, float time, Projector projector,
                               String lobbyCode, String dockHint, List<Blip> blips) {
+        renderCockpit(b, font, bold, sim, targets, frameTexture, w, h, s, time, projector, lobbyCode, dockHint, blips, "");
+    }
+
+    public void renderCockpit(UiBatch b, FontAtlas font, FontAtlas bold, OrbitSimulation sim, List<OrbitTarget> targets,
+                              int frameTexture, float w, float h, float s, float time, Projector projector,
+                              String lobbyCode, String dockHint, List<Blip> blips, String crewLine) {
         float cx = w * 0.5f, cy = h * 0.5f;
         float[] uv = cockpitFrameUv(w, h);
         float sx = cockpitScaleX(w, h);
@@ -409,8 +496,14 @@ public final class OrbitHud {
             bold.drawCentered(b, dockHint, cx, py + 9f * s, 0.36f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
         }
         drawViewButton(b, bold, w, h, s, true);
-        font.drawCentered(b, "MOUSE steer  |  W/S throttle  |  A/D roll  |  SHIFT boost  |  LMB fire  |  V chase view  |  E dock  |  ESC leave",
-                cx, h - 24f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        drawInteriorButton(b, bold, w, h, s, "INTERIOR  [F]");
+        if (crewLine != null && !crewLine.isEmpty()) {
+            font.draw(b, crewLine, wx, wy + 52f * s, 0.2f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.95f);
+        }
+        drawPowerWidget(b, font, bold, sim.power, sim.gravCharge, w, h, s, true, selectedPowerChannel, time);
+        font.drawCentered(b, "MOUSE steer  |  W/S throttle  |  A/D roll  |  SHIFT boost  |  LMB fire  |  V chase  |  F interior  |  E dock  |  1-4/[ ] power",
+                cx, h - 24f * s, 0.21f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawCentered(b, "ESC leave orbit", cx, h - 46f * s, 0.19f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.65f);
     }
 
     /** One circular instrument: bezel ticks, sweep arc, needle, label and digital value. */
@@ -458,5 +551,390 @@ public final class OrbitHud {
         b.rect(x, y, w, h, 0.08f, 0.11f, 0.15f, 0.85f * alpha);
         b.rect(x, y, w * f, h, col[0], col[1], col[2], alpha);
         b.frame(x, y, w, h, 1f, col[0], col[1], col[2], 0.5f * alpha);
+    }
+
+    // ================================================================== reactor power widget (v0.7)
+
+    /** Panel rect {x, y, w, h} for the reactor power widget in chase or cockpit layout. */
+    public static float[] powerPanelRect(float w, float h, float s, boolean cockpit) {
+        if (cockpit) {
+            float sx = cockpitScaleX(w, h), sy = h / COCKPIT_DESIGN_H;
+            return new float[] {cockpitDesignX(188f, w, h), cockpitDesignY(270f, h), POWER_W * sx, POWER_H * sy};
+        }
+        return new float[] {26f * s, 228f * s, POWER_W * s, POWER_H * s};
+    }
+
+    /** Row rect for channel 0..3 (ENG/WPN/SHD/GRAV) inside the power panel. */
+    public static float[] powerRowRect(int channel, float w, float h, float s, boolean cockpit) {
+        float[] p = powerPanelRect(w, h, s, cockpit);
+        float ux = p[2] / POWER_W, uy = p[3] / POWER_H;
+        return new float[] {p[0] + 10f * ux, p[1] + (38f + channel * 28f) * uy, (POWER_W - 20f) * ux, 25f * uy};
+    }
+
+    /** Minus/plus button rect for a channel row. */
+    public static float[] powerButtonRect(int channel, boolean plus, float w, float h, float s, boolean cockpit) {
+        float[] r = powerRowRect(channel, w, h, s, cockpit);
+        float bw = r[2] * 0.085f;
+        float bh = r[3] * 0.78f;
+        float y = r[1] + (r[3] - bh) * 0.5f;
+        float gap = r[2] * 0.012f;
+        float incX = r[0] + r[2] - bw;
+        float x = plus ? incX : incX - gap - bw;
+        return new float[] {x, y, bw, bh};
+    }
+
+    /** Channel row under the pointer, or -1. */
+    public static int powerRowAt(float mx, float my, float w, float h, float s, boolean cockpit) {
+        for (int ch = 0; ch < 4; ch++) {
+            float[] r = powerRowRect(ch, w, h, s, cockpit);
+            if (mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3]) {
+                return ch;
+            }
+        }
+        return -1;
+    }
+
+    /** Pointer hit on the power widget: channel + delta (-1 minus, +1 plus, 0 select row), or null. */
+    public static PowerHit powerHit(float mx, float my, float w, float h, float s, boolean cockpit) {
+        int ch = powerRowAt(mx, my, w, h, s, cockpit);
+        if (ch < 0) {
+            return null;
+        }
+        if (inRect(mx, my, powerButtonRect(ch, true, w, h, s, cockpit))) {
+            return new PowerHit(ch, 1);
+        }
+        if (inRect(mx, my, powerButtonRect(ch, false, w, h, s, cockpit))) {
+            return new PowerHit(ch, -1);
+        }
+        return new PowerHit(ch, 0);
+    }
+
+    private static boolean inRect(float mx, float my, float[] r) {
+        return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
+    private static float[] powerColor(int channel) {
+        return switch (channel) {
+            case 0 -> Palette.ACCENT;
+            case 1 -> Palette.GOLD;
+            case 2 -> Palette.SHIELD;
+            default -> Palette.ENERGY;
+        };
+    }
+
+    private static String powerEffect(ShipPower p, int channel, float gravCharge) {
+        return switch (channel) {
+            case 0 -> String.format(Locale.ROOT, "SPD %d%%", Math.round(p.speedMult() * 100f));
+            case 1 -> p.weaponsOnline() ? String.format(Locale.ROOT, "RATE %d%%", Math.round(p.fireRateMult() * 100f)) : "OFFLINE";
+            case 2 -> p.shieldCapacityMult() > 0f
+                    ? String.format(Locale.ROOT, "CAP %d%%", Math.round(p.shieldCapacityMult() * 100f)) : "OFFLINE";
+            default -> gravCharge >= 1f ? "READY"
+                    : (p.gravRatePerSec() <= 0f ? "OFFLINE"
+                    : String.format(Locale.ROOT, "%ds", Math.max(1, Math.round(p.gravChargeSeconds() * (1f - gravCharge)))));
+        };
+    }
+
+    /**
+     * Draws the Starfield-style reactor allocation panel: four channel rows with pips, effect
+     * readouts, touch +/- buttons and the selected-row highlight. Works over chase space and the
+     * cockpit canopy frame (top-left of the window, clear of the instruments and reticle).
+     */
+    public static void drawPowerWidget(UiBatch b, FontAtlas font, FontAtlas bold, ShipPower power, float gravCharge,
+                                       float w, float h, float s, boolean cockpit, int selected, float time) {
+        if (power == null) {
+            return;
+        }
+        float[] p = powerPanelRect(w, h, s, cockpit);
+        panel(b, p[0], p[1], p[2], p[3], 0.74f);
+        float ux = p[2] / POWER_W, uy = p[3] / POWER_H;
+        bold.draw(b, "REACTOR", p[0] + 12f * ux, p[1] + 8f * uy, 0.23f * s * (cockpit ? 0.9f : 1f),
+                Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        String cap = power.totalUsed() + "/" + power.capacity() + " PIPS";
+        font.draw(b, cap, p[0] + 102f * ux, p[1] + 10f * uy, 0.2f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
+        if (gravCharge >= 1f) {
+            bold.drawRight(b, "GRAV READY", p[0] + (POWER_W - 12f) * ux, p[1] + 9f * uy, 0.2f * s,
+                    Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.9f + 0.1f * (float) Math.sin(time * 4f));
+        } else {
+            font.drawRight(b, "GRAV " + Math.round(Math.max(0f, Math.min(1f, gravCharge)) * 100f) + "%",
+                    p[0] + (POWER_W - 12f) * ux, p[1] + 10f * uy, 0.2f * s, Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.9f);
+        }
+        for (int ch = 0; ch < 4; ch++) {
+            float[] r = powerRowRect(ch, w, h, s, cockpit);
+            float[] col = powerColor(ch);
+            boolean sel = ch == selected;
+            if (sel) {
+                b.rect(r[0], r[1], r[2], r[3], col[0], col[1], col[2], 0.13f);
+                b.frame(r[0], r[1], r[2], r[3], 1.2f, col[0], col[1], col[2], 0.55f);
+            }
+            ShipPower.Channel channel = ShipPower.Channel.values()[ch];
+            bold.draw(b, channel.code, r[0] + 6f * ux, r[1] + 6f * uy, 0.22f * s, col[0], col[1], col[2], 0.95f);
+            // Four pip sockets; filled pips show the allocation.
+            int pips = power.pips(channel);
+            float pipW = r[2] * 0.058f, pipH = r[3] * 0.5f, gap = r[2] * 0.014f;
+            float px = r[0] + r[2] * 0.2f, py = r[1] + (r[3] - pipH) * 0.5f;
+            for (int k = 0; k < ShipPower.MAX_PER_CHANNEL; k++) {
+                float x = px + k * (pipW + gap);
+                b.rect(x, py, pipW, pipH, 0.08f, 0.11f, 0.15f, 0.9f);
+                if (k < pips) {
+                    b.rect(x, py, pipW, pipH, col[0], col[1], col[2], 0.95f);
+                }
+                b.frame(x, py, pipW, pipH, 1f, col[0], col[1], col[2], k < pips ? 0.8f : 0.28f);
+            }
+            font.draw(b, powerEffect(power, ch, gravCharge), r[0] + r[2] * 0.48f, r[1] + 6f * uy, 0.19f * s,
+                    Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], powerEffect(power, ch, gravCharge).equals("OFFLINE")
+                            ? 0.55f : 0.85f);
+            // Touch minus/plus buttons.
+            float[] dec = powerButtonRect(ch, false, w, h, s, cockpit);
+            float[] inc = powerButtonRect(ch, true, w, h, s, cockpit);
+            boolean decOn = power.canDecrease(channel);
+            boolean incOn = power.canIncrease(channel);
+            b.rect(dec[0], dec[1], dec[2], dec[3], col[0], col[1], col[2], decOn ? 0.22f : 0.06f);
+            b.frame(dec[0], dec[1], dec[2], dec[3], 1f, col[0], col[1], col[2], decOn ? 0.65f : 0.2f);
+            bold.drawCentered(b, "-", dec[0] + dec[2] * 0.5f, dec[1] + dec[3] * 0.2f, 0.22f * s,
+                    col[0], col[1], col[2], decOn ? 0.95f : 0.3f);
+            b.rect(inc[0], inc[1], inc[2], inc[3], col[0], col[1], col[2], incOn ? 0.22f : 0.06f);
+            b.frame(inc[0], inc[1], inc[2], inc[3], 1f, col[0], col[1], col[2], incOn ? 0.65f : 0.2f);
+            bold.drawCentered(b, "+", inc[0] + inc[2] * 0.5f, inc[1] + inc[3] * 0.2f, 0.22f * s,
+                    col[0], col[1], col[2], incOn ? 0.95f : 0.3f);
+        }
+        font.draw(b, "1-4 select  |  [ ] or LEFT/RIGHT adjust  |  tap +/-", p[0] + 12f * ux, p[1] + (POWER_H - 17f) * uy,
+                0.16f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+    }
+
+    // ================================================================== docked panel (v0.7)
+
+    public static float[] dockPanelRect(float w, float h, float s) {
+        float pw = 680f * s, ph = 380f * s;
+        float x = Math.max(12f * s, (w - pw) * 0.5f);
+        float y = Math.max(24f * s, (h - ph) * 0.5f);
+        return new float[] {x, y, pw, ph};
+    }
+
+    public static float[] dockCloseRect(float w, float h, float s) {
+        float[] p = dockPanelRect(w, h, s);
+        return new float[] {p[0] + p[2] - 44f * s, p[1] + 10f * s, 32f * s, 26f * s};
+    }
+
+    public static float[] dockActionRect(int slot, float w, float h, float s) {
+        float[] p = dockPanelRect(w, h, s);
+        return new float[] {p[0] + 18f * s, p[1] + (82f + slot * 46f) * s, 300f * s, 40f * s};
+    }
+
+    public static float[] dockOfferRect(int index, float w, float h, float s) {
+        float[] p = dockPanelRect(w, h, s);
+        return new float[] {p[0] + 338f * s, p[1] + (110f + index * 46f) * s, 322f * s, 42f * s};
+    }
+
+    /** Action code shown in a slot for the current panel state, or -1 when the slot is empty. */
+    public static int dockActionCode(DockPanelState st, int slot) {
+        if (st == null) {
+            return -1;
+        }
+        int next = 0;
+        if (st.passenger) {
+            return slot == 0 ? HIT_LEAVE : -1;
+        }
+        if (st.playerShip) {
+            if (slot == next++) {
+                return HIT_BOARD;
+            }
+        } else if (st.npc) {
+            if (slot == next++) {
+                return HIT_BOARD;
+            }
+            if (st.trader && slot == next++) {
+                return HIT_TRADE;
+            }
+            if (!st.trader && st.capturedRaider && slot == next++) {
+                return HIT_COMMANDEER;
+            }
+        }
+        if (st.nearbyGuestName != null && !st.nearbyGuestName.isBlank() && slot == next) {
+            return HIT_INVITE;
+        }
+        return -1;
+    }
+
+    public static String dockActionLabel(DockPanelState st, int code) {
+        return switch (code) {
+            case HIT_BOARD -> st.playerShip ? "COME ABOARD  [B]" : "BOARD  [B]";
+            case HIT_TRADE -> "TRADE  [T]";
+            case HIT_COMMANDEER -> "COMMANDEER  [C]";
+            case HIT_INVITE -> "INVITE " + st.nearbyGuestName.toUpperCase(Locale.ROOT) + "  [I]";
+            case HIT_LEAVE -> "LEAVE SHIP  [L]";
+            default -> "";
+        };
+    }
+
+    /** Pointer hit-test for the dock panel: action code, HIT_OFFER_BASE+offer index, or HIT_NONE. */
+    public static int dockHit(float mx, float my, float w, float h, float s, DockPanelState st) {
+        if (st == null) {
+            return HIT_NONE;
+        }
+        if (inRect(mx, my, dockCloseRect(w, h, s))) {
+            return HIT_CLOSE;
+        }
+        for (int slot = 0; slot < 5; slot++) {
+            int code = dockActionCode(st, slot);
+            if (code >= 0 && inRect(mx, my, dockActionRect(slot, w, h, s))) {
+                return code;
+            }
+        }
+        if (st.trader) {
+            for (int i = 0; i < TradeOffer.values().length; i++) {
+                if (inRect(mx, my, dockOfferRect(i, w, h, s))) {
+                    return HIT_OFFER_BASE + i;
+                }
+            }
+        }
+        return HIT_NONE;
+    }
+
+    public static String tradeCostLabel(TradeOffer offer) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < offer.costItems.length; i++) {
+            if (i > 0) {
+                sb.append(" + ");
+            }
+            sb.append(offer.costCounts[i]).append(' ').append(offer.costItems[i].shortName.toUpperCase(Locale.ROOT));
+        }
+        return sb.toString();
+    }
+
+    /** Draws the docked panel: target header, action buttons, trade offer list and status line. */
+    public static void renderDockPanel(UiBatch b, FontAtlas font, FontAtlas bold, DockPanelState st,
+                                       float w, float h, float s) {
+        if (st == null) {
+            return;
+        }
+        float[] p = dockPanelRect(w, h, s);
+        panel(b, p[0], p[1], p[2], p[3], 0.9f);
+        b.frame(p[0], p[1], p[2], p[3], 1.8f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.75f);
+        bold.draw(b, st.title.toUpperCase(Locale.ROOT), p[0] + 18f * s, p[1] + 14f * s, 0.4f * s,
+                Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 1f);
+        font.draw(b, st.subtitle, p[0] + 18f * s, p[1] + 50f * s, 0.26f * s,
+                Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        float[] close = dockCloseRect(w, h, s);
+        b.rect(close[0], close[1], close[2], close[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.8f);
+        b.frame(close[0], close[1], close[2], close[3], 1.2f, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.6f);
+        bold.drawCentered(b, "X", close[0] + close[2] * 0.5f, close[1] + 5f * s, 0.24f * s,
+                Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.95f);
+        // Action buttons.
+        for (int slot = 0; slot < 5; slot++) {
+            int code = dockActionCode(st, slot);
+            if (code < 0) {
+                continue;
+            }
+            float[] r = dockActionRect(slot, w, h, s);
+            boolean enabled = true;
+            if (code == HIT_TRADE) {
+                enabled = false;
+                for (boolean ok : st.offerAffordable) {
+                    enabled |= ok;
+                }
+            }
+            float[] col = code == HIT_COMMANDEER ? Palette.GOLD : (code == HIT_LEAVE ? Palette.AMBER : Palette.ACCENT);
+            b.rect(r[0], r[1], r[2], r[3], col[0], col[1], col[2], enabled ? 0.16f : 0.05f);
+            b.frame(r[0], r[1], r[2], r[3], 1.3f, col[0], col[1], col[2], enabled ? 0.7f : 0.25f);
+            bold.draw(b, dockActionLabel(st, code), r[0] + 14f * s, r[1] + 9f * s, 0.28f * s,
+                    col[0], col[1], col[2], enabled ? 0.98f : 0.4f);
+        }
+        // Right column: trade offers or target info.
+        float rx = p[0] + 338f * s;
+        if (st.trader) {
+            bold.draw(b, "TRADE OFFERS", rx, p[1] + 86f * s, 0.26f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
+            for (int i = 0; i < TradeOffer.values().length; i++) {
+                TradeOffer offer = TradeOffer.values()[i];
+                float[] r = dockOfferRect(i, w, h, s);
+                boolean ok = i < st.offerAffordable.length && st.offerAffordable[i];
+                boolean sel = i == st.selectedOffer;
+                float[] col = ok ? Palette.GREEN : Palette.DIM;
+                b.rect(r[0], r[1], r[2], r[3], col[0], col[1], col[2], ok ? 0.10f : 0.04f);
+                b.frame(r[0], r[1], r[2], r[3], sel ? 1.6f : 1f, col[0], col[1], col[2], ok ? 0.6f : 0.22f);
+                bold.draw(b, offer.label.toUpperCase(Locale.ROOT), r[0] + 10f * s, r[1] + 4f * s, 0.22f * s,
+                        col[0], col[1], col[2], ok ? 0.96f : 0.5f);
+                font.draw(b, tradeCostLabel(offer), r[0] + 10f * s, r[1] + 22f * s, 0.19f * s,
+                        Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], ok ? 0.88f : 0.45f);
+            }
+        } else {
+            bold.draw(b, "VESSEL INFO", rx, p[1] + 86f * s, 0.26f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+            List<String> lines = TextUtil.wrap((text, sc) -> font.width(text, sc), st.info, 0.23f * s, 306f * s);
+            float ty = p[1] + 120f * s;
+            for (int i = 0; i < Math.min(lines.size(), 8); i++) {
+                font.draw(b, lines.get(i), rx, ty + i * 25f * s, 0.23f * s,
+                        Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
+            }
+        }
+        if (st.status != null && !st.status.isEmpty()) {
+            font.draw(b, st.status, p[0] + 18f * s, p[1] + 348f * s, 0.23f * s,
+                    Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.95f);
+        }
+        font.drawCentered(b, "B board/trade  |  C commandeer  |  I invite crew  |  L leave  |  E close", p[0] + p[2] * 0.5f,
+                p[1] + p[3] - 24f * s, 0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.78f);
+    }
+
+    // ================================================================== walk-around interior HUD (v0.7)
+
+    public static float[] interiorRoomPanelRect(float w, float h, float s) {
+        return new float[] {26f * s, 18f * s, 440f * s, 122f * s};
+    }
+
+    public static float[] interiorCrewPanelRect(float w, float h, float s, int rows) {
+        float ph = (46f + Math.max(1, rows) * 26f) * s;
+        return new float[] {w - 306f * s, 18f * s, 280f * s, ph};
+    }
+
+    public static float[] interiorPromptRect(float w, float h, float s) {
+        float pw = 460f * s;
+        return new float[] {(w - pw) * 0.5f, h - 132f * s, pw, 46f * s};
+    }
+
+    /**
+     * Draws the first-person interior overlay: ship/room header with flavour copy, crew manifest,
+     * crosshair, interaction prompt and control hints. The room itself is rendered in 3D behind.
+     */
+    public static void renderInterior(UiBatch b, FontAtlas font, FontAtlas bold, InteriorHudState st,
+                                      float w, float h, float s, float time) {
+        if (st == null) {
+            return;
+        }
+        float[] rp = interiorRoomPanelRect(w, h, s);
+        panel(b, rp[0], rp[1], rp[2], rp[3], 0.72f);
+        b.frame(rp[0], rp[1], rp[2], rp[3], 1.4f, st.accentR, st.accentG, st.accentB, 0.7f);
+        bold.draw(b, st.roomTitle.toUpperCase(Locale.ROOT), rp[0] + 16f * s, rp[1] + 12f * s, 0.38f * s,
+                st.accentR, st.accentG, st.accentB, 1f);
+        font.draw(b, st.shipName.toUpperCase(Locale.ROOT) + "  |  " + st.roomCode, rp[0] + 16f * s, rp[1] + 48f * s,
+                0.23f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.9f);
+        List<String> lines = TextUtil.wrap((text, sc) -> font.width(text, sc), st.flavour, 0.21f * s, 404f * s);
+        for (int i = 0; i < Math.min(lines.size(), 2); i++) {
+            font.draw(b, lines.get(i), rp[0] + 16f * s, rp[1] + 76f * s + i * 22f * s, 0.21f * s,
+                    Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.98f);
+        }
+        // Crew manifest.
+        List<String> crew = st.crew;
+        float[] cp = interiorCrewPanelRect(w, h, s, Math.max(1, crew.size()));
+        panel(b, cp[0], cp[1], cp[2], cp[3], 0.72f);
+        bold.draw(b, "ABOARD", cp[0] + 12f * s, cp[1] + 10f * s, 0.23f * s, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.95f);
+        if (crew.isEmpty()) {
+            font.draw(b, "NO CREW ABOARD", cp[0] + 12f * s, cp[1] + 42f * s, 0.2f * s,
+                    Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        } else {
+            for (int i = 0; i < Math.min(crew.size(), 6); i++) {
+                font.draw(b, crew.get(i), cp[0] + 12f * s, cp[1] + 42f * s + i * 26f * s, 0.25f * s,
+                        Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.95f);
+            }
+        }
+        // Soft crosshair (small dot so it never fights the 3D room).
+        float cx = w * 0.5f, cy = h * 0.5f;
+        float pulse = 0.65f + 0.2f * (float) Math.sin(time * 3f);
+        b.circle(cx, cy, 2.4f * s, 0f, st.accentR, st.accentG, st.accentB, 0.7f * pulse);
+        b.ring(cx, cy, 6f * s, 7.5f * s, 0f, 6.2831853f, st.accentR, st.accentG, st.accentB, 0.35f, 20);
+        if (st.prompt != null && !st.prompt.isEmpty()) {
+            float[] pr = interiorPromptRect(w, h, s);
+            panel(b, pr[0], pr[1], pr[2], pr[3], 0.72f);
+            b.frame(pr[0], pr[1], pr[2], pr[3], 1.4f, st.accentR, st.accentG, st.accentB, 0.75f);
+            bold.drawCentered(b, st.prompt, cx, pr[1] + 11f * s, 0.27f * s, st.accentR, st.accentG, st.accentB, 1f);
+        }
+        font.drawCentered(b, st.hint, cx, h - 36f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
     }
 }

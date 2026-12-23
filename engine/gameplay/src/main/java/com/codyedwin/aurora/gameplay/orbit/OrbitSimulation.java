@@ -6,6 +6,7 @@ import com.codyedwin.aurora.core.math.Rng;
 import com.codyedwin.aurora.gameplay.input.GameAction;
 import com.codyedwin.aurora.gameplay.input.InputState;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipPower;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,12 +48,21 @@ public final class OrbitSimulation {
         public float phase;
     }
 
-    // ---- ship state (limits derived from the built ShipBlueprint) ----
+    // ---- ship state (limits derived from the built ShipBlueprint, scaled by ShipPower) ----
     public final ShipBlueprint blueprint;
     public final String shipName;
-    public final float minSpeed, maxSpeed, boostMult, turnRate;
-    public final float maxHull, maxShield, shieldRegen, shotDamage, fireCooldownTime;
+    public final float minSpeed, turnRate;
+    /** Effective values after reactor power allocation (equal to the blueprint base at default power). */
+    public float maxSpeed, boostMult, shieldRegen, shotDamage, fireCooldownTime, maxShield;
+    public final float baseMaxSpeed, baseBoostMult, baseShieldRegen, baseShotDamage, baseFireCooldownTime, baseMaxShield;
+    public final float maxHull;
     public final int cannons;
+    /** Reactor power allocation for the local ship (balanced default = identity balance). */
+    public ShipPower power;
+    /** Grav-drive charge 0..1; fills at the GRAV channel rate and gates v0.8 jumps. */
+    public float gravCharge;
+    /** True while the pilot has left the seat to walk the interior: the ship coasts hands-off. */
+    public boolean interior;
     public final Vector3 position = new Vector3();
     public final Vector3 velocity = new Vector3();
     public float yawDeg, pitchDeg, rollDeg;
@@ -91,18 +101,73 @@ public final class OrbitSimulation {
         this.blueprint = ShipBlueprint.deserialize(source.serialize());
         this.shipName = this.blueprint.name;
         ShipBlueprint.Stats st = this.blueprint.stats();
-        this.maxSpeed = st.maxSpeed;
-        this.minSpeed = Math.max(40f, st.maxSpeed * 0.28f);
-        this.boostMult = st.boostMult;
+        this.baseMaxSpeed = st.maxSpeed;
+        this.baseBoostMult = st.boostMult;
+        this.baseShieldRegen = st.shieldRegen;
+        this.baseShotDamage = st.weaponDamage;
+        this.baseMaxShield = st.shield;
+        this.baseFireCooldownTime = st.weaponRate > 0f ? Math.max(0.07f, 1f / st.weaponRate) : 0f;
+        this.maxSpeed = baseMaxSpeed;
+        this.minSpeed = Math.max(40f, baseMaxSpeed * 0.28f);
+        this.boostMult = baseBoostMult;
         this.turnRate = st.turnRate;
         this.maxHull = st.hull;
-        this.maxShield = st.shield;
-        this.shieldRegen = st.shieldRegen;
-        this.shotDamage = st.weaponDamage;
+        this.maxShield = baseMaxShield;
+        this.shieldRegen = baseShieldRegen;
+        this.shotDamage = baseShotDamage;
         this.cannons = st.cannons;
-        this.fireCooldownTime = st.weaponRate > 0f ? Math.max(0.07f, 1f / st.weaponRate) : 0f;
+        this.fireCooldownTime = baseFireCooldownTime;
+        this.power = ShipPower.forBlueprint(this.blueprint);
+        this.maxShield = baseMaxShield;
         buildField();
         reset();
+        applyPower();
+    }
+
+    /** Replaces the reactor allocation (e.g. synced from the shared world) and re-applies effects. */
+    public void setPower(ShipPower allocation) {
+        this.power = allocation == null ? ShipPower.forBlueprint(blueprint) : allocation.copy();
+        applyPower();
+    }
+
+    /** Adjusts one reactor channel locally; returns true when pips changed. */
+    public boolean adjustPower(ShipPower.Channel channel, int delta) {
+        if (power == null || !power.adjust(channel, delta)) {
+            return false;
+        }
+        applyPower();
+        return true;
+    }
+
+    /** True when the weapons channel has power (0 WPN pips take cannons offline). */
+    public boolean weaponsOnline() {
+        return power != null && power.weaponsOnline() && cannons > 0;
+    }
+
+    /** True once the grav drive has finished charging. */
+    public boolean gravReady() {
+        return gravCharge >= 1f;
+    }
+
+    /** Recomputes effective stats from the current power allocation. */
+    private void applyPower() {
+        if (power == null) {
+            power = ShipPower.forBlueprint(blueprint);
+        }
+        float oldMaxShield = maxShield;
+        maxSpeed = baseMaxSpeed * power.speedMult();
+        boostMult = baseBoostMult * power.boostMult();
+        shieldRegen = baseShieldRegen * power.shieldRegenMult();
+        shotDamage = baseShotDamage * power.damageMult();
+        if (baseFireCooldownTime > 0f && power.weaponsOnline()) {
+            fireCooldownTime = baseFireCooldownTime / power.fireRateMult();
+        } else {
+            fireCooldownTime = baseFireCooldownTime;
+        }
+        maxShield = baseMaxShield * power.shieldCapacityMult();
+        if (shield > maxShield) {
+            shield = maxShield;
+        }
     }
 
     /** Deterministic asteroid + raider layout (regenerated only once per instance). */
@@ -134,6 +199,7 @@ public final class OrbitSimulation {
         pitchDeg = 0f;
         rollDeg = 0f;
         throttle = 0.35f;
+        applyPower();
         speed = minSpeed + throttle * (maxSpeed - minSpeed);
         boostEnergy = 100f;
         boosting = false;
@@ -147,6 +213,8 @@ public final class OrbitSimulation {
         alive = true;
         dockRequested = false;
         time = 0f;
+        gravCharge = 0f;
+        interior = false;
         events.clear();
         raiders.clear();
         Rng r = new Rng(seed ^ 0x0BB17AL);
@@ -209,29 +277,40 @@ public final class OrbitSimulation {
             return;
         }
         time += dt;
-        // ---- steering (heavier ships turn slower via blueprint turnRate) ----
+        // ---- reactor power effects: grav-drive charge builds at the GRAV channel rate ----
+        if (power != null && gravCharge < 1f && power.gravRatePerSec() > 0f) {
+            gravCharge = Math.min(1f, gravCharge + power.gravRatePerSec() * dt);
+        }
+        boolean walking = interior;
+        // ---- steering (heavier ships turn slower via blueprint turnRate; hands-off while walking) ----
         float steer = turnRate / 102f;
-        yawDeg += (float) Math.toDegrees(in.lookDeltaX) * steer;
-        pitchDeg = Easing.clamp(pitchDeg + (float) Math.toDegrees(in.lookDeltaY) * steer, -70f, 70f);
-        float rollAxis = (in.isHeld(GameAction.MOVE_RIGHT) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_LEFT) ? 1f : 0f);
-        rollDeg += rollAxis * 95f * steer * dt;
-        rollDeg = Easing.damp(rollDeg, rollAxis * 38f, 4f, dt);
+        if (!walking) {
+            yawDeg += (float) Math.toDegrees(in.lookDeltaX) * steer;
+            pitchDeg = Easing.clamp(pitchDeg + (float) Math.toDegrees(in.lookDeltaY) * steer, -70f, 70f);
+            float rollAxis = (in.isHeld(GameAction.MOVE_RIGHT) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_LEFT) ? 1f : 0f);
+            rollDeg += rollAxis * 95f * steer * dt;
+            rollDeg = Easing.damp(rollDeg, rollAxis * 38f, 4f, dt);
+        }
         // ---- shield regeneration after 4 s without damage ----
         damageTimer += dt;
-        if (damageTimer > 4f && shield < maxShield && shieldRegen > 0f) {
+        if (damageTimer > 4f && maxShield > 0f && shield < maxShield && shieldRegen > 0f) {
             shield = Math.min(maxShield, shield + shieldRegen * dt);
         }
-        // ---- throttle + boost ----
-        float thrAxis = (in.isHeld(GameAction.MOVE_FORWARD) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_BACK) ? 1f : 0f);
-        throttle = Easing.clamp(throttle + thrAxis * 0.85f * dt, 0f, 1f);
-        boosting = in.isHeld(GameAction.SPRINT) && boostEnergy > 0.5f;
-        if (boosting) {
-            boostEnergy = Math.max(0f, boostEnergy - 26f * dt);
+        // ---- throttle + boost (the ship coasts at its current velocity while the pilot walks) ----
+        if (!walking) {
+            float thrAxis = (in.isHeld(GameAction.MOVE_FORWARD) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_BACK) ? 1f : 0f);
+            throttle = Easing.clamp(throttle + thrAxis * 0.85f * dt, 0f, 1f);
+            boosting = in.isHeld(GameAction.SPRINT) && boostEnergy > 0.5f;
+            if (boosting) {
+                boostEnergy = Math.max(0f, boostEnergy - 26f * power.boostDrainMult() * dt);
+            } else {
+                boostEnergy = Math.min(100f, boostEnergy + 13f * dt);
+            }
+            float targetSpeed = (minSpeed + throttle * (maxSpeed - minSpeed)) * (boosting ? boostMult : 1f);
+            speed = Easing.damp(speed, targetSpeed, boosting ? 3.5f : 2.2f, dt);
         } else {
-            boostEnergy = Math.min(100f, boostEnergy + 13f * dt);
+            boosting = false;
         }
-        float targetSpeed = (minSpeed + throttle * (maxSpeed - minSpeed)) * (boosting ? boostMult : 1f);
-        speed = Easing.damp(speed, targetSpeed, boosting ? 3.5f : 2.2f, dt);
         forward(tmp);
         velocity.set(tmp).scl(speed);
         position.mulAdd(velocity, dt);
@@ -261,8 +340,8 @@ public final class OrbitSimulation {
                 }
             }
         }
-        // ---- weapons ----
-        if (cannons > 0 && in.isHeld(GameAction.FIRE) && fireCooldown <= 0f) {
+        // ---- weapons (offline with 0 WPN pips or while walking the interior) ----
+        if (!walking && weaponsOnline() && in.isHeld(GameAction.FIRE) && fireCooldown <= 0f) {
             fireCooldown = fireCooldownTime;
             fireCannons();
         }
@@ -272,8 +351,8 @@ public final class OrbitSimulation {
                 updateRaider(rd, dt);
             }
         }
-        // ---- docking ----
-        if (in.wasPressed(GameAction.INTERACT) && position.dst(DOCK_POS) <= DOCK_RADIUS) {
+        // ---- docking (only at the helm; walking the interior never triggers the outpost dock) ----
+        if (!walking && in.wasPressed(GameAction.INTERACT) && position.dst(DOCK_POS) <= DOCK_RADIUS) {
             dockRequested = true;
             emit(OrbitEvent.at(OrbitEvent.Type.DOCK, position.x, position.y, position.z));
         }

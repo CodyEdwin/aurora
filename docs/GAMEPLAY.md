@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v0.6.0)
+# Starfall: Helios Reach — Gameplay (v0.7.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -74,6 +74,23 @@ the instrument wells show a speed dial, throttle/boost dial, heading, hull/shiel
 radar; the canopy window carries brackets/LOCK, dock prompt, kills, reticle and damage flashes. The camera adds
 throttle/boost FOV kick and engine/turbulence/hit shake; the preference is remembered. Chase view remains one key/tap
 away and is the default for existing saves.
+
+## v0.7.0 Living Ship — walk-around interiors, docking/crew & reactor power — see docs/SANDBOX.md and docs/MULTIPLAYER.md
+In orbit press `F` (or tap **INTERIOR** below the view button) to leave the pilot seat in either chase or cockpit
+view. The ship coasts hands-off while you walk its generated deck (cockpit, engineering bay, crew cabin and cargo hold
+when fitted) with `WASD` + mouse, `Shift` sprint, collision sliding through doorways and real window cut-outs onto the
+moving orbit scene; `F` returns to the seat. The interior HUD shows room/flavour, the ABOARD crew manifest, crosshair,
+station prompts and hints; Android uses the left stick as a walk pad and drag-to-look.
+
+Near another player's ship or an NPC trader/raider (75 m), press `E` for the dock panel: `B` board/come aboard,
+`T` (or click an offer) trade via five deterministic barter offers, `C` commandeer a captured (0-hull) raider into a
+twin-cannon Corsair Skiff, `I` invite a nearby pilot aboard your ship, `L` leave a ship you are aboard. Passengers
+walk the owner's deck with replicated pose; the owner stays pilot and can promote a passenger to gunner
+(`gunner:<id>`, or the passenger presses `F` at the turret console), whose `LMB` volleys are host-validated for
+range, cone, cooldown and WPN power. Reactor pips split across **ENG / WPN / SHD / GRAV** via `1-4`/`Tab`,
+`[`/`]`/`Left/Right` or the tappable `-`/`+` controls, with live readouts in both dashboards; balanced 2/2/2/2 is
+the identity default, extra reactors add reserve pips, and GRAV builds grav-drive charge to READY (actual jumps are
+v0.8.0). Known limits are recorded in docs/ROADMAP.md.
 
 ## v0.5.0 From Scratch — survival crafting, starbases & simple ship assembly — see docs/SANDBOX.md
 The default sandbox is now a survival progression: gather raw resources with `E` at 21 hand-gather nodes around Helios

@@ -13,6 +13,8 @@ import com.codyedwin.aurora.sandbox.Resource;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
+import com.codyedwin.aurora.sandbox.ShipPower;
+import com.codyedwin.aurora.sandbox.TradeOffer;
 import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.SandboxHud;
 import java.nio.charset.StandardCharsets;
@@ -550,6 +552,34 @@ public final class SandboxSession implements SharedOrbitLink {
         return ShipBlueprint.starterShip();
     }
 
+    /** Id of the local player's active ship in the authoritative world (0 when none). */
+    public int localActiveShipId() {
+        if (world == null) {
+            return 0;
+        }
+        SandboxWorld.Ship s = world.playerShip(localPlayerId);
+        return s == null ? 0 : s.id;
+    }
+
+    /** Fills {x, y, z, yaw, pitch, roll, throttle} of the local active ship; false when absent. */
+    public boolean localShipPose(float[] out) {
+        if (world == null || out == null || out.length < 7) {
+            return false;
+        }
+        SandboxWorld.Ship s = world.playerShip(localPlayerId);
+        if (s == null) {
+            return false;
+        }
+        out[0] = s.x;
+        out[1] = s.y;
+        out[2] = s.z;
+        out[3] = s.yawDeg;
+        out[4] = s.pitchDeg;
+        out[5] = s.rollDeg;
+        out[6] = s.throttle;
+        return true;
+    }
+
     // ------------------------------------------------------------------ SharedOrbitLink (Vesper Orbit)
 
     @Override
@@ -569,6 +599,22 @@ public final class SandboxSession implements SharedOrbitLink {
             t.hp = r.hp;
             t.maxHp = r.maxHp;
             t.alive = r.alive;
+            out.add(t);
+        }
+        // NPC raider vessels are shared targets too (ids 100 + npc id); traders are non-combatants.
+        for (SandboxWorld.NpcShip n : world.npcShips().values()) {
+            if (n.trader || n.commandeeredBy >= 0 || n.captured) {
+                continue;
+            }
+            float[] np = world.npcPose(n.id);
+            OrbitTarget t = new OrbitTarget(SandboxWorld.NPC_TARGET_BASE + n.id);
+            t.x = np[0];
+            t.y = np[1];
+            t.z = np[2];
+            t.yawDeg = np[3];
+            t.hp = n.hp;
+            t.maxHp = n.maxHp;
+            t.alive = true;
             out.add(t);
         }
     }
@@ -595,6 +641,15 @@ public final class SandboxSession implements SharedOrbitLink {
             rs.rollDeg = ship.rollDeg;
             rs.throttle = ship.throttle;
             rs.blueprint = ship.blueprint;
+            rs.shipId = ship.id;
+            rs.pilotName = rs.name;
+            int crew = 0;
+            for (SandboxWorld.Player q : world.players().values()) {
+                if (q.aboardShipId == ship.id || (q.id == ship.ownerId && q.aboardShipId == 0)) {
+                    crew++;
+                }
+            }
+            rs.crewCount = Math.max(1, crew);
             orbitRemoteShips.add(rs);
         }
         return orbitRemoteShips;
@@ -665,6 +720,214 @@ public final class SandboxSession implements SharedOrbitLink {
     /** Requests placing a crafted structure kit in front of the player. */
     public void placeStructure(Item item) {
         submitCommand("place:" + item.name());
+    }
+
+    // ------------------------------------------------------------------ SharedOrbitLink v0.7 Living Ship
+
+    @Override
+    public void refreshNpcs(List<NpcView> out) {
+        out.clear();
+        if (world == null) {
+            return;
+        }
+        for (SandboxWorld.NpcShip n : world.npcShips().values()) {
+            float[] pose = world.npcPose(n.id);
+            NpcView v = new NpcView();
+            v.id = n.id;
+            v.name = n.name;
+            v.trader = n.trader;
+            v.x = pose[0];
+            v.y = pose[1];
+            v.z = pose[2];
+            v.yawDeg = pose[3];
+            v.hp = n.hp;
+            v.maxHp = n.maxHp;
+            v.captured = n.captured;
+            v.commandeeredBy = n.commandeeredBy;
+            out.add(v);
+        }
+    }
+
+    @Override
+    public LocalState localState() {
+        if (world == null) {
+            return null;
+        }
+        SandboxWorld.Player p = world.players().get(localPlayerId);
+        if (p == null) {
+            return null;
+        }
+        SandboxWorld.Ship own = world.playerShip(localPlayerId);
+        LocalState st = new LocalState();
+        st.playerId = localPlayerId;
+        st.activeShipId = own != null ? own.id : 0;
+        st.aboardShipId = p.aboardShipId;
+        st.seat = p.seat;
+        st.interior = p.interior;
+        st.interiorX = p.interiorX;
+        st.interiorZ = p.interiorZ;
+        st.interiorYawDeg = p.interiorYawDeg;
+        st.interiorPitchDeg = p.interiorPitchDeg;
+        st.aboardOwn = p.aboardShipId == 0 || (own != null && p.aboardShipId == own.id);
+        int effectiveAboard = p.aboardShipId != 0 ? p.aboardShipId : (own != null ? own.id : 0);
+        if (st.aboardOwn) {
+            st.aboardBlueprint = own != null ? own.blueprint : null;
+            st.aboardName = own != null ? own.blueprint.name : "";
+            st.pilotName = p.seat == SandboxWorld.Seat.PILOT ? p.name : "";
+        } else if (p.aboardShipId > 0) {
+            SandboxWorld.Ship host = world.ships().get(p.aboardShipId);
+            if (host != null) {
+                SandboxWorld.Player owner = world.players().get(host.ownerId);
+                st.aboardBlueprint = host.blueprint;
+                st.aboardName = (owner != null ? owner.name + "'s " : "") + host.blueprint.name;
+                st.pilotName = owner != null ? owner.name : "Pilot";
+                st.aboardX = host.x;
+                st.aboardY = host.y;
+                st.aboardZ = host.z;
+                st.aboardYawDeg = host.yawDeg;
+                st.aboardPitchDeg = host.pitchDeg;
+                st.aboardRollDeg = host.rollDeg;
+            }
+        } else {
+            SandboxWorld.NpcShip npc = world.npcShips().get(-p.aboardShipId);
+            if (npc != null) {
+                float[] pose = world.npcPose(npc.id);
+                st.aboardBlueprint = npc.blueprint();
+                st.aboardName = npc.name;
+                st.pilotName = npc.trader ? "TRADER CREW" : "RAIDER CREW";
+                st.aboardX = pose[0];
+                st.aboardY = pose[1];
+                st.aboardZ = pose[2];
+                st.aboardYawDeg = pose[3];
+                st.aboardPitchDeg = 0f;
+                st.aboardRollDeg = 0f;
+            }
+        }
+        // Crew manifest for the ship the player is aboard.
+        for (SandboxWorld.Player q : world.playersAboard(effectiveAboard)) {
+            CrewMember c = new CrewMember();
+            c.playerId = q.id;
+            c.name = q.name;
+            c.seat = q.seat;
+            c.interior = q.interior;
+            c.x = q.interiorX;
+            c.z = q.interiorZ;
+            c.yawDeg = q.interiorYawDeg;
+            c.pitchDeg = q.interiorPitchDeg;
+            st.crew.add(c);
+        }
+        if (own != null && own.inOrbit && p.seat == SandboxWorld.Seat.PILOT && !p.interior) {
+            float best = SandboxWorld.DOCK_RANGE * SandboxWorld.DOCK_RANGE;
+            for (SandboxWorld.Player q : world.players().values()) {
+                if (q.id == localPlayerId || q.seat != SandboxWorld.Seat.PILOT || q.interior) {
+                    continue;
+                }
+                SandboxWorld.Ship qs = world.playerShip(q.id);
+                if (qs == null || !qs.inOrbit || (q.aboardShipId != 0 && q.aboardShipId != qs.id)) {
+                    continue;
+                }
+                float dx = qs.x - own.x, dy = qs.y - own.y, dz = qs.z - own.z;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 <= best) {
+                    best = d2;
+                    st.nearbyGuestPlayerId = q.id;
+                    st.nearbyGuestName = q.name;
+                }
+            }
+        }
+        for (int i = 0; i < st.tradeAffordable.length && i < TradeOffer.values().length; i++) {
+            st.tradeAffordable[i] = TradeOffer.values()[i].canAfford(p);
+        }
+        return st;
+    }
+
+    @Override
+    public List<CrewMember> crewAboard(int aboardId) {
+        List<CrewMember> out = new ArrayList<>();
+        if (world == null) {
+            return out;
+        }
+        for (SandboxWorld.Player q : world.playersAboard(aboardId)) {
+            CrewMember c = new CrewMember();
+            c.playerId = q.id;
+            c.name = q.name;
+            c.seat = q.seat;
+            c.interior = q.interior;
+            c.x = q.interiorX;
+            c.z = q.interiorZ;
+            c.yawDeg = q.interiorYawDeg;
+            c.pitchDeg = q.interiorPitchDeg;
+            out.add(c);
+        }
+        return out;
+    }
+
+    @Override
+    public void publishInterior(float x, float z, float yaw, float pitch) {
+        submitCommand(String.format(Locale.ROOT, "interior:%.3f,%.3f,%.2f,%.2f", x, z, yaw, pitch));
+    }
+
+    @Override
+    public void publishPower(ShipPower power) {
+        if (power != null) {
+            submitCommand("power:" + power.serialize());
+        }
+    }
+
+    @Override
+    public ShipPower sharedShipPower() {
+        if (world == null) {
+            return null;
+        }
+        SandboxWorld.Ship ship = world.playerShip(localPlayerId);
+        return ship == null ? null : ship.power().copy();
+    }
+
+    @Override
+    public void requestBoard(String targetKey) {
+        submitCommand("board:" + targetKey);
+    }
+
+    @Override
+    public void requestComeAboard(int playerId) {
+        submitCommand("comeaboard:" + playerId);
+    }
+
+    @Override
+    public void requestLeaveAboard() {
+        submitCommand("leaveaboard");
+    }
+
+    @Override
+    public void requestPilotSeat() {
+        submitCommand("pilot");
+    }
+
+    @Override
+    public void requestGunner(int playerId) {
+        submitCommand("gunner:" + playerId);
+    }
+
+    @Override
+    public void requestSitGunner() {
+        submitCommand("sitgunner");
+    }
+
+    @Override
+    public void requestTrade(int npcId, TradeOffer offer) {
+        if (offer != null) {
+            submitCommand("trade:" + npcId + "," + offer.id());
+        }
+    }
+
+    @Override
+    public void requestCommandeer(int npcId) {
+        submitCommand("commandeer:" + npcId);
+    }
+
+    @Override
+    public void requestGunnerFire(float dx, float dy, float dz, int targetId) {
+        submitCommand(String.format(Locale.ROOT, "gunnerfire:%.4f,%.4f,%.4f,%d", dx, dy, dz, targetId));
     }
 
     public void close() {

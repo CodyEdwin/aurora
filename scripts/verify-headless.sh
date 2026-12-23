@@ -23,7 +23,7 @@ for view in outpost monolith; do
   ./gradlew --console=plain -q :desktop:run --args="--view $view --shot $OUT/smoke_$view.png --width 1120 --height 630 --frames 4" 2>&1 \
     | grep -E "Aurora\] (SHOT|STATS)" | tee -a "$OUT/benchmark.txt"
 done
-for script in hud combat scanner orbit; do
+for script in hud combat scanner orbit orbit_interior; do
   ./gradlew --console=plain -q :desktop:run --args="--script $script --shot $OUT/smoke_$script.png --width 1120 --height 630 --frames 3" 2>&1 \
     | grep -E "Aurora\] (SHOT|STATS)" | tee -a "$OUT/benchmark.txt"
 done

@@ -1,4 +1,4 @@
-# Survival Crafting, Starbases & STARBASE SHIPWORKS (v0.5.0)
+# Survival Crafting, Starbases, STARBASE SHIPWORKS & Living Ship (v0.7.0)
 
 Starfall's v0.5.0 "From Scratch" milestone turns the sandbox into a **survival crafting and building game** in a
 Starfield universe. You land on Vesper with nothing: scavenge raw resources from hand-gather nodes around Helios
@@ -152,6 +152,55 @@ crew ships and the dock beacon; ship tag, raiders killed, lobby code, reticle, t
 beacon/prompt, damage flash, controls hint and the COCKPIT/CHASE toggle. The same physics, shared hits, FX, audio and
 touch steering/flight buttons work identically in both views; `orbit_cockpit` renders a deterministic showcase shot.
 
+### 6. Living Ship — interiors, docking, crew & power (v0.7.0)
+
+**Walk-around interior (`F` or the top-right INTERIOR button):** in orbit, from chase or cockpit view, leave the pilot
+seat and walk your ship in first person. The deck is generated deterministically from the installed modules
+(`ShipInteriorLayout`): the pilot deck is always present (helm console, pilot + gunner seats, full-width canopy
+window); an engineering bay opens when an engine, reactor or thruster is fitted (reactor core, engine bus, console, aft
+window); a crew cabin opens for hull/larger ships (bunks, table, console, port window); a cargo hold opens when a
+Cargo Bay is installed (crates, manifest console, starboard window). Rooms connect to the central corridor through
+inset-safe doorways; walls, floor and ceiling are hull panels with real cut-outs for doors and windows, so the regular
+orbit scene (planet Vesper, relay station, asteroids, raiders, remote ships) drifts past outside while the interior
+adds stations, crew avatars, room-accent point lights and a slight fixed-exposure lift. The ship keeps coasting at its
+current speed/throttle while you walk (steering, boost, weapons and docking are ignored); `F` returns to the pilot
+seat. Movement: `WASD`, `Shift` sprint, mouse look, collision slides along walls/doorways; the overlay shows room
+title/flavour, ABOARD crew manifest, soft crosshair, interaction prompts and the control hint. On Android the left
+stick becomes a walk pad, dragging elsewhere turns the camera and the top-right button shows INTERIOR / RETURN.
+
+**Docking panel (`E` near a ship):** flying within 75 m of another player's orbiting ship or an NPC trader/raider
+shows an approach/dock prompt; `E` opens the dock panel (the Helios Outpost beacon still docks to the surface when
+closest). The panel shows target name, type and distance, plus:
+
+| Action | Key | Behaviour |
+| --- | --- | --- |
+| COME ABOARD / BOARD | `B` | Board another player's ship as PASSENGER (host checks pilot seat, own ship in orbit, 75 m range) or visit an NPC trader/raider deck. Your own ship keeps coasting in orbit. |
+| TRADE | `T` / click offer | NPC trader barter: Hull Plate (3 Cobalt Ore), Pulse Cell (2 Ice + 2 Salvage), Control Circuit (2 Crystal Shard + 2 Alien Fiber), Cobalt Ingot (2 Cobalt Ore + 2 Regolith), Reactor Kit (3 Cobalt Ingot + 1 Crystal Core). Unaffordable rows are dimmed; the host validates range, inventory and offer. |
+| COMMANDEER | `C` | Disable an NPC raider (0 hull via pulse cannons / gunner fire) then dock to claim its Corsair Skiff (twin cannons, twin reactors, three hull plates) as your new active ship at the raider's pose. |
+| INVITE crew | `I` | As owner pilot, bring a nearby docked player aboard your ship as PASSENGER. |
+| LEAVE SHIP | `L` | As passenger, return to your own helm (also available in the crew panel opened with `E` while aboard). |
+| Close | `E` / click X | Closes the panel. |
+
+**Multi-crew aboard:** the owner stays PILOT and can assign a passenger as GUNNER (dock panel or host command
+`gunner:<playerId>`); a passenger can also take/leave the gunner seat at the turret console with `F`
+(`sitgunner`). Gunner fire (`LMB`) aims through the walking camera; the client sends direction + target id and the
+host validates gunner seat, owner piloting, cannons fitted, WPN online, host cooldown (blueprint rate × WPN power),
+600 m range and 10° cone, then derives damage itself and applies it to shared raiders/NPC raiders. Interior pose
+(`interior:x,z,yaw,pitch`) is clamped by the host to the aboard ship's walkable layout and replicated; the crew
+manifest lists every player aboard with role and highlights `(YOU)` when you are a guest. Owner docking releases
+passengers back to their own ships; leaving the ship returns you to your own helm.
+
+**Reactor power (ENG / WPN / SHD / GRAV):** every ship has a `ShipPower` allocation. Capacity is 8 pips plus one
+reserve pip per 12 surplus reactor power (max +4; the starter reactor carries exactly 8). Each channel takes 0–4 pips;
+the balanced default `2,2,2,2` is calibrated as 1.0× so existing flight balance is unchanged. Select with `1-4` or
+`Tab`, adjust with `[`/`]`, `-`/`=` or `Left/Right`, or tap the `-`/`+` buttons on the REACTOR widget in
+chase or cockpit view (the readout shows used/capacity pips, GRAV charge %/READY, pip sockets and live SPD / RATE /
+CAP / seconds / OFFLINE per row). Effects: **ENG** speed ×0.88–1.12, boost ×0.90–1.10, boost drain ×1.12–0.88;
+**WPN** offline at 0, fire rate ×0.90–1.20 and damage ×0.92–1.16 at 1–4; **SHD** offline at 0, capacity ×0.90–1.20
+and regen ×0.85–1.30 at 1–4; **GRAV** grav-drive charge rate 0–0.15/s (0.08/s default, READY at 100%; actual
+star-system jumps are v0.8.0). Allocations publish through `power:eng,wpn,shd,grav`; the host strictly validates
+range and capacity and snapshots carry `W|` rows.
+
 ## FIELD FABRICATOR screen (`C`)
 
 - Four tabs (SURVIVAL, COMPONENTS, SHIP KITS, STRUCTURES) with recipe counts; `A/D`, `Left/Right` or `Tab` switches
@@ -202,15 +251,27 @@ sandbox worlds.
   pause (Resume / Graphics / Save snapshot / Quit).
 - Field Fabricator: `W/S` select, `A/D`/`Tab` tab, `Enter` craft, `P` place, `C`/`Esc` close.
 - STARBASE SHIPWORKS: `W/S` select, `1-8` select, `Enter`/`Space` install, `B`/`Esc` close.
-- Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` cannons, `V` toggle cockpit/chase view, `E`
-  dock, `Esc` leave; Android overlay: left stick steer, FIRE, BOOST, DOCK, THR ±, ROLL L/R + tappable CHASE/COCKPIT.
+- Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` cannons, `V` toggle cockpit/chase view, `F`
+  leave/return to pilot seat (interior), `E` dock at beacon / open ship dock panel, `1-4` select reactor channel,
+  `Tab` cycle, `[`/`]` or `Left/Right` adjust pips, dock panel `B` board/come aboard, `T` trade, `C` commandeer,
+  `I` invite crew, `L` leave ship, `Esc` leave; Android overlay: left stick steer (walk pad inside), FIRE, BOOST,
+  DOCK, THR ±, ROLL L/R + tappable CHASE/COCKPIT and INTERIOR/RETURN buttons, power ±, dock rows/actions.
 - Lobby: host `C` creative/survival, `R` new code, `L` load save, `Enter` start, `Esc` back.
 
 ## Headless harness scripts
 
-`--script title|menu|host|join|direct|sandbox|shipyard|crafting|orbit|orbit_combat|orbit_cockpit` plus legacy scripts
+`--script title|menu|host|join|direct|sandbox|shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power` plus legacy scripts
 `hud|combat|scanner|inventory|pause|victory|death` render deterministic 1280×720 gallery images. `sandbox` shows
 Blake's crafted starbase around the pad and Alex's crafting supplies; `crafting` opens the Field Fabricator on the
 COMPONENTS tab with a READY Power Coupler; `shipyard` shows STARBASE SHIPWORKS with a nearly complete ship and live
 HANGAR VIEW; `orbit` / `orbit_combat` drive the standalone orbit simulation in chase view; `orbit_cockpit` shows the
-first-person cockpit framing Vesper's limb, the relay station, asteroid field and raider wing.
+first-person cockpit framing Vesper's limb, the relay station, asteroid field and raider wing; `orbit_interior` shows the
+expanded Dart's pilot deck with Blake aboard as gunner through the canopy window; `orbit_dock` shows the docked panel
+with the Vesper Trader 'Mule' and affordable offers; `orbit_power` shows the cockpit dashboard with an asymmetric
+4/2/1/4 reactor allocation.
+
+Snapshot additions (v0.7.0, all optional for backward compatibility): `A|<playerId>|<activeShipId>|<aboardShipId>|<interior>|<SEAT>|<x>|<z>|<yaw>|<pitch>`,
+`W|<shipId>|<eng>,<wpn>,<shd>,<grav>`, and `N|<npcId>|<hp>|<maxHp>|<captured>|<commandeeredBy>|<phase>`; `next=` stays
+4 columns and legacy snapshots load with defaults (single active ship, no interior/aboard state, balanced power,
+full-health deterministic NPCs). `prepareForHost` clears in-orbit/aboard/interior/seat state so CONTINUE/lobby loads
+land cleanly.

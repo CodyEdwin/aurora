@@ -8,6 +8,7 @@ import com.badlogic.gdx.utils.Disposable;
 import com.codyedwin.aurora.audio.AudioSystem;
 import com.codyedwin.aurora.audio.SoundId;
 import com.codyedwin.aurora.core.math.Easing;
+import com.codyedwin.aurora.gameplay.input.GameAction;
 import com.codyedwin.aurora.gameplay.input.InputState;
 import com.codyedwin.aurora.gameplay.input.OrbitTouchInput;
 import com.codyedwin.aurora.gameplay.orbit.OrbitEvent;
@@ -16,31 +17,57 @@ import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
 import com.codyedwin.aurora.render.Camera;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
+import com.codyedwin.aurora.sandbox.InteriorWalker;
+import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipInteriorLayout;
+import com.codyedwin.aurora.sandbox.ShipPower;
+import com.codyedwin.aurora.sandbox.TradeOffer;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.OrbitHud;
 import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.UiBatch;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 /**
  * Presentation + controller for Vesper Orbit: owns an {@link OrbitSimulation} flown with the player's
- * built ship, a smoothed third-person chase camera, FX (pulse bolts, impact sparks, explosions,
- * engine trail), event-to-audio routing and the {@link OrbitHud}. Rendering of space itself is
- * delegated to {@link OrbitScene}.
+ * built ship, a smoothed third-person chase camera / first-person cockpit, FX, audio routing and
+ * the {@link OrbitHud}. v0.7 adds the walk-around interior (first-person deck + crew), docking with
+ * player/NPC ships (board/trade/commandeer), multi-crew gunner fire and reactor power allocation.
  */
 public final class OrbitSession implements Disposable {
     private static final int MAX_FX = 420;
+    private static final float INTERIOR_PUBLISH_INTERVAL = 0.08f;
+    private static final float POWER_PENDING_TIMEOUT = 0.9f;
 
     private static final class Fx {
         float x, y, z, vx, vy, vz, life, maxLife, size, r, g, b, a;
         boolean additive = true;
     }
 
+    /** One dockable contact in orbit (another player's ship or an NPC vessel). */
+    private static final class DockCand {
+        int kind; // 1 = player ship, 2 = NPC
+        int ownerId = -1;
+        int npcId = -1;
+        String key = "";
+        String title = "";
+        String pilotName = "";
+        String blueprintName = "";
+        int crewCount = 1;
+        float x, y, z;
+        float dist;
+        boolean trader;
+        boolean captured;
+        float hp, maxHp;
+    }
+
     public final OrbitSimulation sim;
     private final OrbitScene sceneBuilder;
+    private final InteriorScene interiorScene;
     private final Renderer renderer;
     private final AudioSystem audio;
     private final OrbitHud hud = new OrbitHud();
@@ -55,6 +82,7 @@ public final class OrbitSession implements Disposable {
     private final List<OrbitHud.Blip> radarBlips = new ArrayList<>();
     private final List<OrbitTarget> targetViews = new ArrayList<>();
     private final List<OrbitTarget> internalTargets = new ArrayList<>();
+    private final List<SharedOrbitLink.NpcView> npcViews = new ArrayList<>();
     /** Optional touch overlay source (Android); drawn over the HUD while visible. */
     private OrbitTouchInput touchInput;
     /** Smoothed copies of the replicated remote ships (host snapshots arrive at ~10 Hz). */
@@ -63,6 +91,37 @@ public final class OrbitSession implements Disposable {
     private float poseUploadTimer;
     private final List<Fx> fx = new ArrayList<>();
     private final Random fxRnd = new Random(0xB0A7L);
+
+    // ---- v0.7 Living Ship state ----
+    private final ShipInteriorLayout ownLayout;
+    private final InteriorWalker walker;
+    private boolean interiorMode;
+    private boolean wasAboardOther;
+    private float interiorPublishTimer;
+    private SharedOrbitLink.LocalState localState;
+    private ShipInteriorLayout aboardLayout;
+    private int aboardLayoutShipId = Integer.MIN_VALUE;
+    private final OrbitHud.InteriorHudState interiorHud = new OrbitHud.InteriorHudState();
+    private final List<InteriorScene.CrewAvatar> avatarScratch = new ArrayList<>();
+    private DockCand nearestCand;
+    private DockCand openCand;
+    private boolean dockPanelOpen;
+    private boolean dockPassengerPanel;
+    private final OrbitHud.DockPanelState dockState = new OrbitHud.DockPanelState();
+    private int selectedOffer;
+    private String dockStatus = "";
+    private float statusTimer;
+    private float interiorCrewRefreshTimer;
+    private int selectedPowerChannel;
+    private ShipPower pendingPower;
+    private String lastWorldPower = "";
+    private float powerPendingTimer;
+    private float gunnerLocalCooldown;
+    private final Matrix4 walkPose = new Matrix4();
+    private final Matrix4 walkShipRot = new Matrix4();
+    private final Matrix4 walkLocalRot = new Matrix4();
+    private final Vector3 walkDir = new Vector3();
+
     // Smoothed chase-camera state.
     private float camYaw, camPitch, camRoll, camFov = 68f;
     private final Matrix4 camRot = new Matrix4();
@@ -78,7 +137,7 @@ public final class OrbitSession implements Disposable {
 
     /**
      * @param link shared sandbox world bridge (null for standalone/scripted orbit): enables remote
-     *             ships, shared raider targets, replicated fire hits and orbit pose uploads.
+     *             ships, shared raider/NPC targets, crew/interior replication, docking and power sync.
      */
     public OrbitSession(Renderer renderer, Content content, AudioSystem audio, ShipBlueprint blueprint, String lobbyCode,
                         SharedOrbitLink link) {
@@ -91,6 +150,9 @@ public final class OrbitSession implements Disposable {
             sim.setExternalTargets(targetViews);
         }
         this.sceneBuilder = new OrbitScene(content);
+        this.interiorScene = new InteriorScene(content);
+        this.ownLayout = ShipInteriorLayout.fromBlueprint(sim.blueprint);
+        this.walker = new InteriorWalker(ownLayout);
         this.ui = new UiBatch(renderer.shaders());
         this.font = FontAtlas.load("ui_font");
         this.boldFont = FontAtlas.load("ui_font_bold");
@@ -114,6 +176,247 @@ public final class OrbitSession implements Disposable {
         cockpitView = !cockpitView;
         return cockpitView;
     }
+
+    /** True while first-person walking inside a ship interior. */
+    public boolean isInteriorMode() {
+        return interiorMode;
+    }
+
+    public boolean isDockPanelOpen() {
+        return dockPanelOpen;
+    }
+
+    public OrbitHud.DockPanelState dockState() {
+        return dockState;
+    }
+
+    public int selectedPowerChannel() {
+        return selectedPowerChannel;
+    }
+
+    public int sharedActiveShipId() {
+        return localState == null ? 0 : localState.activeShipId;
+    }
+
+    /** True when the host world says the local player is a passenger/gunner aboard another vessel. */
+    public boolean isAboardOther() {
+        return link != null && localState != null && localState.aboardShipId != 0 && !localState.aboardOwn
+                && localState.aboardBlueprint != null;
+    }
+
+    // ------------------------------------------------------------------ interior / power / dock controls
+
+    /**
+     * F key / tappable button: leaves the pilot seat to walk the interior (from chase or cockpit),
+     * returns to the seat when walking your own ship, or toggles the gunner seat at its console
+     * when aboard someone else's ship.
+     */
+    public void toggleInterior() {
+        if (link != null && localState == null) {
+            localState = link.localState();
+        }
+        if (isAboardOther()) {
+            if (interiorMode) {
+                ShipInteriorLayout.Station st = walker.nearestStation(2.0f);
+                if (st != null && st.kind == ShipInteriorLayout.StationKind.GUNNER_SEAT) {
+                    link.requestSitGunner();
+                    audio.play(SoundId.UI_CLICK, 0.6f, localState != null && localState.seat == SandboxWorld.Seat.GUNNER ? 0.92f : 1.1f);
+                }
+            }
+            return;
+        }
+        if (dockPanelOpen) {
+            return;
+        }
+        interiorMode = !interiorMode;
+        sim.interior = interiorMode;
+        if (interiorMode) {
+            walker.reset(ownLayout);
+            interiorPublishTimer = INTERIOR_PUBLISH_INTERVAL;
+            if (link != null) {
+                link.publishInterior(walker.x, walker.z, walker.yawDeg, walker.pitchDeg);
+            }
+            audio.play(SoundId.UI_CLICK, 0.55f, 1.06f);
+        } else {
+            walker.placeAtPilotSeat();
+            if (link != null) {
+                link.requestPilotSeat();
+            }
+            snapCamera();
+            audio.play(SoundId.UI_CLICK, 0.55f, 0.92f);
+        }
+    }
+
+    public void selectPowerChannel(int channel) {
+        selectedPowerChannel = Math.max(0, Math.min(3, channel));
+        hud.selectedPowerChannel = selectedPowerChannel;
+    }
+
+    public void cyclePowerChannel() {
+        selectPowerChannel((selectedPowerChannel + 1) % 4);
+    }
+
+    /**
+     * Adjusts one reactor channel and publishes the allocation to the host (or applies locally in
+     * standalone orbit). Returns true when the allocation changed locally.
+     */
+    public boolean adjustPower(int channel, int delta) {
+        if (isAboardOther() || interiorMode) {
+            return false;
+        }
+        ShipPower.Channel ch = ShipPower.Channel.values()[Math.max(0, Math.min(3, channel))];
+        ShipPower desired = sim.power.copy();
+        if (!desired.adjust(ch, delta)) {
+            return false;
+        }
+        sim.setPower(desired);
+        if (link != null) {
+            link.publishPower(desired);
+            pendingPower = desired;
+            powerPendingTimer = 0f;
+        }
+        audio.play(SoundId.UI_CLICK, 0.4f, delta > 0 ? 1.12f : 0.9f);
+        return true;
+    }
+
+    /** Accepts a mouse/touch click anywhere on the orbit UI; returns true when consumed. */
+    public boolean handleUiClick(float mx, float my, float w, float h, float s) {
+        if (dockPanelOpen) {
+            int code = OrbitHud.dockHit(mx, my, w, h, s, dockState);
+            if (code != OrbitHud.HIT_NONE) {
+                dockAction(code);
+                return true;
+            }
+            float[] p = OrbitHud.dockPanelRect(w, h, s);
+            return mx >= p[0] && mx <= p[0] + p[2] && my >= p[1] && my <= p[1] + p[3];
+        }
+        if (OrbitHud.interiorButtonAt(mx, my, w, h, s)) {
+            if (interiorMode) {
+                if (isAboardOther()) {
+                    ShipInteriorLayout.Station st = walker.nearestStation(2.0f);
+                    if (st != null && st.kind == ShipInteriorLayout.StationKind.GUNNER_SEAT) {
+                        toggleInterior();
+                    } else if (link != null) {
+                        leaveAboardShip();
+                    }
+                } else {
+                    toggleInterior();
+                }
+            } else {
+                toggleInterior();
+            }
+            return true;
+        }
+        if (!interiorMode) {
+            OrbitHud.PowerHit hit = OrbitHud.powerHit(mx, my, w, h, s, cockpitView);
+            if (hit != null) {
+                if (hit.delta() == 0) {
+                    selectPowerChannel(hit.channel());
+                } else {
+                    selectPowerChannel(hit.channel());
+                    adjustPower(hit.channel(), hit.delta());
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Keyboard shortcuts routed from the game's input processor while in ORBIT. */
+    public boolean handleKey(int keycode) {
+        if (keycode == com.badlogic.gdx.Input.Keys.F) {
+            toggleInterior();
+            return true;
+        }
+        if (isAboardOther() && interiorMode && keycode == com.badlogic.gdx.Input.Keys.L) {
+            leaveAboardShip();
+            return true;
+        }
+        if (dockPanelOpen) {
+            switch (keycode) {
+                case com.badlogic.gdx.Input.Keys.B -> {
+                    dockAction(OrbitHud.HIT_BOARD);
+                    return true;
+                }
+                case com.badlogic.gdx.Input.Keys.T -> {
+                    dockAction(OrbitHud.HIT_TRADE);
+                    return true;
+                }
+                case com.badlogic.gdx.Input.Keys.C -> {
+                    dockAction(OrbitHud.HIT_COMMANDEER);
+                    return true;
+                }
+                case com.badlogic.gdx.Input.Keys.I -> {
+                    dockAction(OrbitHud.HIT_INVITE);
+                    return true;
+                }
+                case com.badlogic.gdx.Input.Keys.L -> {
+                    dockAction(OrbitHud.HIT_LEAVE);
+                    return true;
+                }
+                default -> {
+                }
+            }
+        }
+        if (interiorMode) {
+            return false;
+        }
+        switch (keycode) {
+            case com.badlogic.gdx.Input.Keys.NUM_1 -> {
+                selectPowerChannel(0);
+                return true;
+            }
+            case com.badlogic.gdx.Input.Keys.NUM_2 -> {
+                selectPowerChannel(1);
+                return true;
+            }
+            case com.badlogic.gdx.Input.Keys.NUM_3 -> {
+                selectPowerChannel(2);
+                return true;
+            }
+            case com.badlogic.gdx.Input.Keys.NUM_4 -> {
+                selectPowerChannel(3);
+                return true;
+            }
+            case com.badlogic.gdx.Input.Keys.TAB -> {
+                cyclePowerChannel();
+                return true;
+            }
+            case com.badlogic.gdx.Input.Keys.LEFT_BRACKET, com.badlogic.gdx.Input.Keys.MINUS,
+                 com.badlogic.gdx.Input.Keys.LEFT -> {
+                adjustPower(selectedPowerChannel, -1);
+                return true;
+            }
+            case com.badlogic.gdx.Input.Keys.RIGHT_BRACKET,
+                 com.badlogic.gdx.Input.Keys.RIGHT -> {
+                adjustPower(selectedPowerChannel, 1);
+                return true;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    /** Touch look-drag while walking (pointer pixels converted to yaw/pitch radians). */
+    public void addTouchLook(float dxPixels, float dyPixels) {
+        if (!interiorMode) {
+            return;
+        }
+        walker.update(0f, 0f, 0f, dxPixels * 0.0036f, -dyPixels * 0.0036f, false);
+    }
+
+    private void leaveAboardShip() {
+        if (link != null) {
+            link.requestLeaveAboard();
+        }
+        dockPanelOpen = false;
+        dockPassengerPanel = false;
+        dockStatus = "RETURNING TO YOUR SHIP";
+        statusTimer = 3f;
+    }
+
+    // ------------------------------------------------------------------ remote smoothing / power sync
 
     /**
      * Smooths replicated remote ship poses between host snapshots: positions blend exponentially
@@ -174,6 +477,9 @@ public final class OrbitSession implements Disposable {
             }
             sm.name = rs.name;
             sm.blueprint = rs.blueprint;
+            sm.shipId = rs.shipId;
+            sm.crewCount = rs.crewCount;
+            sm.pilotName = rs.pilotName;
             visibleRemote.add(sm);
         }
     }
@@ -188,7 +494,49 @@ public final class OrbitSession implements Disposable {
         return a;
     }
 
-    /** Advances flight/combat, FX, audio and the chase camera. */
+    /**
+     * Reconciles the local reactor allocation with host snapshots: host changes apply immediately,
+     * optimistic local changes persist until confirmed or reverted if the host rejects them.
+     */
+    private void syncPowerFromLink(float dt) {
+        if (link == null) {
+            return;
+        }
+        ShipPower world = link.sharedShipPower();
+        if (world == null) {
+            return;
+        }
+        String ws = world.serialize();
+        if (lastWorldPower.isEmpty()) {
+            lastWorldPower = ws;
+            if (!sim.power.equals(world)) {
+                sim.setPower(world);
+            }
+            return;
+        }
+        if (!lastWorldPower.equals(ws)) {
+            lastWorldPower = ws;
+            if (!sim.power.equals(world)) {
+                sim.setPower(world);
+            }
+            if (pendingPower != null && pendingPower.serialize().equals(ws)) {
+                pendingPower = null;
+            }
+        }
+        if (pendingPower != null) {
+            powerPendingTimer += dt;
+            if (powerPendingTimer > POWER_PENDING_TIMEOUT && !pendingPower.serialize().equals(ws)) {
+                pendingPower = null;
+                if (!sim.power.equals(world)) {
+                    sim.setPower(world);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ update loop
+
+    /** Advances flight/combat, interior walking, docking, FX, audio and the camera. */
     public void update(float dt, InputState in) {
         if (link != null) {
             // Refresh replicated targets/HP before firing so aim-cone hits use current positions.
@@ -196,12 +544,17 @@ public final class OrbitSession implements Disposable {
             sim.setExternalTargets(targetViews);
             sim.kills = link.sharedKills();
             smoothRemoteShips(dt);
+            link.refreshNpcs(npcViews);
+            localState = link.localState();
+            syncPowerFromLink(dt);
+        } else {
+            localState = null;
         }
-        sim.update(dt, in);
+        updateMode(dt, in);
         processEvents();
         updateFx(dt);
         updateCamera(dt);
-        if (link != null) {
+        if (link != null && !isAboardOther() && !interiorMode) {
             poseUploadTimer += dt;
             if (poseUploadTimer >= 0.08f) {
                 poseUploadTimer = 0f;
@@ -209,7 +562,545 @@ public final class OrbitSession implements Disposable {
                         sim.yawDeg, sim.pitchDeg, sim.rollDeg, sim.throttle);
             }
         }
+        if (statusTimer > 0f) {
+            statusTimer -= dt;
+            if (statusTimer <= 0f) {
+                dockStatus = "";
+            }
+        }
+        if (gunnerLocalCooldown > 0f) {
+            gunnerLocalCooldown = Math.max(0f, gunnerLocalCooldown - dt);
+        }
     }
+
+    private static float axisForward(InputState in) {
+        if (in.moveY != 0f) {
+            return in.moveY;
+        }
+        return (in.isHeld(GameAction.MOVE_FORWARD) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_BACK) ? 1f : 0f);
+    }
+
+    private static float axisStrafe(InputState in) {
+        if (in.moveX != 0f) {
+            return in.moveX;
+        }
+        return (in.isHeld(GameAction.MOVE_RIGHT) ? 1f : 0f) - (in.isHeld(GameAction.MOVE_LEFT) ? 1f : 0f);
+    }
+
+    private void updateMode(float dt, InputState in) {
+        boolean aboardOther = isAboardOther();
+        if (aboardOther) {
+            if (!wasAboardOther) {
+                // Host confirmed we boarded another vessel: switch to walking its interior.
+                wasAboardOther = true;
+                interiorMode = true;
+                sim.interior = true;
+                shipPoseUploadTimerReset();
+                aboardLayout = ShipInteriorLayout.fromBlueprint(localState.aboardBlueprint);
+                aboardLayoutShipId = localState.aboardShipId;
+                walker.reset(aboardLayout);
+                walker.setPose(localState.interiorX, localState.interiorZ, localState.interiorYawDeg,
+                        localState.interiorPitchDeg);
+                dockPanelOpen = false;
+                dockPassengerPanel = false;
+                walker.room = aboardLayout.roomAt(walker.x, walker.z);
+                interiorPublishTimer = INTERIOR_PUBLISH_INTERVAL;
+                audio.play(SoundId.INTERACT, 0.7f, 0.95f);
+            }
+            if (aboardLayoutShipId != localState.aboardShipId || aboardLayout == null) {
+                aboardLayout = ShipInteriorLayout.fromBlueprint(localState.aboardBlueprint);
+                aboardLayoutShipId = localState.aboardShipId;
+                walker.reset(aboardLayout);
+            }
+            walker.update(dt, axisForward(in), axisStrafe(in), in.lookDeltaX, in.lookDeltaY, in.isHeld(GameAction.SPRINT));
+            interiorPublishTimer += dt;
+            if (interiorPublishTimer >= INTERIOR_PUBLISH_INTERVAL) {
+                interiorPublishTimer = 0f;
+                link.publishInterior(walker.x, walker.z, walker.yawDeg, walker.pitchDeg);
+            }
+            if (in.wasPressed(GameAction.INTERACT)) {
+                if (dockPanelOpen) {
+                    dockPanelOpen = false;
+                } else {
+                    openPassengerPanel();
+                }
+            }
+            if (localState.seat == SandboxWorld.Seat.GUNNER && in.isHeld(GameAction.FIRE) && !dockPanelOpen) {
+                tryGunnerFire();
+            }
+            // Our own ship keeps coasting hands-off while we are away.
+            sim.interior = true;
+            sim.update(dt, in);
+            return;
+        }
+        if (wasAboardOther) {
+            // Back at our own helm (left the other ship or the pilot docked/landed).
+            wasAboardOther = false;
+            interiorMode = false;
+            sim.interior = false;
+            dockPanelOpen = false;
+            dockPassengerPanel = false;
+            walker.reset(ownLayout);
+            snapCamera();
+        }
+        if (interiorMode) {
+            sim.interior = true;
+            walker.update(dt, axisForward(in), axisStrafe(in), in.lookDeltaX, in.lookDeltaY, in.isHeld(GameAction.SPRINT));
+            interiorPublishTimer += dt;
+            if (interiorPublishTimer >= INTERIOR_PUBLISH_INTERVAL) {
+                interiorPublishTimer = 0f;
+                if (link != null) {
+                    link.publishInterior(walker.x, walker.z, walker.yawDeg, walker.pitchDeg);
+                }
+            }
+            sim.update(dt, in);
+            return;
+        }
+        // ---- normal helm flight ----
+        sim.interior = false;
+        refreshDockCandidate();
+        sim.update(dt, in);
+        if (in.wasPressed(GameAction.INTERACT)) {
+            if (dockPanelOpen) {
+                dockPanelOpen = false;
+                dockPassengerPanel = false;
+            } else if (sim.position.dst(OrbitSimulation.DOCK_POS) <= OrbitSimulation.DOCK_RADIUS) {
+                // Outpost docking is handled by the simulation (sim.dockRequested).
+            } else if (nearestCand != null && nearestCand.dist <= SandboxWorld.DOCK_RANGE) {
+                openDockPanel(nearestCand);
+            }
+        }
+        if (dockPanelOpen && !dockPassengerPanel) {
+            DockCand live = findCandidate(openCand != null ? openCand.key : "");
+            if (live == null || live.dist > SandboxWorld.DOCK_RANGE * 1.6f) {
+                dockPanelOpen = false;
+                dockStatus = "";
+                statusTimer = 0f;
+            } else {
+                openCand = live;
+            }
+        }
+    }
+
+    private void shipPoseUploadTimerReset() {
+        poseUploadTimer = 0f;
+    }
+
+    // ------------------------------------------------------------------ docking / crew helpers
+
+    private void refreshDockCandidate() {
+        nearestCand = null;
+        if (link == null) {
+            return;
+        }
+        float bestDist = SandboxWorld.DOCK_RANGE * 3f;
+        for (SharedOrbitLink.RemoteShip rs : visibleRemote) {
+            if (rs == null || rs.ownerId == (localState != null ? localState.playerId : -1)) {
+                continue;
+            }
+            float d = tmp.set(rs.x, rs.y, rs.z).dst(sim.position);
+            if (d < bestDist) {
+                bestDist = d;
+                DockCand c = new DockCand();
+                c.kind = 1;
+                c.ownerId = rs.ownerId;
+                c.key = "ship," + rs.ownerId;
+                c.title = rs.name + "'s Ship";
+                c.pilotName = rs.pilotName == null || rs.pilotName.isBlank() ? rs.name : rs.pilotName;
+                c.blueprintName = rs.blueprint != null ? rs.blueprint.name : "Ship";
+                c.crewCount = rs.crewCount;
+                c.x = rs.x;
+                c.y = rs.y;
+                c.z = rs.z;
+                c.dist = d;
+                nearestCand = c;
+            }
+        }
+        for (SharedOrbitLink.NpcView n : npcViews) {
+            if (n == null || n.commandeeredBy >= 0) {
+                continue;
+            }
+            if (!n.trader && n.captured == false && n.hp <= 0f) {
+                continue;
+            }
+            float d = tmp.set(n.x, n.y, n.z).dst(sim.position);
+            if (d < bestDist) {
+                bestDist = d;
+                DockCand c = new DockCand();
+                c.kind = 2;
+                c.npcId = n.id;
+                c.key = "npc," + n.id;
+                c.title = n.name;
+                c.trader = n.trader;
+                c.captured = n.captured;
+                c.hp = n.hp;
+                c.maxHp = n.maxHp;
+                c.pilotName = n.trader ? "TRADER CREW" : "RAIDER CREW";
+                c.x = n.x;
+                c.y = n.y;
+                c.z = n.z;
+                c.dist = d;
+                c.crewCount = 1;
+                nearestCand = c;
+            }
+        }
+    }
+
+    private DockCand findCandidate(String key) {
+        if (key == null || key.isEmpty() || link == null) {
+            return null;
+        }
+        float d;
+        if (key.startsWith("ship,")) {
+            int owner;
+            try {
+                owner = Integer.parseInt(key.substring(5));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            for (SharedOrbitLink.RemoteShip rs : visibleRemote) {
+                if (rs.ownerId == owner) {
+                    d = tmp.set(rs.x, rs.y, rs.z).dst(sim.position);
+                    DockCand c = new DockCand();
+                    c.kind = 1;
+                    c.ownerId = owner;
+                    c.key = key;
+                    c.title = rs.name + "'s Ship";
+                    c.pilotName = rs.pilotName == null || rs.pilotName.isBlank() ? rs.name : rs.pilotName;
+                    c.blueprintName = rs.blueprint != null ? rs.blueprint.name : "Ship";
+                    c.crewCount = rs.crewCount;
+                    c.x = rs.x;
+                    c.y = rs.y;
+                    c.z = rs.z;
+                    c.dist = d;
+                    return c;
+                }
+            }
+        } else if (key.startsWith("npc,")) {
+            int id;
+            try {
+                id = Integer.parseInt(key.substring(4));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            for (SharedOrbitLink.NpcView n : npcViews) {
+                if (n.id == id && n.commandeeredBy < 0) {
+                    d = tmp.set(n.x, n.y, n.z).dst(sim.position);
+                    DockCand c = new DockCand();
+                    c.kind = 2;
+                    c.npcId = id;
+                    c.key = key;
+                    c.title = n.name;
+                    c.trader = n.trader;
+                    c.captured = n.captured;
+                    c.hp = n.hp;
+                    c.maxHp = n.maxHp;
+                    c.pilotName = n.trader ? "TRADER CREW" : "RAIDER CREW";
+                    c.x = n.x;
+                    c.y = n.y;
+                    c.z = n.z;
+                    c.dist = d;
+                    c.crewCount = 1;
+                    return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void openDockPanel(DockCand c) {
+        openCand = c;
+        dockPanelOpen = true;
+        dockPassengerPanel = false;
+        dockStatus = "";
+        statusTimer = 0f;
+        selectedOffer = 0;
+    }
+
+    private void openPassengerPanel() {
+        dockPanelOpen = true;
+        dockPassengerPanel = true;
+        openCand = null;
+        dockStatus = "";
+        statusTimer = 0f;
+        audio.play(SoundId.UI_CLICK, 0.4f, 1f);
+    }
+
+    /** For scripted harness setup: opens the dock panel for the nearest dockable contact. */
+    public boolean openNearestDockPanel() {
+        refreshDockCandidate();
+        if (nearestCand != null && nearestCand.dist <= SandboxWorld.DOCK_RANGE) {
+            openDockPanel(nearestCand);
+            return true;
+        }
+        return false;
+    }
+
+    /** For scripted harness setup: opens a specific contact panel when within docking range. */
+    public boolean openDockPanelForKey(String key) {
+        DockCand live = findCandidate(key);
+        if (live != null && live.dist <= SandboxWorld.DOCK_RANGE) {
+            openDockPanel(live);
+            return true;
+        }
+        return false;
+    }
+
+    private void updateDockPanelState() {
+        dockState.status = dockStatus;
+        dockState.selectedOffer = selectedOffer;
+        dockState.offerAffordable = localState != null ? localState.tradeAffordable
+                : new boolean[TradeOffer.values().length];
+        if (dockPassengerPanel) {
+            dockState.title = localState != null ? localState.aboardName : "Aboard";
+            dockState.subtitle = "CREW ABOARD  |  " + seatLabel(localState != null ? localState.seat : SandboxWorld.Seat.NONE);
+            StringBuilder info = new StringBuilder();
+            if (localState != null) {
+                info.append("Pilot: ").append(localState.pilotName).append('\n');
+                info.append("Crew aboard: ").append(localState.crew.size()).append('\n');
+                info.append("Seat: ").append(seatLabel(localState.seat)).append('\n');
+            }
+            info.append("Walk the deck with WASD. Take the gunner seat with F at the turret console, or leave the ship to return to your own helm.");
+            dockState.info = info.toString();
+            dockState.playerShip = false;
+            dockState.npc = false;
+            dockState.trader = false;
+            dockState.capturedRaider = false;
+            dockState.passenger = true;
+            dockState.nearbyGuestName = "";
+            return;
+        }
+        dockState.passenger = false;
+        dockState.nearbyGuestName = localState != null ? localState.nearbyGuestName : "";
+        DockCand c = openCand;
+        if (c == null) {
+            dockState.title = "";
+            dockState.subtitle = "";
+            dockState.info = "";
+            return;
+        }
+        dockState.title = c.title;
+        dockState.playerShip = c.kind == 1;
+        dockState.npc = c.kind == 2;
+        dockState.trader = c.kind == 2 && c.trader;
+        dockState.capturedRaider = c.kind == 2 && c.captured;
+        String kind = c.kind == 1 ? "PLAYER SHIP" : (c.trader ? "NPC TRADER" : (c.captured ? "CAPTURED RAIDER" : "NPC RAIDER"));
+        dockState.subtitle = kind + "  |  " + Math.round(c.dist) + " m";
+        if (c.kind == 1) {
+            dockState.info = "Class: " + c.blueprintName + "\nPilot: " + c.pilotName + "\nCrew aboard: " + c.crewCount
+                    + "\nCome aboard as a passenger or invite " + (c.pilotName) + " to your ship [I].";
+        } else if (c.trader) {
+            dockState.info = "Trader vessel " + c.title + "\nBarter raw materials for refined components. Select an offer or press T for the first affordable trade.";
+        } else if (c.captured) {
+            dockState.info = "Raider disabled (hull 0/" + Math.round(c.maxHp) + ").\nBoard to walk its deck or COMMANDEER it as your own ship.";
+        } else {
+            dockState.info = "Raider hull " + Math.round(c.hp) + "/" + Math.round(c.maxHp) + ".\nDisable it with pulse cannons to capture and commandeer it.";
+        }
+    }
+
+    private boolean hasDockAction(int code) {
+        for (int slot = 0; slot < 5; slot++) {
+            if (OrbitHud.dockActionCode(dockState, slot) == code) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Executes a dock-panel action by its hit code. */
+    public boolean dockAction(int code) {
+        if (!dockPanelOpen) {
+            return false;
+        }
+        if (code == OrbitHud.HIT_CLOSE) {
+            dockPanelOpen = false;
+            dockPassengerPanel = false;
+            audio.play(SoundId.UI_CLICK, 0.4f, 0.9f);
+            return true;
+        }
+        if (code >= OrbitHud.HIT_OFFER_BASE) {
+            int idx = code - OrbitHud.HIT_OFFER_BASE;
+            if (idx >= 0 && idx < TradeOffer.values().length) {
+                selectedOffer = idx;
+                return tradeOffer(idx);
+            }
+            return false;
+        }
+        if (!hasDockAction(code)) {
+            return false;
+        }
+        if (code == OrbitHud.HIT_LEAVE) {
+            leaveAboardShip();
+            return true;
+        }
+        if (link == null || openCand == null) {
+            return false;
+        }
+        switch (code) {
+            case OrbitHud.HIT_BOARD -> {
+                link.requestBoard(openCand.key);
+                dockStatus = "BOARDING " + openCand.title.toUpperCase(Locale.ROOT) + "...";
+                statusTimer = 4f;
+            }
+            case OrbitHud.HIT_TRADE -> {
+                if (!tradeOffer(selectedOffer)) {
+                    tradeFirstAffordable();
+                }
+            }
+            case OrbitHud.HIT_COMMANDEER -> {
+                link.requestCommandeer(openCand.npcId);
+                dockStatus = "COMMANDEERING " + openCand.title.toUpperCase(Locale.ROOT) + "...";
+                statusTimer = 4f;
+            }
+            case OrbitHud.HIT_INVITE -> {
+                if (localState != null && localState.nearbyGuestPlayerId >= 0) {
+                    link.requestComeAboard(localState.nearbyGuestPlayerId);
+                    dockStatus = "INVITED " + localState.nearbyGuestName.toUpperCase(Locale.ROOT) + " ABOARD";
+                    statusTimer = 3f;
+                }
+            }
+            default -> {
+                return false;
+            }
+        }
+        audio.play(SoundId.UI_CLICK, 0.5f, code == OrbitHud.HIT_COMMANDEER ? 1.15f : 0.98f);
+        return true;
+    }
+
+    private boolean tradeOffer(int index) {
+        if (link == null || openCand == null || !openCand.trader || selectedOffer < 0
+                || selectedOffer >= TradeOffer.values().length) {
+            return false;
+        }
+        boolean ok = localState != null && Index.affordable(localState, index);
+        if (!ok) {
+            dockStatus = "NOT ENOUGH RESOURCES";
+            statusTimer = 2.2f;
+            return false;
+        }
+        TradeOffer offer = TradeOffer.values()[index];
+        link.requestTrade(openCand.npcId, offer);
+        dockStatus = "TRADE SENT: " + offer.label.toUpperCase(Locale.ROOT);
+        statusTimer = 2.5f;
+        audio.play(SoundId.UI_CLICK, 0.5f, 1.1f);
+        return true;
+    }
+
+    private boolean tradeFirstAffordable() {
+        if (localState == null) {
+            return false;
+        }
+        for (int i = 0; i < TradeOffer.values().length; i++) {
+            if (Index.affordable(localState, i)) {
+                selectedOffer = i;
+                return tradeOffer(i);
+            }
+        }
+        dockStatus = "NOT ENOUGH RESOURCES";
+        statusTimer = 2.2f;
+        return false;
+    }
+
+    /** Tiny indirection so the nested helper stays readable. */
+    private static final class Index {
+        static boolean affordable(SharedOrbitLink.LocalState st, int i) {
+            return st.tradeAffordable != null && i >= 0 && i < st.tradeAffordable.length && st.tradeAffordable[i];
+        }
+    }
+
+    /** Local gunner volley: aim from the walking camera through the ship, host validates damage. */
+    private void tryGunnerFire() {
+        if (link == null || localState == null || localState.seat != SandboxWorld.Seat.GUNNER || gunnerLocalCooldown > 0f) {
+            return;
+        }
+        // Direction = ship rotation * local camera rotation * local forward.
+        walkLocalRot.idt().rotate(Vector3.Y, -walker.yawDeg).rotate(Vector3.X, walker.pitchDeg);
+        walkShipRot.idt().rotate(Vector3.Y, -localState.aboardYawDeg).rotate(Vector3.X, localState.aboardPitchDeg)
+                .rotate(Vector3.Z, localState.aboardRollDeg);
+        walkDir.set(walker.forwardX(), walker.forwardY(), walker.forwardZ()).mul(walkLocalRot).mul(walkShipRot).nor();
+        OrbitTarget best = null;
+        float bestDist = OrbitSimulation.FIRE_RANGE;
+        for (OrbitTarget t : targetViews) {
+            if (t == null || !t.alive) {
+                continue;
+            }
+            float vx = t.x - localState.aboardX, vy = t.y - localState.aboardY, vz = t.z - localState.aboardZ;
+            float dist = (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
+            if (dist < 1e-3f || dist > OrbitSimulation.FIRE_RANGE) {
+                continue;
+            }
+            float dot = (vx * walkDir.x + vy * walkDir.y + vz * walkDir.z) / dist;
+            if (dot >= OrbitSimulation.AIM_COS && dist < bestDist) {
+                bestDist = dist;
+                best = t;
+            }
+        }
+        gunnerLocalCooldown = 0.16f;
+        audio.play(SoundId.RIFLE_SHOT, 0.5f, 0.82f + fxRnd.nextFloat() * 0.12f);
+        spawnBolt(localState.aboardX, localState.aboardY, localState.aboardZ, walkDir.x, walkDir.y, walkDir.z,
+                0.55f, 0.9f, 1.0f, 420f, 0.42f, 0.55f);
+        if (best != null) {
+            link.requestGunnerFire(walkDir.x, walkDir.y, walkDir.z, best.id);
+        }
+    }
+
+    private static String seatLabel(SandboxWorld.Seat seat) {
+        if (seat == null) {
+            return "NONE";
+        }
+        return switch (seat) {
+            case PILOT -> "PILOT";
+            case GUNNER -> "GUNNER";
+            case PASSENGER -> "PASSENGER";
+            default -> "NONE";
+        };
+    }
+
+    private String crewLine() {
+        if (localState == null || localState.crew == null || localState.crew.isEmpty()) {
+            return "";
+        }
+        if (!isAboardOther() && localState.crew.size() <= 1) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("CREW ").append(localState.crew.size()).append(": ");
+        int shown = 0;
+        for (SharedOrbitLink.CrewMember c : localState.crew) {
+            if (shown >= 3) {
+                sb.append(" +").append(localState.crew.size() - shown);
+                break;
+            }
+            if (shown > 0) {
+                sb.append("  ");
+            }
+            sb.append(c.name.toUpperCase(Locale.ROOT));
+            if (localState.seat != null && c.playerId == localState.playerId && isAboardOther()) {
+                sb.append(" (YOU)");
+            } else if (c.seat == SandboxWorld.Seat.GUNNER) {
+                sb.append(" (GUNNER)");
+            } else if (c.seat == SandboxWorld.Seat.PASSENGER) {
+                sb.append(" (CREW)");
+            }
+            shown++;
+        }
+        return sb.toString();
+    }
+
+    private String interiorButtonLabel() {
+        if (!interiorMode) {
+            return "INTERIOR  [F]";
+        }
+        if (isAboardOther()) {
+            ShipInteriorLayout.Station st = walker.nearestStation(2.0f);
+            if (st != null && st.kind == ShipInteriorLayout.StationKind.GUNNER_SEAT) {
+                return localState != null && localState.seat == SandboxWorld.Seat.GUNNER ? "LEAVE GUNNER [F]" : "GUNNER SEAT [F]";
+            }
+            return "LEAVE SHIP [L]";
+        }
+        return "RETURN  [F]";
+    }
+
+    // ------------------------------------------------------------------ events / FX
 
     private void processEvents() {
         for (OrbitEvent e : sim.events()) {
@@ -326,7 +1217,7 @@ public final class OrbitSession implements Disposable {
             p.z += p.vz * dt;
         }
         // Engine trail: steady additive cyan/orange glow streaming behind the ship.
-        if (sim.alive) {
+        if (sim.alive && !interiorMode && !isAboardOther()) {
             Matrix4 m = new Matrix4();
             OrbitScene.shipTransform(sim, m);
             Vector3 behind = new Vector3(0f, 0f, 3.4f).mul(m);
@@ -349,12 +1240,34 @@ public final class OrbitSession implements Disposable {
         }
     }
 
-    /** Fills the render scene with space, planet, station, asteroids, ship, raiders and FX. */
+    /** Fills the render scene with space, planet, station, asteroids, ship/raiders/NPCs, interior and FX. */
     public void populateScene(RenderScene scene, float dt) {
+        boolean hideLocal = cockpitView || interiorMode;
         if (link != null) {
-            sceneBuilder.populate(sim, scene, visibleRemote, targetViews, cockpitView);
+            sceneBuilder.populate(sim, scene, visibleRemote, targetViews, hideLocal);
+            for (SharedOrbitLink.NpcView n : npcViews) {
+                if (n == null || n.commandeeredBy >= 0) {
+                    continue;
+                }
+                // Draw NPC vessels as their blueprint hulls (traders / raiders) wherever they orbit.
+                sceneBuilder.drawBlueprintShip(n.trader ? ShipBlueprint.traderHauler() : ShipBlueprint.raiderSkiff(),
+                        n.x, n.y, n.z, n.yawDeg, 0f, 0f, scene);
+            }
         } else {
-            sceneBuilder.populate(sim, scene, null, null, cockpitView);
+            sceneBuilder.populate(sim, scene, null, null, hideLocal);
+        }
+        if (interiorMode) {
+            ShipInteriorLayout layout = isAboardOther() && aboardLayout != null ? aboardLayout : ownLayout;
+            if (isAboardOther() && localState != null) {
+                OrbitScene.poseTransform(walkPose, localState.aboardX, localState.aboardY, localState.aboardZ,
+                        localState.aboardYawDeg, localState.aboardPitchDeg, localState.aboardRollDeg);
+            } else {
+                OrbitScene.shipTransform(sim, walkPose);
+            }
+            buildAvatars();
+            interiorScene.populate(layout, walkPose, avatarScratch, scene);
+            // Cabin lighting reads brighter than raw space: lift fixed exposure a touch while inside.
+            scene.environment.exposureBiasEV += 0.55f;
         }
         for (Fx p : fx) {
             float f = Math.max(0f, p.life / p.maxLife);
@@ -363,8 +1276,52 @@ public final class OrbitSession implements Disposable {
         }
     }
 
+    private void buildAvatars() {
+        avatarScratch.clear();
+        if (link == null || localState == null) {
+            return;
+        }
+        int aboardId = localState.aboardShipId;
+        for (SharedOrbitLink.CrewMember c : link.crewAboard(aboardId)) {
+            if (c == null || c.playerId == localState.playerId) {
+                continue;
+            }
+            InteriorScene.CrewAvatar a = new InteriorScene.CrewAvatar(c.x, c.z, c.yawDeg);
+            if (c.seat == SandboxWorld.Seat.GUNNER) {
+                a.r = 1.0f;
+                a.g = 0.78f;
+                a.b = 0.36f;
+            } else if (c.seat == SandboxWorld.Seat.PASSENGER) {
+                a.r = 0.42f;
+                a.g = 0.92f;
+                a.b = 0.55f;
+            }
+            avatarScratch.add(a);
+        }
+        if (aboardId < 0) {
+            // NPC crew figures: helm + engineering watch.
+            avatarScratch.add(new InteriorScene.CrewAvatar(0f, -4.15f, 180f));
+            if (aboardLayout != null && aboardLayout.hasRoom(ShipInteriorLayout.RoomId.ENGINEERING)) {
+                InteriorScene.CrewAvatar eng = new InteriorScene.CrewAvatar(1.6f, 9.2f, 180f);
+                eng.r = 1.0f;
+                eng.g = 0.66f;
+                eng.b = 0.32f;
+                avatarScratch.add(eng);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ cameras
+
     private void updateCamera(float dt) {
         Camera cam = lastCamera;
+        if (interiorMode) {
+            if (cam == null) {
+                return;
+            }
+            updateInteriorCamera(cam);
+            return;
+        }
         if (cockpitView) {
             // First-person pilot seat: tighter look tracking so steering feels direct, ship roll
             // carried into the horizon, throttle/boost FOV kick and subtle engine/turbulence shake.
@@ -418,6 +1375,33 @@ public final class OrbitSession implements Disposable {
         cam.far = 14000f;
     }
 
+    private void updateInteriorCamera(Camera cam) {
+        boolean other = isAboardOther() && localState != null;
+        float yaw = other ? localState.aboardYawDeg : sim.yawDeg;
+        float pitch = other ? localState.aboardPitchDeg : sim.pitchDeg;
+        float roll = other ? localState.aboardRollDeg : sim.rollDeg;
+        if (other) {
+            OrbitScene.poseTransform(walkPose, localState.aboardX, localState.aboardY, localState.aboardZ,
+                    yaw, pitch, roll);
+        } else {
+            OrbitScene.shipTransform(sim, walkPose);
+        }
+        walkShipRot.idt().rotate(Vector3.Y, -yaw).rotate(Vector3.X, pitch).rotate(Vector3.Z, roll);
+        walkLocalRot.idt().rotate(Vector3.Y, -walker.yawDeg).rotate(Vector3.X, walker.pitchDeg);
+        walkShipRot.mul(walkLocalRot);
+        walkShipRot.getRotation(camQuat, true);
+        cam.rotation.set(camQuat);
+        cam.forward(fwd);
+        cam.up(up);
+        // Subtle walking head bob while moving.
+        float bob = (float) Math.sin(sim.time * 9f) * 0.014f;
+        tmp.set(walker.x, ShipInteriorLayout.EYE_HEIGHT + bob, walker.z).mul(walkPose);
+        cam.position.set(tmp);
+        cam.fovDeg = 74f;
+        cam.near = 0.06f;
+        cam.far = 14000f;
+    }
+
     private Camera lastCamera;
 
     /** Binds the orbit touch overlay so the HUD can draw its stick and buttons. */
@@ -429,7 +1413,7 @@ public final class OrbitSession implements Disposable {
     public void bindCamera(Camera cam) {
         lastCamera = cam;
         updateCamera(0f);
-        cam.near = 0.35f;
+        cam.near = interiorMode ? 0.06f : (cockpitView ? 0.08f : 0.35f);
         cam.far = 14000f;
     }
 
@@ -438,6 +1422,49 @@ public final class OrbitSession implements Disposable {
         ui.begin(w, h);
     }
 
+    private void updateInteriorHud() {
+        boolean other = isAboardOther();
+        ShipInteriorLayout layout = other && aboardLayout != null ? aboardLayout : ownLayout;
+        ShipInteriorLayout.RoomId roomId = walker.room;
+        if (roomId == null) {
+            roomId = layout.roomAt(walker.x, walker.z);
+        }
+        interiorHud.shipName = other && localState != null ? localState.aboardName : sim.shipName;
+        interiorHud.roomCode = roomId.code;
+        interiorHud.roomTitle = roomId.title;
+        interiorHud.flavour = roomId.flavour;
+        float[] acc = ShipInteriorLayout.accent(roomId);
+        interiorHud.accentR = acc[0];
+        interiorHud.accentG = acc[1];
+        interiorHud.accentB = acc[2];
+        ShipInteriorLayout.Station near = walker.nearestStation(2.0f);
+        if (other) {
+            SandboxWorld.Seat seat = localState != null ? localState.seat : SandboxWorld.Seat.PASSENGER;
+            if (near != null && near.kind == ShipInteriorLayout.StationKind.GUNNER_SEAT) {
+                interiorHud.prompt = seat == SandboxWorld.Seat.GUNNER ? "F - LEAVE GUNNER SEAT" : "F - TAKE GUNNER SEAT";
+            } else if (seat == SandboxWorld.Seat.GUNNER) {
+                interiorHud.prompt = "GUNNER SEAT - LMB FIRE AT TARGETS IN THE RETICLE";
+            } else {
+                interiorHud.prompt = "";
+            }
+            interiorHud.hint = "WASD walk  |  MOUSE look  |  F gunner seat  |  L leave ship  |  E crew panel";
+        } else {
+            interiorHud.prompt = near != null && near.kind == ShipInteriorLayout.StationKind.PILOT_SEAT
+                    ? "F - SIT IN PILOT SEAT" : "";
+            interiorHud.hint = "WASD walk  |  SHIFT sprint  |  MOUSE look  |  F return to pilot seat";
+        }
+        interiorHud.crew.clear();
+        if (localState != null && localState.crew != null && !localState.crew.isEmpty()) {
+            for (SharedOrbitLink.CrewMember c : localState.crew) {
+                String extra = c.playerId == localState.playerId ? "  (YOU)" : "";
+                interiorHud.crew.add(c.name.toUpperCase(Locale.ROOT) + "  " + seatLabel(c.seat) + extra);
+            }
+        } else {
+            interiorHud.crew.add("YOU  PILOT");
+        }
+    }
+
+    /** Draws the orbit HUD (flight or interior) + dock panel + touch overlay. */
     public void drawHud(int w, int h, float time) {
         float s = h / 720f;
         float[] m = lastCamera != null ? lastCamera.viewProj.val : null;
@@ -459,12 +1486,34 @@ public final class OrbitSession implements Disposable {
             out[1] = (1f - (ny * 0.5f + 0.5f)) * h;
             return true;
         };
+        if (touchInput != null) {
+            touchInput.setWalkMode(interiorMode);
+        }
+        if (interiorMode) {
+            updateInteriorHud();
+            hud.renderInterior(ui, font, boldFont, interiorHud, w, h, s, time);
+            OrbitHud.drawInteriorButton(ui, boldFont, w, h, s, interiorButtonLabel());
+            if (dockPanelOpen) {
+                updateDockPanelState();
+                hud.renderDockPanel(ui, font, boldFont, dockState, w, h, s);
+            }
+            if (touchInput != null && touchInput.isVisible()) {
+                OrbitHud.drawTouch(ui, font, boldFont, touchInput, w, h, s);
+            }
+            return;
+        }
         String dockHint = "";
-        float dockDist = sim.position.dst(OrbitSimulation.DOCK_POS);
-        if (dockDist <= OrbitSimulation.DOCK_RADIUS) {
-            dockHint = "E - DOCK AT HELIOS OUTPOST";
-        } else if (dockDist <= OrbitSimulation.DOCK_RADIUS * 3f) {
-            dockHint = "APPROACH DOCK BEACON - " + Math.round(dockDist) + " m";
+        if (!dockPanelOpen) {
+            float dockDist = sim.position.dst(OrbitSimulation.DOCK_POS);
+            if (dockDist <= OrbitSimulation.DOCK_RADIUS) {
+                dockHint = "E - DOCK AT HELIOS OUTPOST";
+            } else if (nearestCand != null && nearestCand.dist <= SandboxWorld.DOCK_RANGE) {
+                dockHint = "E - DOCK WITH " + nearestCand.title.toUpperCase(Locale.ROOT);
+            } else if (nearestCand != null && nearestCand.dist <= SandboxWorld.DOCK_RANGE * 3f) {
+                dockHint = "APPROACH " + nearestCand.title.toUpperCase(Locale.ROOT) + " - " + Math.round(nearestCand.dist) + " m";
+            } else if (dockDist <= OrbitSimulation.DOCK_RADIUS * 3f) {
+                dockHint = "APPROACH DOCK BEACON - " + Math.round(dockDist) + " m";
+            }
         }
         List<OrbitTarget> hudTargets;
         if (link != null) {
@@ -484,8 +1533,9 @@ public final class OrbitSession implements Disposable {
             }
             hudTargets = internalTargets;
         }
+        String crewLine = crewLine();
         if (cockpitView) {
-            // Radar contacts: raiders/targets in red, remote crew ships in cyan, dock beacon green.
+            // Radar contacts: raiders/targets in red, remote crew ships in cyan, NPC contacts in gold, dock beacon green.
             radarBlips.clear();
             for (OrbitTarget rd : hudTargets) {
                 if (rd != null && rd.alive) {
@@ -496,11 +1546,16 @@ public final class OrbitSession implements Disposable {
                 for (SharedOrbitLink.RemoteShip rs : visibleRemote) {
                     radarBlips.add(new OrbitHud.Blip(rs.x, rs.z, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2]));
                 }
+                for (SharedOrbitLink.NpcView n : npcViews) {
+                    if (n.commandeeredBy < 0) {
+                        radarBlips.add(new OrbitHud.Blip(n.x, n.z, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2]));
+                    }
+                }
             }
             radarBlips.add(new OrbitHud.Blip(OrbitSimulation.DOCK_POS.x, OrbitSimulation.DOCK_POS.z, Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2]));
-            hud.renderCockpit(ui, font, boldFont, sim, hudTargets, cockpitFrameTexture, w, h, s, time, projector, lobbyCode, dockHint, radarBlips);
+            hud.renderCockpit(ui, font, boldFont, sim, hudTargets, cockpitFrameTexture, w, h, s, time, projector, lobbyCode, dockHint, radarBlips, crewLine);
         } else {
-            hud.render(ui, font, boldFont, sim, hudTargets, w, h, s, time, projector, lobbyCode, dockHint);
+            hud.render(ui, font, boldFont, sim, hudTargets, w, h, s, time, projector, lobbyCode, dockHint, crewLine);
         }
         // Remote player ship name tags (shared orbit).
         if (link != null) {
@@ -519,10 +1574,38 @@ public final class OrbitSession implements Disposable {
         if (touchInput != null && touchInput.isVisible()) {
             OrbitHud.drawTouch(ui, font, boldFont, touchInput, w, h, s);
         }
+        if (dockPanelOpen) {
+            updateDockPanelState();
+            hud.renderDockPanel(ui, font, boldFont, dockState, w, h, s);
+        }
     }
 
     public void endUi() {
         ui.end();
+    }
+
+    /** Places the local ship at an orbital pose (after launch/relaunch or scripted staging). */
+    public void placeShip(float x, float y, float z, float yawDeg, float pitchDeg, float rollDeg, float throttle) {
+        sim.position.set(x, y, z);
+        sim.yawDeg = yawDeg;
+        sim.pitchDeg = pitchDeg;
+        sim.rollDeg = rollDeg;
+        sim.throttle = Math.max(0f, Math.min(1f, throttle));
+        sim.speed = sim.minSpeed + sim.throttle * (sim.maxSpeed - sim.minSpeed);
+        sim.forward(tmp);
+        sim.velocity.set(tmp).scl(sim.speed);
+        posCatchup = true;
+        snapCamera();
+    }
+
+    private boolean posCatchup;
+
+    /** Interior pose setter used by deterministic harness scripts (also publishes to the link). */
+    public void setInteriorPoseForScript(float x, float z, float yawDeg, float pitchDeg) {
+        walker.setPose(x, z, yawDeg, pitchDeg);
+        if (link != null) {
+            link.publishInterior(walker.x, walker.z, walker.yawDeg, walker.pitchDeg);
+        }
     }
 
     /** Resets camera smoothing after a scripted teleport. */

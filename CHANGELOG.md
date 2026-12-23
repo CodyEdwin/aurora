@@ -1,5 +1,98 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23
+### Added
+- **Living Ship — walk-around interiors (`F` / tappable INTERIOR button):**
+  - `engine:sandbox/ShipInteriorLayout` deterministically derives a walkable deck from the installed `ShipBlueprint`:
+    cockpit always (helm console, pilot + gunner seats, full-width canopy window), engineering bay when engine/reactor/
+    thruster modules are fitted (fusion reactor, engine bus, engineering console, aft window), crew cabin when hull/
+    larger frames are present (bunks, table, crew console, port window) and cargo hold when a Cargo Bay is fitted
+    (crates, manifest console, starboard window). Rooms, overlapping walk rects, doorway thresholds, stations, windows
+    and flavour copy are pure data (no GL/Gdx) so tests, harness and game share one layout.
+  - `engine:sandbox/InteriorWalker` — pure first-person walker (WASD/strafe, mouse look, sprint, pitch clamp, axis-
+    separated sliding collision through doorways, out-of-bounds clamp, current room tracking, nearest station).
+  - `game/InteriorScene` renders the deck procedurally from hull-panel slabs/walls with real door openings and window
+    cut-outs (the regular orbit scene shows through, so planet/station/asteroids drift past the canopy and portholes),
+    station models (terminal consoles, reactor, engine bus, crates, bunks, pilot/gunner seats), crew avatars
+    (`pathfinder`) and accent point lights; the interior view hides the local hull exterior, lifts fixed exposure
+    slightly and stays batched on existing generated models (no new shaders).
+  - `OrbitSession` interior mode works from both chase and cockpit flight: the pilot leaves the seat, the ship coasts
+    hands-off at its current velocity/throttle (`OrbitSimulation.interior`, steering/boost/fire/dock ignored while
+    walking), `F` at the pilot deck returns to the seat; guest passengers/gunners walk another ship's interior.
+  - `OrbitHud.renderInterior` overlay: room title/code + flavour, ship/aboard header, ABOARD crew manifest with roles,
+    soft crosshair, interaction prompt (pilot seat / gunner seat / gunner fire) and control hints; Android left stick
+    becomes a walk pad, dragging elsewhere turns the camera, and the top-right INTERIOR/RETURN/LEAVE button is tappable.
+- **Docking, boarding, trading & commandeering:**
+  - `SandboxWorld` gains deterministic NPC vessels (`NpcShip`: traders *Vesper Trader 'Mule'* / *Helios Freighter
+    'Atlas'*, raiders *Corsair Raider* / *Marauder*) with orbital patrol poses, 2 extra NPC raider shared targets
+    (`100 + npcId`) that can be shot to 0 hull to capture, per-player aboard/interior/seat state, active-ship selection,
+    multi-crew roles (PILOT/GUNNER/PASSENGER) and `ShipPower` per ship.
+  - Host-validated commands: `board:ship,<owner>` / `board:npc,<id>` (dock range 75 m, pilot only), `comeaboard:<player>`
+    (owner invite), `leaveaboard`, `pilot`, `sitgunner` (guest takes/leaves gunner seat at the console),
+    `gunner:<player>` (owner assigns/demotes), `gunnerfire:<dx>,<dy>,<dz>,<targetId>` (gunner only, owner piloting,
+    cannons + WPN power online, host cooldown using blueprint rate × power, range 600 m, 10° aim cone, host-derived
+    damage, host applies to raider/NPC), `trade:<npc>,<offer>` (trader in dock range; 5 deterministic barter offers in
+    `TradeOffer`: Hull Plate / Pulse Cell / Control Circuit / Cobalt Ingot / Reactor Kit), `commandeer:<npc>` (captured
+    raider in range becomes a new owned active ship from `ShipBlueprint.raiderSkiff()` at the raider's pose).
+  - `OrbitSession` dock panel (`OrbitHud.renderDockPanel`): opens with `E` near another player's orbiting ship or an
+    NPC trader/raider (or outpost beacon falls through to the existing landing). Shows target name/type/distance,
+    readable action buttons (COME ABOARD / BOARD, TRADE, COMMANDEER, INVITE crew, LEAVE SHIP, close X), trade offer
+    rows with cost + affordability, vessel info and status line; keyboard `B`/`T`/`C`/`I`/`L`, clickable rows/actions
+    and touch taps all route through `OrbitSession.dockAction`; `E` toggles the panel. Boarded players switch to the
+    target ship's interior, their own ship coasts in orbit, and the owner sees crew + can promote a gunner; gunner fire
+    aims through the interior camera and is validated by the host. Commandeering triggers an automatic OrbitSession
+    relaunch with the new raider-skiff blueprint/pose.
+- **Starfield-style reactor power allocation (ENG / WPN / SHD / GRAV):**
+  - `engine:sandbox/ShipPower`: pip capacity `8 + floor(max(0, powerMargin)/12)` capped +4 (second/third reactors add
+    reserve pips); four channels 0..4; balanced default `2,2,2,2` is the identity calibration so existing v0.6 flight
+    balance and all balance tests are unchanged. Effects: ENG speed ×0.88..1.12 / boost ×0.90..1.10 / boost drain
+    ×1.12..0.88; WPN offline at 0, fire rate ×0.90/1.00/1.10/1.20 and damage ×0.92/1.00/1.08/1.16 at 1..4; SHD offline
+    at 0, capacity ×0.90/1.00/1.10/1.20 and regen ×0.85/1.00/1.15/1.30 at 1..4; GRAV charge rate 0/0.045/0.080/0.115/
+    0.150 per second (grav-drive charge 0..1 + READY state; actual star-system jump travel is v0.8).
+  - `OrbitSimulation`: effective max speed/boost/shield/regen/damage/fire cooldown derived from `ShipPower`,
+    `gravCharge`/`gravReady`, `weaponsOnline()`, `setPower`/`adjustPower`; interior coasting ignores helm controls.
+  - `SandboxWorld` persists power per ship (`W|` snapshot rows, `power:eng,wpn,shd,grav` command with strict range +
+    capacity validation); `OrbitSession` syncs host-authoritative allocation with optimistic confirm/revert.
+  - `OrbitHud.drawPowerWidget` (chase and cockpit): REACTOR header with used/capacity pips + GRAV charge %, four channel
+    rows with four pip sockets, live effect readout (SPD/RATE/CAP/seconds/READY/OFFLINE), selected-row highlight and
+    touch `-`/`+` buttons; keyboard `1-4` select, `Tab` cycles, `[`/`]` or `Left/Right` adjust. `powerHit`,
+    `powerPanelRect`, `powerRowRect`, `powerButtonRect` expose pure geometry; crew summary line added to both flight
+    dashboards.
+- **Multiplayer replication & validation:**
+  - Snapshot additions (all optional/backward compatible; v0.3–v0.6 saves still load): `A|` player aboard/active ship/
+    seat/interior pose, `W|` ship power allocation, `N|` NPC vessel hp/captured/commandeered state. `next=` stays
+    4 columns. `prepareForHost` clears orbit/aboard/interior/seat; `removePlayer` lands departing ships and releases
+    crew; owner `orbitdock` releases passengers back to their own ships.
+  - `SharedOrbitLink` + `SandboxSession` v0.7 bridge: NPC views, local authoritative state (aboard/crew/nearby guest/
+    trade affordability), crew list, interior pose publish, power publish/sync, board/come aboard/leave/pilot/sitgunner/
+    gunner/trade/commandeer/gunner-fire requests; remote ship views carry shipId/crewCount/pilotName; shared targets
+    include NPC raiders. Relay e2e test covers boarding, interior pose clamp replication, gunner promotion + validated
+    volley/cooldown, power sync + over-capacity rejection, leave/return to helm, NPC trade and raider commandeering.
+- **Harness/gallery/tests/docs:**
+  - New deterministic scripts `orbit_interior` (expanded Dart, Blake aboard as gunner, pilot-deck view through the
+    canopy), `orbit_dock` (docked panel with affordable trader offers and the Mule hauler ahead) and `orbit_power`
+    (asymmetric 4/2/1/4 allocation in cockpit view); gallery now 28 images (`game_orbit_interior/dock/power.png`),
+    `verify-headless.sh` smoke includes `orbit_interior`.
+  - Tests: 130 JUnit tests (+18): `ShipInteriorTest` (layout derivation/determinism, doorway traversal/wall sliding),
+    `ShipPowerTest` (default identity, capacity clamp, channel effects, wire/serialize), `LivingShipWorldTest` (NPCs,
+    boarding/invite/gunner/leave/dock release, trade/board/commandeer, power validation + snapshot round-trip + legacy
+    v0.6 strip test), `OrbitPowerInteriorTest` (identity balance, system scaling, grav charge, interior coasting),
+    `OrbitTouchInputTest` walk-mode stick, `UiLogicTest` power/dock/interior geometry + interior button, relay e2e
+    `livingShipInteriorDockingMultiCrewPowerTradeAndCommandeerAcrossRelay`.
+  - Docs updated (README, CHANGELOG, SANDBOX, GAMEPLAY, MULTIPLAYER, ARCHITECTURE, RENDERING, ROADMAP, AGENTS);
+    version 0.7.0 (versionCode 8).
+### Known limitations / deferred (recorded in docs/ROADMAP.md)
+- GRAV pips only build grav-drive charge/readiness; actual multi-system jump travel, star map and range fuel costs are
+  v0.8.0.
+- Interiors collide with walls/doorways only (stations are walk-through props); NPC interiors reuse the raider/trader
+  blueprint layouts; there is no inventory/loot container UI inside rooms yet.
+- Trading is deterministic barter (no credits/economy until v0.9.0); NPC traders/raiders patrol deterministically and
+  do not run full traffic/combat AI; the relay raider wing remains shared target practice.
+- Commandeering switches your active ship to the captured raider and leaves the previous ship coasting in orbit; there
+  is no in-game fleet switcher UI yet (it remains in the world and snapshot).
+- Boarding another player's ship switches you to walking its interior; passengers do not get a full flight HUD or
+  helm view (gunner fires from the walking camera). Relay traffic remains unencrypted.
+
 ## 0.6.0 — 2026-12-23
 ### Added
 - **Starfield-style first-person cockpit view (V key / tappable CHASE·COCKPIT button):**

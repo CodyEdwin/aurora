@@ -160,3 +160,23 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
   0.08 and keeps the full orbit scene (planet Vesper, banded cloud/land torus rings, relay station, asteroids,
   raiders, remote ships, FX) behind the frame. Planet limb, station and raider framing for the `orbit_cockpit`
   screenshot were tuned to avoid the ocean specular highlight at the pole and keep brackets legible.
+
+## Living Ship rendering (v0.7.0)
+- **Interior shell:** `InteriorScene` draws the deck from the same generated `ship_hull` module model flattened into
+  floor/ceiling slabs and thin wall panels (single static batch), with openings cut out for every doorway and every
+  shipped window in `ShipInteriorLayout` — the normal `OrbitScene` (planet Vesper, relay station, asteroids,
+  raiders, remote ships, NPC hulls) keeps rendering around the camera and therefore shows through the canopy and
+  portholes while the ship coasts. Stations reuse existing generated models (`terminal`, `ship_power`, `ship_engine`,
+  `cargo_container`, `ship_cockpit`, `ship_cannon`, `ship_hull` table) and crew figures use `pathfinder`. No new
+  models or shaders (25/25 GLES 3.0 programs unchanged); five point lights (corridor + up to four rooms, room-accent
+  coloured) and a +0.55 EV fixed-exposure lift keep the cabin readable and pass ImgCheck's clipLow gate. The orbit
+  interior capture renders at ~55 static instances in 8 model batches, well inside the MOBILE draw budget.
+- **UI overlays:** `OrbitHud.renderInterior` draws the room header/flavour panel, ABOARD crew manifest, soft
+  crosshair, prompt and control hint with vector primitives + font atlas text; `drawPowerWidget` adds the reactor
+  panel (pip sockets, effect strings, GRAV charge %, selected row highlight, touch +/ buttons) to both chase and
+  cockpit dashboards; `renderDockPanel` draws the docked modal (target header, action buttons, offer rows with
+  cost/affordability, vessel info, status, close X); `drawInteriorButton` adds the tappable INTERIOR/RETURN/LEAVE
+  button below the view toggle. All are texture-quad/vector/font draws over the HDR frame — no shader or render-pass
+  changes. `orbit_interior`, `orbit_dock` and `orbit_power` provide deterministic 1280×720 gallery captures.
+- **Deterministic gallery:** 28 images (8 vistas + 20 gameplay/menu/HUD scripts), all checked by `tools/qc/ImgCheck`
+  (mean luma, tonal spread, saturation, edge density, clip high/low, bright fraction).

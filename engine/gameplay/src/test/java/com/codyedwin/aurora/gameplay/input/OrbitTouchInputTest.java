@@ -196,6 +196,35 @@ class OrbitTouchInputTest {
     }
 
     @Test
+    void interiorWalkModeTurnsTheStickIntoAMovementPad() {
+        OrbitTouchInput t = at(1280f, 720f);
+        t.setWalkMode(true);
+        assertTrue(t.isWalkMode());
+        assertTrue(t.touchDown(0, 180f, 560f));
+        assertTrue(t.touchDragged(0, 180f + t.stick().radius * 0.5f, 560f - t.stick().radius));
+        InputState state = new InputState();
+        t.poll(state, 0.05f);
+        assertEquals(0f, state.lookDeltaX, 1e-6f, "stick no longer steers the ship in walk mode");
+        // Diagonal deflection is normalised onto the unit circle by the stick.
+        assertEquals(0.4472136f, state.moveX, 1e-3f);
+        assertEquals(0.8944272f, state.moveY, 1e-3f);
+        assertTrue(state.usingTouch);
+        // Releasing the stick zeroes the walk axes; returning to flight restores look steering.
+        t.touchUp(0);
+        state = new InputState();
+        t.poll(state, 0.05f);
+        assertEquals(0f, state.moveX, 1e-6f);
+        assertEquals(0f, state.moveY, 1e-6f);
+        t.setWalkMode(false);
+        assertTrue(t.touchDown(1, 200f, 560f));
+        assertTrue(t.touchDragged(1, 200f + t.stick().radius, 560f));
+        state = new InputState();
+        t.poll(state, 0.05f);
+        assertTrue(state.lookDeltaX > 0f);
+        assertEquals(0f, state.moveX, 1e-6f);
+    }
+
+    @Test
     void cancelAllHiddenSourceAndReGrabBehaveCleanly() {
         OrbitTouchInput t = at(1280f, 720f);
         OrbitTouchInput.Button fire = t.button(OrbitTouchInput.Control.FIRE);

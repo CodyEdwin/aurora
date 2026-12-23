@@ -19,7 +19,7 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.6.0)
+## Current status (v0.7.0)
 - Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
   player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
   (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
@@ -58,15 +58,27 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   (frame UV crop, speed/throttle dials, heading recess, hull/shield/weapon console, 700 m heading-up radar with blips,
   brackets/LOCK, dock prompt, warnings, view button), `OrbitSession` cockpit camera (seat offset, damping, FOV 72-87,
   speed/boost/hit shake/bob, toggle + remembered preference), `StarfallGame` V key + tappable view button + new
-  `orbit_cockpit` harness script. Next: v0.7 Living Ship interiors/docking/power; v0.8 Procedural Frontier; v0.9 Paths
-  & Paychecks — see docs/ROADMAP.md "North Star".
+  `orbit_cockpit` harness script.
+- v0.7.0 Living Ship: `ShipInteriorLayout`/`InteriorWalker` (pure rooms/doorways/windows/stations derived from the
+  blueprint + first-person collision walker), `ShipPower` (ENG/WPN/SHD/GRAV pips; balanced 2/2/2/2 = identity balance),
+  `TradeOffer` (5 deterministic barter offers), `SandboxWorld` v0.7 state/commands (player aboard/interior/seat +
+  active ship, `NpcShip` traders/raiders, board/comeaboard/leaveaboard/pilot/sitgunner/gunner/gunnerfire/trade/
+  commandeer/power, snapshot `A|/W|/N|` rows, legacy-load compatible), `OrbitSimulation` effective power stats +
+  grav charge + interior coasting, `InteriorScene` procedural hull-panel deck with window cut-outs showing the orbit
+  scene + stations + crew avatars + accent lights, `OrbitSession` interior/dock/crew/gunner/power modes,
+  `OrbitHud` power allocator (chase + cockpit), dock panel, interior overlay, crew readout, INTERIOR button geometry,
+  `OrbitTouchInput` walk mode, `GameInputProcessor` UI click routing + interior touch look, `StarfallGame` F/
+  1-4/Tab/[/]/Left-Right/B/T/C/I/L keys, commandeer active-ship relaunch, harness scripts `orbit_interior`,
+  `orbit_dock`, `orbit_power` (gallery 28 images). Next: v0.8 Procedural Frontier; v0.9 Paths & Paychecks — see
+  docs/ROADMAP.md "North Star".
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
-  shipyard|orbit|orbit_combat --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
-  `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 112 (core 17, assets 5, assetgen 2, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5,
-  physics 5, render 16, sandbox 14 incl. 5 crafting, ui 6, world 5, game 5). Run `./gradlew test` (includes real TCP
-  loopback Netty tests in engine:net + game, relay shared-orbit + survival gather/craft/place/install e2e tests, and
-  `TextureGenSeamTest` which regenerates the four terrain PBR materials into a temp dir and asserts seamless edges).
+  shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power --shot out.png`; vistas via
+  `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`. `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the
+  preset (desktop/harness default HIGH, Android default MOBILE).
+- Unit tests: 130 (core 17, assets 5, assetgen 2, audio 2, gameplay 34 incl. 10 orbit + 5 orbit touch + 3 power/interior,
+  net 5, physics 5, render 16, sandbox 24 incl. 5 crafting + 3 interior + 3 power + 4 living-ship world, ui 9, world 5,
+  game 6 incl. relay living-ship e2e). Run `./gradlew test` (includes real TCP loopback Netty tests in engine:net +
+  game, relay shared-orbit + survival + living-ship e2e tests, and `TextureGenSeamTest`).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
@@ -115,6 +127,24 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `OrbitTouchInput`; `V` toggles via `StarfallGame.toggleOrbitView` and persists to LibGDX Preferences key
   `starfall/orbit_cockpit`. Script `orbit_cockpit` uses a tuned pose (ship at -20,62,230, pitch -9°) to frame the
   station, asteroids and raiders without the planet-pole ocean specular dome.
+- v0.7.0 gotchas: `ShipPower` balanced default 2/2/2/2 MUST stay identity (speed/boost/damage/fire/shield/regen
+  multipliers 1.0, grav 0.08/s) or existing balance tests break; starter reactor margin is 0 → 8 pips, extra reactors
+  add +1 pip per 12 margin (cap +4). `ShipInteriorLayout` walkability is the union of room/corridor walkRects inset by
+  `WALK_RADIUS`; doorway rects intentionally overlap rooms and corridor so the inset union stays connected. Host
+  validation lives in `SandboxWorld.applyCommand` (interior clamps to the aboard layout, board/trade/commandeer need
+  PILOT + own ship inOrbit + 75 m range, gunnerfire needs GUNNER + owner piloting + WPN online + host cooldown +
+  600 m/10° cone, power needs 0..4 per channel and total ≤ capacity); clients only send commands and read snapshots
+  via `SharedOrbitLink.localState()/crewAboard()/refreshNpcs()`. `commandeeredBy` is -1 for "still NPC" (host id 0
+  is a real player!). Snapshot rows `A|/W|/N|` are optional on load; `next=` stays 4 columns. `OrbitSession`
+  distinguishes own-interior (local toggle + `interior:` publish, sim coasts with `sim.interior=true`) from
+  aboard-other (host-confirmed via `localState.aboardOwn=false`; auto-walks target interior, F at gunner seat sends
+  `sitgunner`, L/E-panel leaves). `GameInputProcessor` checks `OrbitSession.handleUiClick` BEFORE `OrbitTouchInput`
+  and the view/interior buttons; INTERIOR button rect sits directly below the view button (y=198*s). In interior mode
+  `OrbitTouchInput.setWalkMode(true)` turns the stick into a walk pad and dragging elsewhere calls
+  `OrbitSession.addTouchLook`. After `commandeer` the active ship id changes; `StarfallGame` relaunches the
+  `OrbitSession` via `sandboxSession.localShipPose/localActiveShipId`. `InteriorScene` needs the fixed-exposure lift
+  (`+0.55 EV`) + point lights to pass the ImgCheck clipLow ≤ 0.28 gate; keep that when tuning interior visuals. If
+  changing `NpcShip` count, remember `SandboxSessionTest` expects 4 wing raiders + 2 NPC raider targets.
 - v0.2.2 device fixes: `Launcher` applies edge-to-edge cutout mode on Android 15+, registers
   `setOnCapturedPointerListener` for captured mouse look/buttons (`AndroidMouseDelta` implements `MouseDeltaProvider`
   + `MouseButtons`), `GdxInputSource` inverts Y, always writes movement axes and drains look deltas. Engine perf:
@@ -124,6 +154,6 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 ## Verification
 - `./gradlew test` — unit + simulation tests.
 - `./gradlew :tools:glslcheck:run` — real EGL/GLES 3.0 shader compilation of every shader pair.
-- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (23 images) via the deterministic harness.
+- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (28 images) via the deterministic harness.
 - `scripts/verify-headless.sh` — deterministic screenshots + image QC (gallery + smoke) + tests (uses weston/Xwayland).
 - `./gradlew :android:assembleDebug && scripts/verify-apk.sh` — APK build + badging/asset inspection.

@@ -1,21 +1,69 @@
 package com.codyedwin.aurora.game;
 
 import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
+import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipPower;
+import com.codyedwin.aurora.sandbox.TradeOffer;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Bridge between an {@link OrbitSession} and a shared sandbox world. The sandbox implementation
- * (see {@link SandboxSession}) provides host-synchronised raider targets, remote player ships and
- * routes firing hits / orbit pose updates through the authoritative command channel.
+ * (see {@link SandboxSession}) provides host-synchronised raider/NPC targets, remote player ships,
+ * crew/interior state, docking and power commands routed through the authoritative command channel.
  */
 public interface SharedOrbitLink {
     /** One remote player ship currently flying in orbit (assembled from its blueprint by OrbitScene). */
     final class RemoteShip {
         public int ownerId;
+        public int shipId;
         public String name = "";
         public float x, y, z, yawDeg, pitchDeg, rollDeg, throttle;
         public ShipBlueprint blueprint;
+        public int crewCount = 1;
+        public String pilotName = "";
+    }
+
+    /** One deterministic NPC trader/raider vessel in shared orbit. */
+    final class NpcView {
+        public int id;
+        public String name = "";
+        public boolean trader;
+        public float x, y, z, yawDeg;
+        public float hp, maxHp;
+        public boolean captured;
+        public int commandeeredBy = -1;
+    }
+
+    /** One player aboard a ship (for the crew manifest and interior avatars). */
+    final class CrewMember {
+        public int playerId;
+        public String name = "";
+        public SandboxWorld.Seat seat = SandboxWorld.Seat.NONE;
+        public boolean interior;
+        public float x, z, yawDeg, pitchDeg;
+    }
+
+    /** Host-authoritative snapshot of the local player's ship/crew/interior state. */
+    final class LocalState {
+        public int playerId;
+        public int activeShipId;
+        public int aboardShipId;
+        public SandboxWorld.Seat seat = SandboxWorld.Seat.NONE;
+        public boolean interior;
+        public float interiorX, interiorZ, interiorYawDeg, interiorPitchDeg;
+        /** True while the local player is aboard their own ship (flying or walking). */
+        public boolean aboardOwn = true;
+        public String aboardName = "";
+        public String pilotName = "";
+        public ShipBlueprint aboardBlueprint;
+        /** Pose of a boarded ship/NPC (valid when aboardOwn is false). */
+        public float aboardX, aboardY, aboardZ, aboardYawDeg, aboardPitchDeg, aboardRollDeg;
+        public int nearbyGuestPlayerId = -1;
+        public String nearbyGuestName = "";
+        public boolean[] tradeAffordable = new boolean[TradeOffer.values().length];
+        public final List<CrewMember> crew = new ArrayList<>();
     }
 
     /**
@@ -41,4 +89,74 @@ public interface SharedOrbitLink {
 
     /** Makes sure the local player has a flight-ready ship in the shared world (starter if none). */
     void ensureOrbitShip();
+
+    // ---------------------------------------------------------------- v0.7 Living Ship hooks
+
+    /** Recomputes NPC trader/raider poses and state into {@code out}. */
+    default void refreshNpcs(List<NpcView> out) {
+        out.clear();
+    }
+
+    /** Host-authoritative state of the local player (aboard, crew, interior, nearby guest). */
+    default LocalState localState() {
+        return null;
+    }
+
+    /** Crew members currently aboard the given ship/NPC id (same encoding as aboardShipId). */
+    default List<CrewMember> crewAboard(int aboardId) {
+        return new ArrayList<>();
+    }
+
+    /** Replicates the local player's interior pose (host clamps to the walkable deck). */
+    default void publishInterior(float x, float z, float yaw, float pitch) {
+    }
+
+    /** Requests a reactor power allocation for the local player's active ship. */
+    default void publishPower(ShipPower power) {
+    }
+
+    /** Host-authoritative power allocation of the local player's active ship (null if none). */
+    default ShipPower sharedShipPower() {
+        return null;
+    }
+
+    /** Boards another player's ship ("ship,<ownerId>") or an NPC ("npc,<id>"). */
+    default void requestBoard(String targetKey) {
+    }
+
+    /** Owner invites a nearby pilot aboard ("come aboard"). */
+    default void requestComeAboard(int playerId) {
+    }
+
+    /** Leaves another player's ship / NPC and returns to your own helm. */
+    default void requestLeaveAboard() {
+    }
+
+    /** Returns to the pilot seat of your own ship from its interior. */
+    default void requestPilotSeat() {
+    }
+
+    /** Owner toggles a passenger between PASSENGER and GUNNER. */
+    default void requestGunner(int playerId) {
+    }
+
+    /** Passenger takes/leaves the gunner seat aboard another player's ship. */
+    default void requestSitGunner() {
+    }
+
+    /** Trades a deterministic offer with an NPC trader in range. */
+    default void requestTrade(int npcId, TradeOffer offer) {
+    }
+
+    /** Commandeers a captured raider as the local player's new active ship. */
+    default void requestCommandeer(int npcId) {
+    }
+
+    /** Gunner volley: camera forward direction and chosen shared/NPC target id. */
+    default void requestGunnerFire(float dx, float dy, float dz, int targetId) {
+    }
+
+    default int localPlayerId() {
+        return -1;
+    }
 }

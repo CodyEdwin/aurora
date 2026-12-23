@@ -126,11 +126,15 @@ class SandboxSessionTest {
                 java.util.List<com.codyedwin.aurora.gameplay.orbit.OrbitTarget> guestTargets = new java.util.ArrayList<>();
                 host.refreshTargets(hostTargets);
                 guest.refreshTargets(guestTargets);
-                assertEquals(4, hostTargets.size());
-                assertEquals(4, guestTargets.size());
+                // 4 relay-wing raiders + 2 NPC raider vessels (traders are dock contacts, not targets).
+                assertEquals(6, hostTargets.size());
+                assertEquals(6, guestTargets.size());
                 assertEquals(1, hostTargets.get(0).id);
                 assertTrue(hostTargets.get(0).alive);
                 assertTrue(hostTargets.get(0).hp > 0f);
+                assertTrue(hostTargets.stream().anyMatch(t -> t.id == SandboxWorld.NPC_TARGET_BASE + 3 && t.alive));
+                assertTrue(hostTargets.stream().anyMatch(t -> t.id == SandboxWorld.NPC_TARGET_BASE + 4 && t.alive));
+                assertTrue(hostTargets.stream().noneMatch(t -> t.id == SandboxWorld.NPC_TARGET_BASE + 1), "traders are not targets");
                 // Guest hit is routed as a host command and replicated back (hp and kill counter).
                 guest.onSharedHit(1, 14f);
                 await(() -> {
@@ -400,4 +404,220 @@ class SandboxSessionTest {
             }
         }
     }
+
+    @Test
+    void livingShipInteriorDockingMultiCrewPowerTradeAndCommandeerAcrossRelay() throws Exception {
+        try (RelayServer relay = new RelayServer().start(0)) {
+            String addr = "127.0.0.1:" + relay.port();
+            SandboxSession host = new SandboxSession(null);
+            SandboxSession guest = new SandboxSession(null);
+            try {
+                host.startHosting("Hostess", true, addr);
+                await(() -> {
+                    host.drainEvents();
+                    return host.relayOnline;
+                }, "host relay online");
+                guest.startJoin("", true, addr, host.lobbyCode, "Guest");
+                await(() -> {
+                    host.drainEvents();
+                    host.tick(0.05f, null, null);
+                    guest.drainEvents();
+                    guest.tick(0.05f, null, null);
+                    return guest.isConnected() && host.world.players().size() == 2 && guest.world.players().size() == 2;
+                }, "guest joined");
+                // Creative starter ships for both sides (host-authoritative).
+                assertTrue(host.submitCommand("shipstarter"));
+                guest.submitCommand("shipstarter");
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.isFlightReady(host.localPlayerId) && host.world.isFlightReady(guest.localPlayerId);
+                }, "both ships flight-ready on host");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.world.isFlightReady(guest.localPlayerId) && guest.hasFlightReadyShip();
+                }, "guest ship replicated");
+                // Both launch and publish nearby orbital poses.
+                host.submitCommand("orbit:0,20,100,0,0,0,0.4");
+                guest.submitCommand("orbit:30,20,100,0,0,0,0.4");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    host.drainEvents();
+                    host.tick(0.05f, null, null);
+                    guest.drainEvents();
+                    return host.localState() != null && host.localState().aboardOwn
+                            && host.localState().seat == SandboxWorld.Seat.PILOT
+                            && guest.localState() != null && guest.localState().aboardOwn
+                            && guest.localState().seat == SandboxWorld.Seat.PILOT;
+                }, "both pilots seated");
+                int guestId = guest.localPlayerId;
+                int hostShipId = host.world.playerShip(host.localPlayerId).id;
+                // Guest boards the host's ship as a passenger; host validates range and state.
+                guest.requestBoard("ship," + host.localPlayerId);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(guestId);
+                    return gp != null && gp.aboardShipId == hostShipId && gp.seat == SandboxWorld.Seat.PASSENGER && gp.interior;
+                }, "guest boarded host ship on host");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    SharedOrbitLink.LocalState st = guest.localState();
+                    return st != null && !st.aboardOwn && st.aboardShipId == hostShipId
+                            && st.seat == SandboxWorld.Seat.PASSENGER && st.interior && st.crew.size() == 2;
+                }, "guest sees passenger/interior state and crew manifest");
+                assertFalse(guest.localState().aboardOwn);
+                assertEquals("Hostess", guest.localState().pilotName);
+                assertEquals(2, guest.crewAboard(hostShipId).size());
+                // Interior walking replicates; host clamps absurd positions to the walkable deck.
+                guest.publishInterior(0f, 3.1f, 180f, 0f);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(guestId);
+                    return gp != null && Math.abs(gp.interiorX) < 0.05f && Math.abs(gp.interiorZ - 3.1f) < 0.05f;
+                }, "guest interior pose applied on host");
+                guest.submitCommand("interior:99,99,0,180");
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(guestId);
+                    return gp != null && gp.interiorPitchDeg <= 62f + 1e-3f;
+                }, "host clamped invalid interior pose");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    SharedOrbitLink.LocalState st = guest.localState();
+                    SandboxWorld.Ship hs = guest.world.ships().get(hostShipId);
+                    return st != null && st.interior && hs != null
+                            && com.codyedwin.aurora.sandbox.ShipInteriorLayout.fromBlueprint(hs.blueprint).canStand(st.interiorX, st.interiorZ);
+                }, "clamped interior pose replicated");
+                // Host promotes guest to gunner; gunner fire is validated and replicated.
+                host.submitCommand("gunner:" + guestId);
+                await(() -> {
+                    host.drainEvents();
+                    host.tick(0.1f, null, null);
+                    guest.drainEvents();
+                    return guest.localState() != null && guest.localState().seat == SandboxWorld.Seat.GUNNER;
+                }, "gunner seat replicated to guest");
+                // Move the host ship near raider 1 and fire the gunner turret through the host.
+                float[] raiderPose = new float[4];
+                SandboxWorld.orbitRaiderPose(host.world.orbitRaiders().get(1), host.world.orbitTime, raiderPose);
+                host.publishOrbitPose(raiderPose[0], raiderPose[1], raiderPose[2] + 140f, 0f, 0f, 0f, 0.3f);
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    SharedOrbitLink.LocalState st = guest.localState();
+                    return st != null && Math.abs(st.aboardZ - (raiderPose[2] + 140f)) < 6f;
+                }, "host ship pose replicated for gunner");
+                float[] targetPose = new float[4];
+                SandboxWorld.orbitRaiderPose(host.world.orbitRaiders().get(1), host.world.orbitTime, targetPose);
+                float dx = targetPose[0] - host.world.playerShip(host.localPlayerId).x;
+                float dy = targetPose[1] - host.world.playerShip(host.localPlayerId).y;
+                float dz = targetPose[2] - host.world.playerShip(host.localPlayerId).z;
+                float dl = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                guest.requestGunnerFire(dx / dl, dy / dl, dz / dl, 1);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.orbitRaiders().get(1).hp < 42f;
+                }, "gunner volley applied by host");
+                float hpAfter = host.world.orbitRaiders().get(1).hp;
+                guest.requestGunnerFire(dx / dl, dy / dl, dz / dl, 1);
+                host.drainEvents();
+                assertEquals(hpAfter, host.world.orbitRaiders().get(1).hp, 1e-3f, "host cooldown blocks rapid gunner fire");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return Math.abs(guest.world.orbitRaiders().get(1).hp - hpAfter) < 0.05f;
+                }, "raider damage replicated to guest");
+                // Power allocation command validation + snapshot sync.
+                guest.submitCommand("power:3,2,2,1");
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Ship hs = host.world.playerShip(guestId);
+                    return hs != null && hs.power().pips(com.codyedwin.aurora.sandbox.ShipPower.Channel.ENG) == 3
+                            && hs.power().pips(com.codyedwin.aurora.sandbox.ShipPower.Channel.GRAV) == 1;
+                }, "guest ship power applied on host");
+                guest.submitCommand("power:4,4,4,4");
+                host.drainEvents();
+                assertEquals(3, host.world.playerShip(guestId).power().pips(com.codyedwin.aurora.sandbox.ShipPower.Channel.ENG),
+                        "over-capacity power request rejected by host");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.sharedShipPower() != null
+                            && guest.sharedShipPower().pips(com.codyedwin.aurora.sandbox.ShipPower.Channel.ENG) == 3;
+                }, "power snapshot replicated to guest");
+                // Guest leaves the host ship and returns to their own helm.
+                guest.requestLeaveAboard();
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(guestId);
+                    return gp != null && gp.seat == SandboxWorld.Seat.PILOT && gp.aboardShipId == host.world.playerShip(guestId).id;
+                }, "guest returned to own helm on host");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.localState() != null && guest.localState().aboardOwn;
+                }, "guest sees own helm again");
+                // Trade with NPC trader 1: seed goods on the host, move guest's ship into range, submit trade.
+                host.world.players().get(guestId).addItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE, 3);
+                float[] trader = host.world.npcPose(1);
+                guest.publishOrbitPose(trader[0] + 24f, trader[1], trader[2], 0f, 0f, 0f, 0.3f);
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(guestId);
+                    SandboxWorld.Ship gs = host.world.playerShip(guestId);
+                    return gp != null && gs != null && gs.inOrbit && gs.x > 10f;
+                }, "guest near trader pose");
+                guest.requestTrade(1, com.codyedwin.aurora.sandbox.TradeOffer.HULL_PLATE);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Player gp = host.world.players().get(guestId);
+                    return gp != null && gp.countItem(com.codyedwin.aurora.sandbox.Item.HULL_PLATE) == 1
+                            && gp.countItem(com.codyedwin.aurora.sandbox.Item.COBALT_ORE) == 0;
+                }, "NPC trade applied on host");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    SandboxWorld.Player gp = guest.world.players().get(guestId);
+                    return gp != null && gp.countItem(com.codyedwin.aurora.sandbox.Item.HULL_PLATE) == 1;
+                }, "trade result replicated to guest");
+                // Capture NPC raider 3 and commandeer it into a new active ship for the guest.
+                int oldShipId = host.world.playerShip(guestId).id;
+                assertTrue(host.world.applyOrbitHit(guestId, SandboxWorld.NPC_TARGET_BASE + 3, 500f));
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.NpcShip r = host.world.npcShips().get(3);
+                    return r != null && r.captured;
+                }, "raider captured on host");
+                float[] raiderNpc = host.world.npcPose(3);
+                guest.publishOrbitPose(raiderNpc[0] + 20f, raiderNpc[1], raiderNpc[2], 0f, 0f, 0f, 0.3f);
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Ship gs = host.world.playerShip(guestId);
+                    return gs != null && Math.abs(gs.x - (raiderNpc[0] + 20f)) < 2f;
+                }, "guest in range of captured raider");
+                guest.requestCommandeer(3);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Ship gs = host.world.playerShip(guestId);
+                    return gs != null && gs.id != oldShipId && gs.blueprint.count(com.codyedwin.aurora.sandbox.ShipModule.CANNON) == 2
+                            && gs.inOrbit && host.world.npcShips().get(3).commandeeredBy == guestId;
+                }, "captured raider commandeered on host");
+                host.tick(0.12f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    SandboxWorld.Player gp = guest.world.players().get(guestId);
+                    return gp != null && gp.activeShipId != oldShipId
+                            && guest.localState() != null && guest.localState().aboardOwn
+                            && guest.world.playerShip(guestId).blueprint.count(com.codyedwin.aurora.sandbox.ShipModule.CANNON) == 2;
+                }, "commandeered ship replicated to guest");
+            } finally {
+                guest.close();
+                host.close();
+            }
+        }
+    }
+
 }

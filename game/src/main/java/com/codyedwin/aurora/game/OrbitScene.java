@@ -76,6 +76,16 @@ public final class OrbitScene {
                 .rotate(Vector3.Z, rollDeg);
     }
 
+    /** Draws any blueprint ship at an orbital pose (used for NPC trader/raider hulls). */
+    public void drawBlueprintShip(ShipBlueprint bp, float x, float y, float z, float yawDeg, float pitchDeg,
+                                  float rollDeg, RenderScene scene) {
+        if (bp == null) {
+            return;
+        }
+        poseTransform(shipMat, x, y, z, yawDeg, pitchDeg, rollDeg);
+        drawShip(bp, shipMat, scene);
+    }
+
     /** Draws a ship's blueprint modules parented to the given world transform. */
     private void drawShip(ShipBlueprint bp, Matrix4 parent, RenderScene scene) {
         if (bp == null) {

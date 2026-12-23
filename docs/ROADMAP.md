@@ -25,13 +25,23 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   Locker + Solar Array + Habitat Pod + Starbase Core placed in the world, simple 8-system STARBASE SHIPWORKS with
   live hangar bay and crafted kits, launch gating on flight readiness, host-authoritative multiplayer replication,
   Android touch controls + on-foot CRAFT/SHIPWORKS buttons, gallery 24 images, 110 tests, APK 0.5.0 (versionCode 6).
-- **v0.6.0 (this release) — Cockpit View.** Starfield-style first-person pilot seat: procedural 1600x720 canopy
+- **v0.6.0 — Cockpit View.** Starfield-style first-person pilot seat: procedural 1600x720 canopy
   frame (pillars, cyan conduits, brow sensor, dashboard, binnacle, instrument wells, glass lips), live speed/throttle
   dials with needles and boost arc, heading recess, hull/shield/weapon console, heading-up 700 m radar blips, target
   brackets/LOCK, dock prompts, damage warnings, cockpit camera with throttle/boost FOV kick and speed/boost/hit shake,
   `V` key + tappable CHASE/COCKPIT button with remembered preference, deterministic `orbit_cockpit` gallery shot,
   `CockpitFrameTest` + `UiLogicTest` cockpit geometry tests; 112 tests total. (Interiors/docking/power moved to v0.7.0.)
-- **v0.7.0 — Living Ship (next).**
+- **v0.7.0 (this release) — Living Ship.** Shipped: walk-around ship interiors derived from installed modules
+  (`ShipInteriorLayout`/`InteriorWalker`/`InteriorScene`, `F` from chase or cockpit, coasting ship, real windows onto
+  orbiting space, stations/crew/lights); docking panel with player ships and deterministic NPC traders/raiders
+  (`board`/`comeaboard`/`leaveaboard`/`trade`/`commandeer`), `TradeOffer` barter, raider capture + Corsair Skiff
+  commandeering with active-ship relaunch; multi-crew PASSENGER/GUNNER seats, host-validated gunner volleys, replicated
+  interior poses + crew manifests; `ShipPower` ENG/WPN/SHD/GRAV allocation (identity 2/2/2/2 default, reserve pips from
+  extra reactors, grav charge/readiness) in chase + cockpit dashboards with keyboard + touch controls and host-validated
+  replication; snapshot `A|/W|/N|` rows; 130 tests, 28-image gallery, APK 0.7.0 (versionCode 8). Deferrals recorded
+  below: actual star-system jump travel/star map (v0.8.0), credits economy (v0.9.0), container/loot UI in rooms,
+  station collision props, fleet-switch UI for the previous hull after commandeering, NPC traffic/combat AI, encrypted
+  relay traffic.
   - *Walk-around ship interior:* `F` unbuckles from the pilot seat into a first-person cabin view (cockpit, reactor
     corridor, cargo hold rooms assembled from the installed modules, landing gear/hangar pad view) while the ship keeps
     coasting in orbit; sit back down to fly. Simple walk/collide inside a procedural interior module; shows crew and
@@ -65,20 +75,34 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   - Authored/CC0 PBR assets + cockpit/interior models, TAA, clustered lights, ASTC/ETC2 mobile textures, device
     benchmark suite, moddable data files for recipes/items/contracts.
 
-### Near-term technical notes for v0.7.0 (Living Ship)
-- Orbit camera/rendering: add `CockpitView` presentation layer in `OrbitSession` (camera local pose = cockpit module
-  position + look deltas, no ship model near-plane clipping, FX origin adjusted, weapon tracers from cockpit), with
-  `OrbitHud` cockpit skin drawn from pure geometry in `engine:ui` (tested hit/geometry and view toggles). Keep chase cam
-  as default and remember the choice.
-- Interiors: pure `ShipInteriorLayout` (rooms/stations derived from installed modules) in `engine:sandbox`, rendered
-  by a small `InteriorScene` (reuse world/deck materials + module GLBs, or a dedicated procedural cabin with walls/
-  consoles/windows) and a lightweight first-person controller; ship pose keeps integrating while walking. Multiplayer
-  replicates `interior:playerId,room,x,z,yaw` + aboard-ship id; docking via `dock:<playerId>` commands with host
-  validation.
+### Technical notes for v0.8.0 (Procedural Frontier)
 - Universe: `engine:sandbox/Universe` (systems, planets, belts, drives, scans) seeded from world seed; snapshots gain
   `U|`/`P|` planet/base rows; surface scene rebuilt per planet from a palette/seed descriptor without breaking the
-  Vesper outpost experience; jump travel via `jump:<systemId>` with drive range + fuel/time cost; asteroid mining via
-  existing mining laser stats.
+  Vesper outpost experience; jump travel via `jump:<systemId>` with drive range + fuel/time cost gated on the v0.7
+  `OrbitSimulation.gravCharge/gravReady` and GRAV pip rate; asteroid mining via existing mining laser stats.
+- Living Ship follow-ups to fold in if time allows: room container/loot UI, station collision volumes, fleet switching
+  between owned hulls (after commandeering), NPC trader/raider traffic AI and hailing, passenger helm view, interior
+  variants per module arrangement (rooms are currently derived from module presence/counts), encrypted relay option.
+
+## What v0.7.0 is
+**Living Ship** — the ship becomes a place to live in and share. `ShipInteriorLayout`/`InteriorWalker` derive a
+walkable deck from the installed blueprint (pilot deck, engineering bay, crew cabin, cargo hold when fitted) with
+doorways, windows, consoles and flavour; `InteriorScene` renders hull-panel rooms with real window cut-outs onto the
+moving orbit scene, stations, crew avatars and accent lights; `OrbitSession` lets `F` leave the pilot seat from
+chase or cockpit while the ship coasts, and the deck is walked in first person on desktop and Android (stick walk
+pad + drag look). `SandboxWorld` adds deterministic NPC traders/raiders, player aboard/interior/seat/active-ship
+state, multi-crew roles and host-validated commands (`interior:`, `pilot`, `board:`, `comeaboard:`, `leaveaboard`,
+`sitgunner`, `gunner:`, `gunnerfire:`, `trade:`, `commandeer:`, `power:`) with optional snapshot rows `A|/W|/N|`
+(legacy saves load unchanged). `OrbitSession` and `OrbitHud` add the dock panel (board/come aboard, trade offers,
+invite crew, commandeer captured raider, leave), reward commandeering with a twin-cannon Corsair Skiff and an
+automatic helm relaunch, replicate passenger/gunner interior poses and crew manifests, and validate gunner volleys.
+`ShipPower` splits reactor pips across ENG/WPN/SHD/GRAV with a balanced identity default 2/2/2/2, reserve pips from
+extra reactors and grav-drive charge readiness; keyboard (`1-4`/`Tab`/brackets/arrows) and touch `-`/`+` controls
+drive dashboards in both chase and cockpit views. 130 tests (+18), 28-image gallery (interior, dock, power shots),
+glslcheck 25/25, MOBILE/APK verification, version 0.7.0 (versionCode 8). Deferred honestly: actual star-system jump
+travel/star map (GRAV only charges readiness; v0.8.0), credits/economy (barter only; v0.9.0), room container/loot UI,
+station collision props, fleet-switch UI for the hull left coasting after commandeering, NPC traffic/combat AI,
+passenger helm HUD aboard another player's ship, encrypted relay traffic.
 
 ## What v0.4.0 is
 **Shared Orbit & Shipyard Polish** — the multiplayer sandbox becomes a shared space sim: `SandboxWorld` stores ship
@@ -173,11 +197,12 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - **v0.5.0 — From Scratch**: survival gathering → 24-recipe crafting chain → starbases → simple
   STARBASE SHIPWORKS ship assembly from crafted kits, launch gating, multiplayer replication, touch UI fixes, 24-image
   gallery, 110 tests, APK 0.5.0 (versionCode 6).
-- **v0.6.0 (this release) — Cockpit View**: Starfield-style first-person cockpit with procedural canopy frame, live
+- **v0.6.0 — Cockpit View**: Starfield-style first-person cockpit with procedural canopy frame, live
   gauges/radar/brackets, seated camera with shake/FOV kick, keyboard + touch toggle, 25-image gallery, 112 tests,
   APK 0.6.0 (versionCode 7).
-- **v0.7.0 — Living Ship**: walk-around ship interiors while coasting in orbit, docking/boarding/commandeering,
-  power allocation, multi-crew ships.
+- **v0.7.0 (this release) — Living Ship**: walk-around interiors with windows onto orbiting space, docking/boarding/
+  commandeering + NPC traders/raiders/barter, multi-crew passenger/gunner seats with host-validated gunner fire,
+  ENG/WPN/SHD/GRAV reactor power with grav readiness, 28-image gallery, 130 tests, APK 0.7.0 (versionCode 8).
 - **v0.8.0 — Procedural Frontier**: seeded star systems, planet scanning, grav jumps, procedural surface sites,
   asteroid mining, outposts with extractors/cargo links.
 - **v0.9.0 — Paths & Paychecks**: credits, backgrounds/traits, contracts & factions (bounty hunter, smuggler,

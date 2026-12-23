@@ -56,6 +56,16 @@ public final class ShipBlueprint {
         return java.util.Collections.unmodifiableMap(cells);
     }
 
+    /** Replaces this blueprint's cells and name with a copy of {@code src}. */
+    public void copyFrom(ShipBlueprint src) {
+        cells.clear();
+        if (src == null) {
+            return;
+        }
+        name = src.name;
+        cells.putAll(src.cells);
+    }
+
     public int moduleCount() {
         return cells.size();
     }
@@ -280,6 +290,41 @@ public final class ShipBlueprint {
         bp.cells.put(key(1, 0, 0), ShipModule.POWER);
         bp.cells.put(key(-1, 0, 0), ShipModule.SHIELD);
         bp.cells.put(key(1, 0, -1), ShipModule.CANNON);
+        return bp;
+    }
+
+    /** Captured NPC raider skiff awarded by commandeering: twin cannons, twin reactors, heavy hull. */
+    public static ShipBlueprint raiderSkiff() {
+        ShipBlueprint bp = new ShipBlueprint();
+        bp.name = "Corsair Skiff";
+        bp.cells.put(key(0, 0, 0), ShipModule.COCKPIT);
+        bp.cells.put(key(0, 0, 1), ShipModule.HULL);
+        bp.cells.put(key(0, 0, -1), ShipModule.HULL);
+        bp.cells.put(key(0, 1, -1), ShipModule.HULL);
+        bp.cells.put(key(0, 0, -2), ShipModule.ENGINE);
+        bp.cells.put(key(0, 1, 1), ShipModule.THRUSTER);
+        bp.cells.put(key(1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(-1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(0, 1, 0), ShipModule.SHIELD);
+        bp.cells.put(key(1, 0, -1), ShipModule.CANNON);
+        bp.cells.put(key(-1, 0, -1), ShipModule.CANNON);
+        return bp;
+    }
+
+    /** NPC trader hauler: two reactors, shields and a cargo hold (fills the cargo interior room). */
+    public static ShipBlueprint traderHauler() {
+        ShipBlueprint bp = new ShipBlueprint();
+        bp.name = "Mule Hauler";
+        bp.cells.put(key(0, 0, 0), ShipModule.COCKPIT);
+        bp.cells.put(key(0, 0, 1), ShipModule.HULL);
+        bp.cells.put(key(0, 0, -1), ShipModule.HULL);
+        bp.cells.put(key(0, 0, -2), ShipModule.ENGINE);
+        bp.cells.put(key(1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(-1, 0, 0), ShipModule.POWER);
+        bp.cells.put(key(0, 1, 0), ShipModule.SHIELD);
+        bp.cells.put(key(0, -1, 0), ShipModule.CARGO);
+        bp.cells.put(key(0, -1, 1), ShipModule.CARGO);
+        bp.cells.put(key(0, -1, -1), ShipModule.CARGO);
         return bp;
     }
 }
