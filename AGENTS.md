@@ -19,7 +19,23 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.9.0)
+## Current status (v1.0.0)
+- v1.0.0 A Living Universe: `engine:sandbox` `FieldGuide` (4 chapters, 13 derived steps, lifetime counters
+  `Player.gathered/launched/mined/jumped/traded/commandeered`, optional `V|player|g|l|m|j|t|c` snapshot row, legacy
+  derivation in `applyLegacyGuideDefaults`); fleet `ownedShips`/`switchShipBlockReason`/`switchShip` (`ship:<id>`, in-orbit
+  relaunch beside the current hull, old hull throttled to 0); `ShipLoot` (4 deterministic containers derived from rooms:
+  pilot_case/crew_locker/cargo_crate/toolbox, contents seeded by blueprint name + ship id + kind, `REACH = 2.4`) and
+  `SandboxWorld.lootBlockReason`/`lootContainer` (`loot:<containerId>`, aboard player hull + interior + reach + single
+  use, optional `L|shipId|ids` snapshot row); `engine:ui` `FieldGuideScreen` (F1/GUIDE overlay: checklist, objective
+  card, 12-row controls sheet, `hitTest`), `SandboxHud.guideCardRect/guideTouchRect/drawGuideCard`, `OrbitHud.
+  guideButtonRect/At/drawGuideButton`/`guideCardRect(w,h,s,cockpit)`, 6-tab `CareerScreen` (+ `TAB_FLEET`, `fleetRows`,
+  `isActiveShip`, `moduleSummary`, SWITCH action), `StarMapScreen` moon rows (`bodyRowCount = planets+moons+1`,
+  `beltRowIndex`, `bodyAt`, `rowIndexFor`, `bodyRowHeight` compaction, moon dossier); `game` `StarfallGame` `State.GUIDE`
+  (F1/touch from on-foot sandbox or orbit), next-objective cards, guide completion toast watcher (`lastGuideSession/
+  lastGuidePlayer/lastGuideWorld`), scripts `field_guide`, `fleet`, `interior_loot`, `star_map_moon`; `OrbitSession`
+  `guideOpenRequested`, `nearLoot`/`refreshNearLoot`/`requestLootNow`, interior prompt click/tap, `InteriorScene.
+  populate(..., looted, scene)`; `SharedOrbitLink.LocalState` `guideTitle/guideKey/guideProgress`, `lootableShip`,
+  `looted`, `requestLoot(id)`; `SandboxSession` fills them. 185 tests, 44-image gallery, APK 1.0.0 (versionCode 11).
 - v0.9.0 Paths & Paychecks: `engine:sandbox` career layer (`Background` ×6 traits, `Skill` ×6 use-based ranks 0–4,
   `Faction` ×3 reputation tiers/price favour/questline outcomes, `CareerState` credits/contracts/crew/survey/scan,
   `Contract`/`ContractType`/`ContractBoard` deterministic 10-min boards for BOUNTY/SMUGGLE/SURVEY/TRADE/RAID/COLONY,
@@ -107,13 +123,13 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   docs/ROADMAP.md "North Star".
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
   shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power|star_map|jump|orbit_mining|
-  planet_surface|outpost_v2|background_select|career|career_skills|crew|market|contraband_scan|colonist_outpost
-  --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
+  planet_surface|outpost_v2|background_select|career|career_skills|crew|market|contraband_scan|colonist_outpost|
+  field_guide|fleet|interior_loot|star_map_moon --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 165 (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 46
-  incl. 14 CareerTest paths/market/contracts/crew/skills/colonist/snapshots, ui 13 incl. CareerScreen geometry at 3
-  resolutions, world 8, game 10 incl. CareerSession local-host + relay e2e). Run `./gradlew test` (includes real TCP
-  loopback Netty tests in engine:net + game and `TextureGenSeamTest`).
+- Unit tests: 185 (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 59
+  incl. FieldGuide/Fleet/Loot/moon coverage, ui 18 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen geometry at
+  3 resolutions, world 8, game 14 incl. Career/Fleet/Loot local-host + relay e2e). Run `./gradlew test` (includes real
+  TCP loopback Netty tests in engine:net + game and `TextureGenSeamTest`).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
@@ -180,6 +196,26 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `OrbitSession` via `sandboxSession.localShipPose/localActiveShipId`. `InteriorScene` needs the fixed-exposure lift
   (`+0.55 EV`) + point lights to pass the ImgCheck clipLow ≤ 0.28 gate; keep that when tuning interior visuals. If
   changing `NpcShip` count, remember `SandboxSessionTest` expects 4 wing raiders + 2 NPC raider targets.
+- v1.0.0 gotchas: Field Guide completion is derived (no progress rows) — keep `V|` counters incremented in
+  `gather`/`orbit:`/`mineAsteroid`/`jumpTo`/`tradeWithNpc`/`buyGoods`/`sellGoods`/`commandeerNpc` and keep
+  `applyLegacyGuideDefaults` conservative (fresh backgrounds with starting items must not count as gathered).
+  `FieldGuide.nextIndex` returns -1 for unknown players/complete guides; `nextLine` returns `GUIDE UNAVAILABLE` then.
+  `OrbitHud.guideCardRect` uses y=118*s in chase (below the speed panel/heading) and y=200*s in cockpit
+  (below the ship tag block); the GUIDE button sits at y=318*s below CAREER. `StarfallGame.State.GUIDE` renders its own
+  overlay branch in both script and interactive frames and returns to `guideReturnState`; F1 is intercepted before the
+  orbit Star Map handler so it works with the map open. The completion-toast baseline resets on a new SandboxSession,
+  player id, or host world reload — never on client snapshots (clients replace `SandboxSession.world` per snapshot).
+  `CareerScreen.TAB_COUNT` is 6 (FLEET = 5) with action counts `{{1},{0}}`; `drawButton` text scale is still 0.2.
+  `StarMapScreen.State.selectedPlanet` is a *row index* into planets-with-moons-then-belt: always use `bodyAt`,
+  `beltRowIndex`, `rowIndexFor`; `bodyRowRect(int, ...)` (no State) is the legacy fixed-height helper kept for old
+  callers/tests; the state-aware `bodyRowRect(st, i, ...)` compacts rows below 30*s into single-line mode. Host
+  `ship:<id>` switching requires pilot seat in orbit, no other vessel boarded, not interior, target not active and same
+  system/planet; in orbit the target ship relaunches at current pose +(26, 4, 26) and the old hull's throttle is zeroed.
+  `loot:<id>` needs `p.interior`, a player-owned ship (`world.ships`), a container present in that hull's layout, distance
+  <= `ShipLoot.REACH` from `p.interiorX/Z` and not in `Ship.looted`; NPC ships (`aboardShipId < 0`) reject. Container
+  geometry collision matters: spots are sized to fit their rooms (CARGO_CRATE at 4.1,5.6 yaw 0; CREW_LOCKER at -5.9,4.5
+  yaw 90; TOOLBOX at 2.0,11.8; PILOT_CASE at -1.9,-5.45) — re-check `ShipLoot` tests and the `interior_loot` script
+  framing after moving any of them. `L|shipId|ids` rows are optional; `LootTest` covers legacy loads.
 - v0.9.0 gotchas: `join()` creates fresh characters with `career.backgroundChosen=false`; `chooseBackground` applies
   the package exactly once (legacy loads default chosen=true, Trader, 0 cr). Career mutations live only in
   `SandboxWorld` methods/commands; `stepCareer(dt)` is called by `SandboxSession.tick` on the host and returns true
@@ -226,6 +262,6 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 ## Verification
 - `./gradlew test` — unit + simulation tests.
 - `./gradlew :tools:glslcheck:run` — real EGL/GLES 3.0 shader compilation of every shader pair.
-- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (40 images) via the deterministic harness.
+- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (44 images) via the deterministic harness.
 - `scripts/verify-headless.sh` — deterministic screenshots + image QC (gallery + smoke) + tests (uses weston/Xwayland).
 - `./gradlew :android:assembleDebug && scripts/verify-apk.sh` — APK build + badging/asset inspection.

@@ -5,9 +5,12 @@ import com.badlogic.gdx.math.Vector3;
 import com.codyedwin.aurora.render.GpuModel;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.sandbox.ShipInteriorLayout;
+import com.codyedwin.aurora.sandbox.ShipLoot;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Renders the walk-around ship interior procedurally from a {@link ShipInteriorLayout}: hull-panel
@@ -72,6 +75,15 @@ public final class InteriorScene {
      * ship's world transform (see {@link OrbitScene#poseTransform}).
      */
     public void populate(ShipInteriorLayout layout, Matrix4 shipPose, List<CrewAvatar> crew, RenderScene scene) {
+        populate(layout, shipPose, crew, Collections.emptySet(), scene);
+    }
+
+    /**
+     * v1.0 overload with interior loot state: unopened searchable containers glow in their room
+     * accent colour, opened ones are dimmed and slightly sunken so players can read the room.
+     */
+    public void populate(ShipInteriorLayout layout, Matrix4 shipPose, List<CrewAvatar> crew,
+                         Set<String> looted, RenderScene scene) {
         if (layout == null || shipPose == null) {
             return;
         }
@@ -94,6 +106,28 @@ public final class InteriorScene {
                 local.idt().translate(a.x, 0f, a.z).rotate(Vector3.Y, -a.yawDeg).scl(0.92f);
                 tmp.set(shipPose).mul(local);
                 scene.draw(crewModel, tmp, a.r, a.g, a.b, 1f);
+            }
+        }
+        drawLootContainers(scene, shipPose, layout, looted);
+    }
+
+    /** Draws the searchable loot containers for every room present on this deck. */
+    private void drawLootContainers(RenderScene scene, Matrix4 shipPose, ShipInteriorLayout layout, Set<String> looted) {
+        for (ShipLoot.ContainerKind k : ShipLoot.containers(layout)) {
+            boolean opened = looted != null && looted.contains(k.id);
+            float scale = switch (k) {
+                case PILOT_CASE -> 0.30f;
+                case CREW_LOCKER -> 0.38f;
+                case CARGO_CRATE -> 0.48f;
+                case TOOLBOX -> 0.28f;
+            };
+            if (opened) {
+                place(scene, crateModel, shipPose, k.x, 0f, k.z, scale * 0.82f, k.yawDeg, 0.30f, 0.33f, 0.36f);
+            } else {
+                float[] acc = ShipInteriorLayout.accent(k.room);
+                place(scene, crateModel, shipPose, k.x, 0f, k.z, scale,
+                        k.yawDeg, Math.min(1f, acc[0] * 0.9f + 0.12f), Math.min(1f, acc[1] * 0.9f + 0.12f),
+                        Math.min(1f, acc[2] * 0.9f + 0.12f));
             }
         }
     }

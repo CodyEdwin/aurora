@@ -22,6 +22,7 @@ import com.codyedwin.aurora.sandbox.Planet;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipInteriorLayout;
+import com.codyedwin.aurora.sandbox.ShipLoot;
 import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.TradeOffer;
@@ -99,6 +100,8 @@ public final class OrbitSession implements Disposable {
     private final ShipInteriorLayout ownLayout;
     private final InteriorWalker walker;
     private boolean interiorMode;
+    /** v1.0: nearest unopened loot container inside the walked ship, or null. */
+    private ShipLoot.ContainerKind nearLoot;
     private boolean wasAboardOther;
     private float interiorPublishTimer;
     private SharedOrbitLink.LocalState localState;
@@ -134,6 +137,8 @@ public final class OrbitSession implements Disposable {
     private float spotStatusTimer;
     /** v0.9: set by the CAREER HUD button; StarfallGame opens the career overlay and clears it. */
     public boolean careerOpenRequested;
+    /** v1.0: set when the tappable GUIDE button is pressed; StarfallGame opens the overlay. */
+    public boolean guideOpenRequested;
     private float miningBeamTimer;
     private int miningBeamId = -1;
     private float beamFxTimer;
@@ -302,6 +307,10 @@ public final class OrbitSession implements Disposable {
 
     /** Accepts a mouse/touch click anywhere on the orbit UI; returns true when consumed. */
     public boolean handleUiClick(float mx, float my, float w, float h, float s) {
+        if (OrbitHud.guideButtonAt(mx, my, w, h, s)) {
+            guideOpenRequested = true;
+            return true;
+        }
         if (OrbitHud.careerButtonAt(mx, my, w, h, s)) {
             careerOpenRequested = true;
             return true;
@@ -350,6 +359,13 @@ public final class OrbitSession implements Disposable {
                 toggleInterior();
             }
             return true;
+        }
+        if (interiorMode && nearLoot != null) {
+            float[] pr = OrbitHud.interiorPromptRect(w, h, s);
+            if (mx >= pr[0] && mx <= pr[0] + pr[2] && my >= pr[1] && my <= pr[1] + pr[3]) {
+                requestLootNow();
+                return true;
+            }
         }
         if (!interiorMode) {
             OrbitHud.PowerHit hit = OrbitHud.powerHit(mx, my, w, h, s, cockpitView);
@@ -845,37 +861,11 @@ public final class OrbitSession implements Disposable {
         }
         starMapOpen = true;
         starMapState.selectedSystem = sim.systemId;
-        starMapState.selectedPlanet = primaryIndexFor(sim.systemId, sim.planetId);
+        int row = StarMapScreen.rowIndexFor(localState != null ? localState.universe : null, sim.systemId, sim.planetId);
+        starMapState.selectedPlanet = Math.max(0, row);
         starMapState.status = "";
         starMapState.statusError = false;
         audio.play(SoundId.UI_CLICK, 0.5f, 1.05f);
-    }
-
-    private int primaryIndexFor(int systemId, int bodyId) {
-        if (localState == null || localState.universe == null) {
-            return 0;
-        }
-        com.codyedwin.aurora.sandbox.StarSystem sys = localState.universe.system(systemId);
-        if (sys == null) {
-            return 0;
-        }
-        Planet pl = sys.body(bodyId);
-        if (pl == null) {
-            return 0;
-        }
-        if (pl.parentPlanetId >= 0) {
-            for (int i = 0; i < sys.planets().size(); i++) {
-                if (sys.planets().get(i).id == pl.parentPlanetId) {
-                    return i;
-                }
-            }
-        }
-        for (int i = 0; i < sys.planets().size(); i++) {
-            if (sys.planets().get(i).id == pl.id) {
-                return i;
-            }
-        }
-        return 0;
     }
 
     private void updateStarMapState() {
@@ -1024,6 +1014,10 @@ public final class OrbitSession implements Disposable {
         if (interiorMode) {
             sim.interior = true;
             walker.update(dt, axisForward(in), axisStrafe(in), in.lookDeltaX, in.lookDeltaY, in.isHeld(GameAction.SPRINT));
+            refreshNearLoot();
+            if (in.wasPressed(GameAction.INTERACT) && nearLoot != null) {
+                requestLootNow();
+            }
             interiorPublishTimer += dt;
             if (interiorPublishTimer >= INTERIOR_PUBLISH_INTERVAL) {
                 interiorPublishTimer = 0f;
@@ -1643,7 +1637,8 @@ public final class OrbitSession implements Disposable {
                 OrbitScene.shipTransform(sim, walkPose);
             }
             buildAvatars();
-            interiorScene.populate(layout, walkPose, avatarScratch, scene);
+            java.util.Set<String> looted = localState != null ? localState.looted : java.util.Collections.emptySet();
+            interiorScene.populate(layout, walkPose, avatarScratch, looted, scene);
             // Cabin lighting reads brighter than raw space: lift fixed exposure a touch while inside.
             scene.environment.exposureBiasEV += 0.55f;
         }
@@ -1800,9 +1795,37 @@ public final class OrbitSession implements Disposable {
         ui.begin(w, h);
     }
 
+    /** Recomputes the nearest unopened loot container inside the walked ship (host-validated reach). */
+    private void refreshNearLoot() {
+        nearLoot = null;
+        if (!interiorMode || localState == null || !localState.lootableShip) {
+            return;
+        }
+        ShipInteriorLayout layout = isAboardOther() && aboardLayout != null ? aboardLayout : ownLayout;
+        ShipLoot.ContainerKind k = ShipLoot.nearest(layout, walker.x, walker.z, ShipLoot.REACH);
+        if (k != null && !localState.looted.contains(k.id)) {
+            nearLoot = k;
+        }
+    }
+
+    /** E key / tappable prompt: asks the host to open the nearest unopened container. */
+    public boolean requestLootNow() {
+        refreshNearLoot();
+        if (nearLoot == null || link == null) {
+            return false;
+        }
+        ShipLoot.ContainerKind k = nearLoot;
+        link.requestLoot(k.id);
+        spot("SEARCHING " + k.label, 1.6f);
+        spotError = false;
+        audio.play(SoundId.UI_CLICK, 0.65f, 1.08f);
+        return true;
+    }
+
     private void updateInteriorHud() {
         boolean other = isAboardOther();
         ShipInteriorLayout layout = other && aboardLayout != null ? aboardLayout : ownLayout;
+        refreshNearLoot();
         ShipInteriorLayout.RoomId roomId = walker.room;
         if (roomId == null) {
             roomId = layout.roomAt(walker.x, walker.z);
@@ -1822,14 +1845,17 @@ public final class OrbitSession implements Disposable {
                 interiorHud.prompt = seat == SandboxWorld.Seat.GUNNER ? "F - LEAVE GUNNER SEAT" : "F - TAKE GUNNER SEAT";
             } else if (seat == SandboxWorld.Seat.GUNNER) {
                 interiorHud.prompt = "GUNNER SEAT - LMB FIRE AT TARGETS IN THE RETICLE";
+            } else if (nearLoot != null) {
+                interiorHud.prompt = "E / TAP - SEARCH " + nearLoot.label;
             } else {
                 interiorHud.prompt = "";
             }
-            interiorHud.hint = "WASD walk  |  MOUSE look  |  F gunner seat  |  L leave ship  |  E crew panel";
+            interiorHud.hint = "WASD walk  |  MOUSE look  |  F gunner seat  |  L leave ship  |  E crew panel / search";
         } else {
             interiorHud.prompt = near != null && near.kind == ShipInteriorLayout.StationKind.PILOT_SEAT
-                    ? "F - SIT IN PILOT SEAT" : "";
-            interiorHud.hint = "WASD walk  |  SHIFT sprint  |  MOUSE look  |  F return to pilot seat";
+                    ? "F - SIT IN PILOT SEAT"
+                    : (nearLoot != null ? "E / TAP - SEARCH " + nearLoot.label : "");
+            interiorHud.hint = "WASD walk  |  SHIFT sprint  |  MOUSE look  |  F return to pilot seat  |  E search containers";
         }
         interiorHud.crew.clear();
         if (localState != null && localState.crew != null && !localState.crew.isEmpty()) {
@@ -1956,6 +1982,7 @@ public final class OrbitSession implements Disposable {
         drawBeltMarkers(w, h, s, projector);
         OrbitHud.drawStarMapButton(ui, boldFont, w, h, s, starMapOpen);
         OrbitHud.drawCareerButton(ui, boldFont, w, h, s);
+        OrbitHud.drawGuideButton(ui, boldFont, w, h, s);
         if (dockPanelOpen) {
             updateDockPanelState();
             hud.renderDockPanel(ui, font, boldFont, dockState, w, h, s);
@@ -2041,6 +2068,15 @@ public final class OrbitSession implements Disposable {
             hud.careerLine = line;
         } else {
             hud.careerLine = "";
+        }
+        if (localState != null && localState.guideTitle != null && !localState.guideTitle.isEmpty()) {
+            hud.guideTitle = localState.guideTitle;
+            hud.guideKey = localState.guideKey == null ? "" : localState.guideKey;
+            hud.guideProgress = localState.guideProgress == null ? "" : localState.guideProgress;
+        } else {
+            hud.guideTitle = "";
+            hud.guideKey = "";
+            hud.guideProgress = "";
         }
         hud.spotStatus = spotStatusTimer > 0f ? spotStatus : "";
     }

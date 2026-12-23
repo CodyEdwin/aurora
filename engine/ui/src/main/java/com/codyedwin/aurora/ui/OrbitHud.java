@@ -44,6 +44,10 @@ public final class OrbitHud {
     public String spotStatus = "";
     /** v0.9 career line: credits, background, contraband risk and active contracts. */
     public String careerLine = "";
+    /** v1.0 Field Guide next objective (refreshed from the host snapshot by OrbitSession). */
+    public String guideTitle = "";
+    public String guideKey = "";
+    public String guideProgress = "";
 
     /** Pointer hit on the power widget: channel 0..3 plus delta (-1/0/+1). */
     public record PowerHit(int channel, int delta) {
@@ -172,6 +176,59 @@ public final class OrbitHud {
         return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
     }
 
+    /** v1.0 FIELD GUIDE button: top-right, directly below the CAREER button. */
+    public static float[] guideButtonRect(float w, float h, float s) {
+        return new float[] {w - 26f * s - VIEW_BTN_W * s, 318f * s, VIEW_BTN_W * s, VIEW_BTN_H * s};
+    }
+
+    public static boolean guideButtonAt(float mx, float my, float w, float h, float s) {
+        float[] r = guideButtonRect(w, h, s);
+        return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
+    public static void drawGuideButton(UiBatch b, FontAtlas bold, float w, float h, float s) {
+        float[] r = guideButtonRect(w, h, s);
+        b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.66f);
+        b.frame(r[0], r[1], r[2], r[3], 1.3f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.7f);
+        bold.drawCentered(b, "GUIDE  [F1]", r[0] + r[2] * 0.5f, r[1] + (r[3] - bold.cellH * 0.23f * s) * 0.5f,
+                0.23f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.96f);
+    }
+
+    /** v1.0 next-objective card rect: top-centre in chase view, below the ship tag in cockpit view. */
+    public static float[] guideCardRect(float w, float h, float s, boolean cockpit) {
+        return new float[] {w * 0.5f - 215f * s, (cockpit ? 200f : 118f) * s, 430f * s, 58f * s};
+    }
+
+    private void drawGuideCard(UiBatch b, FontAtlas font, FontAtlas bold, float w, float h, float s, boolean cockpit) {
+        String title = guideTitle == null ? "" : guideTitle;
+        if (title.isEmpty()) {
+            return;
+        }
+        boolean complete = title.startsWith("ALL STEPS COMPLETE");
+        float[] r = guideCardRect(w, h, s, cockpit);
+        float[] col = complete ? Palette.GREEN : Palette.GOLD;
+        b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.74f);
+        b.frame(r[0], r[1], r[2], r[3], 1.3f, col[0], col[1], col[2], 0.7f);
+        b.rect(r[0], r[1], 3f * s, r[3], col[0], col[1], col[2], 0.95f);
+        String progress = guideProgress == null ? "" : guideProgress;
+        String head = "NEXT OBJECTIVE  " + (progress.isEmpty() ? "" : progress + "  |  ") + "F1 FIELD GUIDE";
+        font.draw(b, head, r[0] + 12f * s, r[1] + 7f * s, 0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.92f);
+        String key = complete || guideKey == null || guideKey.isEmpty() ? "" : "[ " + guideKey + " ]";
+        float keyW = key.isEmpty() ? 0f : bold.width(key, 0.2f * s) + 14f * s;
+        float maxW = r[2] - 24f * s - keyW;
+        float titleScale = 0.25f * s;
+        float tw = bold.width(title, titleScale);
+        if (tw > maxW && maxW > 1f) {
+            titleScale *= maxW / tw;
+        }
+        bold.draw(b, title, r[0] + 12f * s, r[1] + 29f * s, titleScale,
+                complete ? Palette.GREEN[0] : Palette.TEXT[0], complete ? Palette.GREEN[1] : Palette.TEXT[1],
+                complete ? Palette.GREEN[2] : Palette.TEXT[2], 1f);
+        if (!key.isEmpty()) {
+            bold.drawRight(b, key, r[0] + r[2] - 10f * s, r[1] + 31f * s, 0.2f * s, col[0], col[1], col[2], 0.95f);
+        }
+    }
+
     public static void drawCareerButton(UiBatch b, FontAtlas bold, float w, float h, float s) {
         float[] r = careerButtonRect(w, h, s);
         b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.66f);
@@ -288,6 +345,7 @@ public final class OrbitHud {
         // Heading ticker under the speed panel.
         String heading = String.format(Locale.ROOT, "YAW %03.0f  PITCH %+.0f  ROLL %+.0f", wrap360(sim.yawDeg), sim.pitchDeg, sim.rollDeg);
         font.drawCentered(b, heading, cx, 96f * s, 0.23f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        drawGuideCard(b, font, bold, w, h, s, false);
         // ---- top-right score + lobby code ----
         float rx = w - 26f * s;
         bold.drawRight(b, "RAIDERS " + sim.kills, rx, 20f * s, 0.44f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 1f);
@@ -562,6 +620,7 @@ public final class OrbitHud {
             font.drawCentered(b, spotStatus, cx, cockpitDesignY(396f, h), 0.27f * s, Palette.ACCENT[0], Palette.ACCENT[1],
                     Palette.ACCENT[2], 0.95f);
         }
+        drawGuideCard(b, font, bold, w, h, s, true);
         drawPowerWidget(b, font, bold, sim.power, sim.gravCharge, w, h, s, true, selectedPowerChannel, time);
         font.drawCentered(b, "MOUSE steer | W/S throttle | A/D roll | SHIFT boost | LMB fire | X mine | M map | V chase | F interior | E dock | 1-4/[ ] power",
                 cx, h - 24f * s, 0.2f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
@@ -995,7 +1054,10 @@ public final class OrbitHud {
             float[] pr = interiorPromptRect(w, h, s);
             panel(b, pr[0], pr[1], pr[2], pr[3], 0.72f);
             b.frame(pr[0], pr[1], pr[2], pr[3], 1.4f, st.accentR, st.accentG, st.accentB, 0.75f);
-            bold.drawCentered(b, st.prompt, cx, pr[1] + 11f * s, 0.27f * s, st.accentR, st.accentG, st.accentB, 1f);
+            // Brightened accent text keeps the prompt readable (and bright enough for image QC) on every room tint.
+            bold.drawCentered(b, st.prompt, cx, pr[1] + 11f * s, 0.27f * s,
+                    Math.min(1f, st.accentR * 0.55f + 0.45f), Math.min(1f, st.accentG * 0.55f + 0.45f),
+                    Math.min(1f, st.accentB * 0.55f + 0.45f), 1f);
         }
         font.drawCentered(b, st.hint, cx, h - 36f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
     }

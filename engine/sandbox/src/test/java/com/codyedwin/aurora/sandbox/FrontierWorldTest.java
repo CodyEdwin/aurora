@@ -3,6 +3,7 @@ package com.codyedwin.aurora.sandbox;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Locale;
@@ -478,5 +479,69 @@ class FrontierWorldTest {
         assertEquals(0f, ls.gravCharge, 1e-4f);
         assertEquals(0f, ls.jumpCooldown, 1e-4f);
         assertEquals(0, ls.cargoUsed());
+    }
+
+    @Test
+    void moonsAreLandableJumpTargetsWithSeededSurfacesOutpostsAndGatherRings() {
+        SandboxWorld w = creativeWorld(1867L);
+        buildShip(w, true, false, false);
+        assertTrue(w.applyCommand(0, "orbit:0,10,120,0,0,0,0.4"));
+        SandboxWorld.Ship ship = w.playerShip(0);
+        SandboxWorld.Player p = w.players().get(0);
+        Planet moon = w.universe().startSystem().moons().get(0);
+        assertEquals(Planet.Kind.MOON, moon.kind);
+        assertTrue(moon.parentPlanetId >= 0);
+        assertFalse(moon.gatherNodes().isEmpty(), "moons carry their own seeded gather ring");
+        // Host jump validation accepts a moon body id once charged.
+        ship.gravCharge = 1f;
+        assertNull(w.jumpBlockReason(0, 0, moon.id), "moon jump ready: " + w.jumpBlockReason(0, 0, moon.id));
+        assertTrue(w.applyCommand(0, "jump:0," + moon.id));
+        assertEquals(moon.id, ship.planetId);
+        assertEquals(moon.id, p.planetId);
+        assertEquals(moon, w.planetOf(0));
+        assertEquals(0f, ship.gravCharge, 1e-4f);
+        assertEquals(SandboxWorld.JUMP_INTRA_SECONDS, ship.jumpCooldown, 1e-3f);
+        // The moon is a real surface: gather from its ring with hazard-thinned yield.
+        GatherNode node = moon.gatherNodes().get(0);
+        p.x = node.x;
+        p.y = node.y;
+        p.z = node.z;
+        int before = p.countItem(node.item);
+        assertTrue(w.applyCommand(0, "gather:0"), "gatherable on the moon");
+        int expectYield = Math.max(1, Math.round(GatherNode.YIELD * (1f - moon.hazard.severity)));
+        assertEquals(before + expectYield, p.countItem(node.item));
+        assertTrue(w.gatherCooldown(0, moon.id, 0) > 0f);
+        assertEquals(0f, w.gatherCooldown(0), "Vesper cooldown untouched");
+        // Outposts placed on the moon are scoped to the moon, not to Vesper or the parent planet.
+        p.planetId = moon.id;
+        assertTrue(w.applyCommand(0, "move:10,6,12.8,0,0"));
+        assertTrue(w.applyCommand(0, "craft:fabricator"));
+        assertTrue(w.applyCommand(0, "place:FABRICATOR"));
+        assertEquals(1, w.structureCountOnPlanet(StructureType.FABRICATOR, 0, moon.id));
+        assertEquals(0, w.structureCountOnPlanet(StructureType.FABRICATOR, 0, moon.parentPlanetId));
+        assertEquals(0, w.structureCountOnPlanet(StructureType.FABRICATOR, 0, 0));
+        assertEquals(0, w.planetBase(moon.systemId, moon.id).ownerId);
+        // Snapshot round-trip preserves the moon landing and its outpost.
+        SandboxWorld loaded = SandboxWorld.load(w.save());
+        assertEquals(moon.id, loaded.players().get(0).planetId);
+        assertEquals(moon.key(), loaded.planetOf(0).key(), "reloaded universe resolves the same moon");
+        assertEquals(moon.name, loaded.planetOf(0).name);
+        assertEquals(1, loaded.structureCountOnPlanet(StructureType.FABRICATOR, 0, moon.id));
+        // Returning to the parent planet is another valid intra-system jump.
+        loaded.playerShip(0).gravCharge = 1f;
+        loaded.playerShip(0).jumpCooldown = 0f;
+        assertNull(loaded.jumpBlockReason(0, 0, moon.parentPlanetId));
+        assertTrue(loaded.applyCommand(0, "jump:0," + moon.parentPlanetId));
+        assertEquals(moon.parentPlanetId, loaded.players().get(0).planetId);
+        // Every system's moons are distinct, named bodies on their parent's surface profile.
+        for (StarSystem sys : w.universe().systems()) {
+            for (Planet m : sys.moons()) {
+                assertEquals(Planet.Kind.MOON, m.kind);
+                assertEquals(sys.id, m.systemId);
+                assertNotNull(sys.body(m.parentPlanetId), "moon parent exists");
+                assertFalse(m.name.isBlank());
+                assertFalse(m.scanLine.isBlank());
+            }
+        }
     }
 }

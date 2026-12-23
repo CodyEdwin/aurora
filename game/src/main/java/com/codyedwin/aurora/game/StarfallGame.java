@@ -36,6 +36,7 @@ import com.codyedwin.aurora.sandbox.ContractType;
 import com.codyedwin.aurora.sandbox.CrewMember;
 import com.codyedwin.aurora.sandbox.CrewStation;
 import com.codyedwin.aurora.sandbox.Faction;
+import com.codyedwin.aurora.sandbox.FieldGuide;
 import com.codyedwin.aurora.sandbox.GatherNode;
 import com.codyedwin.aurora.sandbox.Item;
 import com.codyedwin.aurora.sandbox.Market;
@@ -44,6 +45,8 @@ import com.codyedwin.aurora.sandbox.Recipe;
 import com.codyedwin.aurora.sandbox.Resource;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipInteriorLayout;
+import com.codyedwin.aurora.sandbox.ShipLoot;
 import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.ShipPower;
 import com.codyedwin.aurora.sandbox.Skill;
@@ -51,7 +54,10 @@ import com.codyedwin.aurora.sandbox.StructureType;
 import com.codyedwin.aurora.sandbox.Universe;
 import com.codyedwin.aurora.ui.CareerScreen;
 import com.codyedwin.aurora.ui.CraftingScreen;
+import com.codyedwin.aurora.ui.FieldGuideScreen;
+import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.OrbitHud;
+import com.codyedwin.aurora.ui.UiBatch;
 import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.SandboxHud;
 import com.codyedwin.aurora.ui.SandboxScreens;
@@ -78,7 +84,7 @@ import java.util.Locale;
  */
 public class StarfallGame extends ApplicationAdapter {
     public enum State {
-        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, CRAFTING, CAREER, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
+        TITLE, HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT, JOINING, PLAYING, SHIPYARD, CRAFTING, CAREER, GUIDE, ORBIT, PAUSED, INVENTORY, DEAD, VICTORY
     }
 
     /** Vistas are camera + lighting presets; anything else is a gameplay script. */
@@ -87,7 +93,7 @@ public class StarfallGame extends ApplicationAdapter {
             "sandbox", "shipyard", "crafting", "host", "join", "direct", "orbit", "orbit_combat", "orbit_cockpit",
             "orbit_interior", "orbit_dock", "orbit_power", "star_map", "jump", "orbit_mining", "planet_surface",
             "outpost_v2", "background_select", "career", "career_skills", "crew", "market", "contraband_scan",
-            "colonist_outpost"};
+            "colonist_outpost", "field_guide", "fleet", "interior_loot", "star_map_moon"};
     /** Prop models available to the toolgun spawn mode. */
     private static final String[] TOOL_PROPS = {"cargo_container", "habitat_dome", "solar_array", "alien_tree", "crystal_cluster", "rock_formation", "monolith_arch"};
     private static final String[] TOOL_MODES = {"OFF", "SPAWN", "REMOVE", "EXPLODE"};
@@ -180,6 +186,15 @@ public class StarfallGame extends ApplicationAdapter {
     private boolean scanToastCaught;
     private float pointerX, pointerY;
     private boolean chatDirtyPointer;
+    // ---- v1.0 Field Guide overlay / completion toast ----
+    private State guideReturnState = State.PLAYING;
+    private int guideSelected;
+    private String guideToast = "";
+    private float guideToastTimer;
+    private boolean[] lastGuideDone;
+    private int lastGuidePlayer = -1;
+    private SandboxSession lastGuideSession;
+    private SandboxWorld lastGuideWorld;
 
     /** Optional developer override file in the local files dir (see docs/GAMEPLAY.md). */
     private static QualitySettings.Preset qualityOverride(QualitySettings.Preset fallback) {
@@ -340,6 +355,10 @@ public class StarfallGame extends ApplicationAdapter {
             case "market" -> setupMarketScript();
             case "contraband_scan" -> setupContrabandScanScript();
             case "colonist_outpost" -> setupColonistOutpostScript();
+            case "field_guide" -> setupFieldGuideScript();
+            case "fleet" -> setupFleetScript();
+            case "interior_loot" -> setupInteriorLootScript();
+            case "star_map_moon" -> setupStarMapMoonScript();
             case "hud" -> {
                 state = State.PLAYING;
                 sim.player.teleport(sim.player.position.x, sim.player.position.y, sim.player.position.z, sim.layout.spawnYawDeg, 2.5f);
@@ -712,7 +731,8 @@ public class StarfallGame extends ApplicationAdapter {
         orbitSession.setTouchInput(orbitTouch);
         orbitSession.bindCamera(scene.camera);
         applyCursorCapture(true);
-        setSandboxStatus("Raider commandeered - new helm active");
+        setSandboxStatus(bp != null && bp.name != null && !bp.name.isBlank()
+                ? "Helm active: " + bp.name : "New helm active");
         audio.play(SoundId.INTERACT, 0.85f, 1.12f);
     }
 
@@ -1985,6 +2005,7 @@ public class StarfallGame extends ApplicationAdapter {
             case SHIPYARD -> closeShipyard();
             case CRAFTING -> closeCrafting();
             case CAREER -> closeCareer();
+            case GUIDE -> closeGuide();
             case PAUSED -> setState(State.PLAYING);
             case INVENTORY -> setState(State.PLAYING);
             case HOST_LOBBY, JOIN_LOBBY, DIRECT_CONNECT -> leaveSandboxToMenu();
@@ -2179,6 +2200,22 @@ public class StarfallGame extends ApplicationAdapter {
 
         @Override
         public boolean keyDown(int keycode) {
+            if (keycode == Input.Keys.F1) {
+                if (state == State.GUIDE) {
+                    click();
+                    closeGuide();
+                    return true;
+                }
+                if ((state == State.PLAYING && sandboxActive) || state == State.ORBIT) {
+                    click();
+                    openGuide();
+                    return true;
+                }
+                return false;
+            }
+            if (state == State.GUIDE) {
+                return guideKey(keycode);
+            }
             if (state == State.ORBIT && (keycode == Input.Keys.K || keycode == Input.Keys.N || keycode == Input.Keys.T
                     || keycode == Input.Keys.J || keycode == Input.Keys.U)) {
                 openCareer(careerHotkeyTab(keycode));
@@ -2567,6 +2604,12 @@ public class StarfallGame extends ApplicationAdapter {
                                 openCareer(CareerScreen.TAB_CONTRACTS);
                                 return true;
                             }
+                            if (com.codyedwin.aurora.ui.SandboxHud.inRect(screenX, screenY, com.codyedwin.aurora.ui.SandboxHud.guideTouchRect(w, h, s))) {
+                                click();
+                                hideSoftKeyboard();
+                                openGuide();
+                                return true;
+                            }
                         }
                         session.touch.touchDown(pointer, screenX, screenY);
                         return true;
@@ -2611,6 +2654,10 @@ public class StarfallGame extends ApplicationAdapter {
                     careerClick(screenX, screenY, w, h, s);
                     return true;
                 }
+                case GUIDE -> {
+                    guideClick(screenX, screenY, w, h, s);
+                    return true;
+                }
                 case PAUSED -> {
                     int hit = Screens.menuItemAt(screenX, screenY, w, h, s, Screens.PAUSE_ITEMS.length);
                     if (hit >= 0) {
@@ -2650,7 +2697,7 @@ public class StarfallGame extends ApplicationAdapter {
         public boolean touchDragged(int screenX, int screenY, int pointer) {
             pointerX = screenX;
             pointerY = screenY;
-            if (state == State.SHIPYARD || state == State.CRAFTING || state == State.CAREER) {
+            if (state == State.SHIPYARD || state == State.CRAFTING || state == State.CAREER || state == State.GUIDE) {
                 return true;
             }
             if (state == State.ORBIT) {
@@ -2927,6 +2974,28 @@ public class StarfallGame extends ApplicationAdapter {
             stateTime += tiny;
             return;
         }
+        if (state == State.GUIDE) {
+            if (sandboxActive) {
+                syncSurfacePlanet(false);
+            }
+            session.update(tiny, idleInput);
+            lastScriptedInputReset();
+            session.bindProjection(scene);
+            configureShipyardBay(w, h, s);
+            session.populateScene(scene, tiny);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                session.populateSandbox(scene, sandboxSession.world, sandboxSession.localPlayerId);
+            }
+            renderer.render(scene, tiny);
+            session.beginUi(w, h);
+            if (sandboxSession != null && sandboxSession.world != null) {
+                FieldGuideScreen.draw(session.ui(), session.boldFont(), session.font(), sandboxSession.world,
+                        sandboxSession.localPlayerId, guideSelected, w, h, s, pointerX, pointerY, false);
+            }
+            session.endUi();
+            stateTime += tiny;
+            return;
+        }
         if (state == State.PLAYING && sandboxActive) {
             if (sandboxActive) {
                 syncSurfacePlanet(false);
@@ -2977,9 +3046,16 @@ public class StarfallGame extends ApplicationAdapter {
     private void renderInteractiveFrame(float dt, float rawDt, int w, int h) {
         float s = h / 720f;
         updateScanToast(dt);
+        updateGuideToast(dt);
         if (orbitSession != null && orbitSession.careerOpenRequested) {
             orbitSession.careerOpenRequested = false;
             openCareer(CareerScreen.TAB_CONTRACTS);
+        }
+        if (orbitSession != null && orbitSession.guideOpenRequested) {
+            orbitSession.guideOpenRequested = false;
+            if (state == State.ORBIT) {
+                openGuide();
+            }
         }
         switch (state) {
             case TITLE -> {
@@ -3121,7 +3197,32 @@ public class StarfallGame extends ApplicationAdapter {
                 if (scanToastTimer > 0f && !scanToast.isEmpty()) {
                     CareerScreen.drawScanBanner(session.ui(), session.boldFont(), session.font(), w, h, s, scanToast, scanToastCaught);
                 }
+                drawGuideToast(session.ui(), session.boldFont(), w, h, s);
                 orbitSession.endUi();
+            }
+            case GUIDE -> {
+                if (sandboxSession == null || sandboxSession.world == null) {
+                    state = State.PLAYING;
+                    return;
+                }
+                if (sandboxActive) {
+                    sandboxSession.tick(dt, null, session.world);
+                }
+                if (guideReturnState == State.ORBIT && orbitSession != null) {
+                    orbitSession.bindCamera(scene.camera);
+                    scene.beginFrame();
+                    orbitSession.populateScene(scene, 0f);
+                    renderer.render(scene, 0f);
+                    orbitSession.beginUi(w, h);
+                    orbitSession.drawHud(w, h, stateTime);
+                    orbitSession.endUi();
+                } else {
+                    renderGameplay(0f, w, h, true);
+                }
+                session.beginUi(w, h);
+                FieldGuideScreen.draw(session.ui(), session.boldFont(), session.font(), sandboxSession.world,
+                        sandboxSession.localPlayerId, guideSelected, w, h, s, pointerX, pointerY, true);
+                session.endUi();
             }
             case CAREER -> {
                 if (sandboxSession == null || sandboxSession.world == null) {
@@ -3300,6 +3401,274 @@ public class StarfallGame extends ApplicationAdapter {
         stateTime = 0f;
         careerStatus = "";
         applyCursorCapture(state == State.PLAYING || state == State.ORBIT);
+    }
+
+    // ------------------------------------------------------------------ v1.0 Field Guide overlay
+
+    private void openGuide() {
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        if (state == State.GUIDE) {
+            return;
+        }
+        if (state != State.GUIDE) {
+            guideReturnState = state;
+        }
+        state = State.GUIDE;
+        int next = FieldGuide.nextIndex(sandboxSession.world, sandboxSession.localPlayerId);
+        guideSelected = next >= 0 ? next : Math.max(0, FieldGuide.steps().size() - 1);
+        chatTyping = false;
+        hideSoftKeyboard();
+        applyCursorCapture(false);
+        session.touch.cancelAll();
+    }
+
+    private void closeGuide() {
+        if (state != State.GUIDE) {
+            return;
+        }
+        state = guideReturnState == State.GUIDE ? State.PLAYING : guideReturnState;
+        stateTime = 0f;
+        applyCursorCapture(state == State.PLAYING || state == State.ORBIT);
+    }
+
+    private boolean guideKey(int keycode) {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return false;
+        }
+        int total = FieldGuide.steps().size();
+        int next = FieldGuide.nextIndex(sandboxSession.world, sandboxSession.localPlayerId);
+        if (keycode == Input.Keys.W || keycode == Input.Keys.UP) {
+            guideSelected = (Math.max(0, guideSelected) + total - 1) % total;
+            hover();
+            return true;
+        }
+        if (keycode == Input.Keys.S || keycode == Input.Keys.DOWN) {
+            guideSelected = (Math.max(0, guideSelected) + 1) % total;
+            hover();
+            return true;
+        }
+        if (keycode == Input.Keys.ENTER || keycode == Input.Keys.SPACE || keycode == Input.Keys.N) {
+            guideSelected = next >= 0 ? next : Math.max(0, total - 1);
+            click();
+            return true;
+        }
+        if (keycode == Input.Keys.HOME) {
+            guideSelected = 0;
+            hover();
+            return true;
+        }
+        if (keycode == Input.Keys.END) {
+            guideSelected = total - 1;
+            hover();
+            return true;
+        }
+        return true;
+    }
+
+    private void guideClick(float mx, float my, float w, float h, float s) {
+        int hit = FieldGuideScreen.hitTest(mx, my, w, h, s);
+        if (hit == FieldGuideScreen.HIT_CLOSE) {
+            click();
+            closeGuide();
+        } else if (hit >= 0 && hit < FieldGuide.steps().size()) {
+            guideSelected = hit;
+            click();
+        }
+    }
+
+    /** Watches host-authoritative state and raises a short banner whenever a Field Guide step completes. */
+    private void updateGuideToast(float dt) {
+        if (guideToastTimer > 0f) {
+            guideToastTimer -= dt;
+            if (guideToastTimer <= 0f) {
+                guideToast = "";
+            }
+        }
+        if (!sandboxActive || sandboxSession == null || sandboxSession.world == null) {
+            lastGuideSession = null;
+            lastGuideWorld = null;
+            lastGuideDone = null;
+            lastGuidePlayer = -1;
+            return;
+        }
+        SandboxWorld world = sandboxSession.world;
+        int pid = sandboxSession.localPlayerId;
+        // Reset the baseline on a new session/player (or a host world reload), never on client snapshots.
+        if (sandboxSession != lastGuideSession || pid != lastGuidePlayer
+                || (sandboxSession.isHost && world != lastGuideWorld)) {
+            lastGuideSession = sandboxSession;
+            lastGuidePlayer = pid;
+            lastGuideWorld = world;
+            lastGuideDone = FieldGuide.doneFlags(world, pid);
+            return;
+        }
+        boolean[] now = FieldGuide.doneFlags(world, pid);
+        if (lastGuideDone == null || lastGuideDone.length != now.length) {
+            lastGuideDone = now;
+            return;
+        }
+        int best = -1;
+        for (int i = 0; i < now.length; i++) {
+            if (now[i] && !lastGuideDone[i]) {
+                best = i;
+            }
+        }
+        if (best >= 0) {
+            guideToast = FieldGuide.isComplete(world, pid)
+                    ? "FIRST FLIGHT COMPLETE - THE FRONTIER IS YOURS"
+                    : "FIELD GUIDE: " + FieldGuide.steps().get(best).title.toUpperCase(Locale.ROOT);
+            guideToastTimer = 4.5f;
+        }
+        lastGuideDone = now;
+    }
+
+    /** Draws the transient guide completion banner (below the HUD objective card). */
+    private void drawGuideToast(UiBatch b, FontAtlas bold, float w, float h, float s) {
+        if (guideToastTimer <= 0f || guideToast == null || guideToast.isEmpty()) {
+            return;
+        }
+        float a = Math.min(1f, guideToastTimer / 0.6f);
+        float tw = bold.width(guideToast, 0.27f * s) + 40f * s;
+        float cx = w * 0.5f, y = 82f * s;
+        b.rect(cx - tw * 0.5f, y, tw, 32f * s, 0.06f, 0.05f, 0.02f, 0.86f * a);
+        b.frame(cx - tw * 0.5f, y, tw, 32f * s, 1.4f, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.85f * a);
+        bold.drawCentered(b, guideToast, cx, y + 7f * s, 0.27f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], a);
+    }
+
+    /** v1.0 gallery script: Field Guide overlay after the opening chapters of the journey. */
+    private void setupFieldGuideScript() {
+        closeNetworking();
+        Universe u = Universe.fromSeed(1867L);
+        stageFrontierSurface(u.startPlanet(), new float[][] {
+                {12.5f, 15.0f, StructureType.FABRICATOR.ordinal()},
+                {16.0f, 10.5f, StructureType.SOLAR_ARRAY.ordinal()},
+                {-16.0f, 7.5f, StructureType.STARBASE_CORE.ordinal()},
+                {-12.0f, 13.0f, StructureType.HABITAT_POD.ordinal()}
+        }, 0f);
+        SandboxWorld w = sandboxSession.world;
+        w.chooseBackground(0, Background.EXPLORER);
+        SandboxWorld.Player p = w.players().get(0);
+        p.gathered = 4;
+        p.launched = 1;
+        p.crafted.add(Item.FABRICATOR.id());
+        for (String kit : new String[] {"cockpit_kit", "engine_kit", "reactor_kit", "reactor_kit"}) {
+            w.applyCommand(0, "craft:" + kit);
+        }
+        for (String mod : new String[] {"COCKPIT", "ENGINE", "POWER", "POWER"}) {
+            w.applyCommand(0, "install:" + mod);
+        }
+        pointerX = -100f;
+        pointerY = -100f;
+        guideReturnState = State.PLAYING;
+        int next = FieldGuide.nextIndex(w, 0);
+        guideSelected = next >= 0 ? next : Math.max(0, FieldGuide.steps().size() - 1);
+        state = State.GUIDE;
+    }
+
+    /** v1.0 gallery script: FLEET tab with the Aurora-7 and a freshly commandeered Corsair Skiff. */
+    private void setupFleetScript() {
+        closeNetworking();
+        Universe u = Universe.fromSeed(1867L);
+        stageFrontierSurface(u.startPlanet(), new float[][] {
+                {12.5f, 15.0f, StructureType.FABRICATOR.ordinal()},
+                {16.0f, 10.5f, StructureType.SOLAR_ARRAY.ordinal()},
+                {-16.0f, 7.5f, StructureType.STARBASE_CORE.ordinal()},
+                {-12.0f, 13.0f, StructureType.HABITAT_POD.ordinal()}
+        }, 0f);
+        SandboxWorld w = sandboxSession.world;
+        w.chooseBackground(0, Background.BOUNTY_HUNTER);
+        w.applyCommand(0, "shipstarter");
+        w.applyCommand(0, "orbit:0,10,120,0,0,0,0.3");
+        float[] rp = w.npcPose(3);
+        w.applyCommand(0, String.format(Locale.ROOT, "orbit:%.2f,%.2f,%.2f,0,0,0,0.3", rp[0] + 20f, rp[1], rp[2]));
+        w.applyOrbitHit(0, SandboxWorld.NPC_TARGET_BASE + 3, 500f);
+        w.applyCommand(0, "commandeer:3");
+        w.players().get(0).career.earn(125);
+        pointerX = -100f;
+        pointerY = -100f;
+        careerReturnState = State.PLAYING;
+        careerTab = CareerScreen.TAB_FLEET;
+        careerSelected = 0; // the original Aurora-7, so SWITCH is enabled
+        careerStatus = "";
+        state = State.CAREER;
+        stateTime = 0f;
+    }
+
+    /**
+     * v1.0 gallery script: stand in the cargo hold of Alex's Dart beside the unopened searchable
+     * cargo crate with the crew locker already emptied (opened vs unopened container states).
+     */
+    private void setupInteriorLootScript() {
+        closeNetworking();
+        sandboxSession = new SandboxSession(null);
+        sandboxSession.startLocal("Alex", true);
+        sandboxSession.connectAsHost();
+        sandboxActive = true;
+        SandboxWorld w = sandboxSession.world;
+        w.orbitTime = 0f;
+        w.chooseBackground(0, Background.EXPLORER);
+        w.applyCommand(0, "shipstarter");
+        w.applyCommand(0, "build:0,-1,0,CARGO");
+        w.applyCommand(0, "build:0,1,1,THRUSTER");
+        w.applyCommand(0, "build:2,0,0,POWER");
+        w.playerShip(0).blueprint.name = "Alex's Dart";
+        w.applyCommand(0, "orbit:-20,62,230,4,-7,-4,0.62");
+        // Open the crew locker first (host-validated) so the snapshot carries one emptied container.
+        ShipLoot.ContainerKind locker = ShipLoot.ContainerKind.CREW_LOCKER;
+        w.applyCommand(0, String.format(Locale.ROOT, "interior:%.2f,%.2f,0,0", locker.x, locker.z));
+        w.applyCommand(0, "loot:crew_locker");
+        ShipInteriorLayout layout = ShipInteriorLayout.fromBlueprint(w.playerShip(0).blueprint);
+        ShipLoot.ContainerKind crate = ShipLoot.ContainerKind.CARGO_CRATE;
+        float[] stand = layout.clamp(crate.x, crate.z - 2.2f);
+        float lookYaw = (float) Math.toDegrees(Math.atan2(crate.x - stand[0], -(crate.z - stand[1])));
+        ShipBlueprint bp = sandboxSession.localShipBlueprint();
+        OrbitSession os = new OrbitSession(renderer, content, audio, bp, sandboxSession.lobbyCode, sandboxSession);
+        orbitShipId = sandboxSession.localActiveShipId();
+        os.placeShip(-20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        os.setCockpitView(false);
+        orbitTouch.cancelAll();
+        orbitTouch.layout(1280f, 720f, 1f);
+        orbitTouch.setVisible(isAndroid());
+        orbitSession = os;
+        state = State.ORBIT;
+        sandboxSession.tick(1f / 60f, null, null);
+        InputState in = new InputState();
+        os.update(1f / 60f, in);
+        os.toggleInterior();
+        os.setInteriorPoseForScript(stand[0], stand[1], lookYaw, -5f);
+        for (int i = 0; i < 24; i++) {
+            in.endFrame();
+            os.update(1f / 60f, in);
+            sandboxSession.tick(1f / 60f, null, null);
+        }
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        orbitTouch.setWalkMode(true);
+        os.setTouchInput(orbitTouch);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
+    }
+
+    /** v1.0 gallery script: Star Map with a moon destination selected in the Helios system. */
+    private void setupStarMapMoonScript() {
+        closeNetworking();
+        OrbitSession os = stageFrontierOrbitScript(false, -20f, 62f, 230f, 4f, -7f, -4f, 0.62f);
+        os.toggleStarMap();
+        com.codyedwin.aurora.ui.StarMapScreen.State st = os.starMapState();
+        st.selectedSystem = 0;
+        st.selectedPlanet = 0;
+        Universe u = sandboxSession.world.universe();
+        Planet moon = u.startSystem().moons().get(0);
+        int row = com.codyedwin.aurora.ui.StarMapScreen.rowIndexFor(u, 0, moon.id);
+        st.selectedPlanet = Math.max(0, row);
+        st.status = "";
+        st.statusError = false;
+        os.snapCamera();
+        orbitSession.bindCamera(scene.camera);
+        applyCursorCapture(true);
+        session.touch.cancelAll();
     }
 
     private void careerSelectTab(int tab) {
@@ -3525,7 +3894,38 @@ public class StarfallGame extends ApplicationAdapter {
                     careerSell();
                 }
             }
+            case CareerScreen.TAB_FLEET -> careerSwitchShip();
             default -> {
+            }
+        }
+    }
+
+    /** v1.0: selects the highlighted fleet hull and submits the host-validated ship switch. */
+    private void careerSwitchShip() {
+        if (sandboxSession == null || sandboxSession.world == null) {
+            return;
+        }
+        List<SandboxWorld.Ship> rows = CareerScreen.fleetRows(sandboxSession.world, sandboxSession.localPlayerId);
+        if (rows.isEmpty()) {
+            careerStatus = "NO HULLS YET - ASSEMBLE ONE AT STARBASE SHIPWORKS";
+            return;
+        }
+        SandboxWorld.Ship sh = rows.get(Math.max(0, Math.min(rows.size() - 1, careerSelected)));
+        String block = sandboxSession.world.switchShipBlockReason(sandboxSession.localPlayerId, sh.id);
+        if (block != null) {
+            careerStatus = block.toUpperCase(Locale.ROOT);
+            return;
+        }
+        if (careerSubmit("ship:" + sh.id)) {
+            careerStatus = "SWITCHED TO " + sh.blueprint.name.toUpperCase(Locale.ROOT);
+            if (sandboxSession.isHost && sandboxSession.world != null) {
+                List<SandboxWorld.Ship> now = CareerScreen.fleetRows(sandboxSession.world, sandboxSession.localPlayerId);
+                for (int i = 0; i < now.size(); i++) {
+                    if (CareerScreen.isActiveShip(sandboxSession.world, sandboxSession.localPlayerId, now.get(i))) {
+                        careerSelected = i;
+                        break;
+                    }
+                }
             }
         }
     }
@@ -3690,6 +4090,11 @@ public class StarfallGame extends ApplicationAdapter {
                     }
                 }
             }
+            case CareerScreen.TAB_FLEET -> {
+                if (row == 0 && index == 0) {
+                    careerSwitchShip();
+                }
+            }
             default -> {
             }
         }
@@ -3711,7 +4116,8 @@ public class StarfallGame extends ApplicationAdapter {
                 careerSelected = row;
                 careerStatus = "";
                 hover();
-            } else if (careerTab == CareerScreen.TAB_BACKGROUND || careerTab == CareerScreen.TAB_CONTRACTS) {
+            } else if (careerTab == CareerScreen.TAB_BACKGROUND || careerTab == CareerScreen.TAB_CONTRACTS
+                    || careerTab == CareerScreen.TAB_FLEET) {
                 click();
                 careerPrimary();
             }
@@ -3931,6 +4337,7 @@ public class StarfallGame extends ApplicationAdapter {
         if (scanToastTimer > 0f && !scanToast.isEmpty()) {
             CareerScreen.drawScanBanner(session.ui(), session.boldFont(), session.font(), w, h, s, scanToast, scanToastCaught);
         }
+        drawGuideToast(session.ui(), session.boldFont(), w, h, s);
     }
 
     @Override

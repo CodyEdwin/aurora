@@ -1,5 +1,36 @@
-# Survival Crafting, Starbases, STARBASE SHIPWORKS, Living Ship, Procedural Frontier & Paths (v0.9.0)
+# Survival Crafting, Starbases, STARBASE SHIPWORKS, Living Ship, Procedural Frontier, Paths & A Living Universe (v1.0.0)
 
+> **v1.0.0 additions (A Living Universe)**
+> - **Field Guide / First Flight:** press `F1` (or tap the GUIDE button — on-foot Android column below CAREER, orbit
+>   button stack below CAREER) to open the Field Guide overlay. Four chapters / 13 ordered steps walk from background
+>   selection, gathering and a placed Field Fabricator through ship assembly, launch, asteroid mining, grav jumps and
+>   surveys to trading, contracts, commandeering a raider and crew/outpost growth. Completion is derived from live
+>   `SandboxWorld` state plus six lifetime counters (`gathered/launched/mined/jumped/traded/commandeered`, optional `V|`
+>   snapshot row; legacy saves derive defaults). The overlay shows chapter checkboxes/counts, a progress bar, the
+>   selected objective's hint and KEY chip, and a 12-row controls cheat-sheet (`W/S`/click selects, `Home`/`End` jump,
+>   `Enter` returns to the current objective, `F1`/`Esc`/CLOSE closes). HUDs show a compact top-centre next-objective
+>   card (title, `done/total`, key hint) on the surface and in chase/cockpit orbit; finishing a step raises a transient
+>   `FIELD GUIDE: <STEP>` banner (final step: `FIRST FLIGHT COMPLETE - THE FRONTIER IS YOURS`).
+> - **Fleet switching:** the Career overlay (`K`) has a sixth **FLEET** tab listing every owned hull with `[ACTIVE]` /
+>   `[HULL]`, IN ORBIT / PARKED + ship id and module count, plus a detail card (hull/shield/speed/DPS/cargo/jump,
+>   module tally, situation copy, `CANNOT SWITCH:` reason) and a host-validated `SWITCH VESSEL [ENTER]` action
+>   (`ship:<id>`). In orbit the selected hull relaunches 26 m beside your current ship and the old hull stays parked in
+>   orbit at throttle 0; on foot the active hull changes for STARBASE SHIPWORKS, the pad and launch. Rejected while
+>   aboard another vessel, mid-interior, not piloting in orbit, switching to the already-active hull, or when the hull
+>   is parked in another system. Persisted by the existing `A|`/`S|` rows (no new snapshot fields).
+> - **Landable moons:** the Star Map body list nests each primary's moons directly beneath it, before the asteroid
+>   belt; moons are selectable destinations with their own dossiers (`MOON of <parent>`, low gravity, landable) and
+>   host-validated jumps. Moon surfaces use their seeded profile, hazard-thinned gather ring and moon-scoped outposts;
+>   body rows compact automatically when a system has many planets and moons.
+> - **Interior loot containers:** walk inside a player-owned hull to find deterministic searchable containers —
+>   Pilot's Case (cockpit), Crew Locker (crew cabin), Cargo Crate (cargo hold, needs a Cargo Bay) and Engineering
+>   Toolbox (engineering). Unopened containers glow in the room accent colour, opened ones are dimmed. Within 2.4 m the
+>   interior prompt reads `E / TAP - SEARCH <CONTAINER>` (press `E`/INTERACT or tap the prompt plate); the host
+>   validates aboard player hull + interior + reach + single use (`loot:<containerId>`), grants the deterministic
+>   contents (seeded by blueprint name + ship id + container kind: cells/coolant/crystal shards, med vials, raw ore or
+>   hull materials, ship components), marks the container emptied and logs it. Opened ids persist in the optional
+>   `L|shipId|id,id` snapshot row and replicate through `LocalState.lootableShip/looted`; NPC ships are not lootable.
+>
 > **v0.9.0 additions (Paths & Paychecks)**
 > - **Start selection & backgrounds:** fresh characters choose one of six origins in the Career overlay's BACKGROUND
 >   tab: Bounty Hunter, Smuggler, Explorer, Trader, Pirate or Colonist. Each grants starting credits/items, faction
@@ -323,8 +354,11 @@ sandbox worlds.
 
 ## Headless harness scripts
 
-`--script title|menu|host|join|direct|sandbox|shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power` plus legacy scripts
-`hud|combat|scanner|inventory|pause|victory|death` render deterministic 1280×720 gallery images. `sandbox` shows
+`--script title|menu|host|join|direct|sandbox|shipyard|crafting|orbit|orbit_combat|orbit_cockpit|orbit_interior|orbit_dock|orbit_power|star_map|jump|orbit_mining|planet_surface|outpost_v2|background_select|career|career_skills|crew|market|contraband_scan|colonist_outpost|field_guide|fleet|interior_loot|star_map_moon` plus legacy scripts
+`hud|combat|scanner|inventory|pause|victory|death` render deterministic 1280×720 gallery images. `field_guide` opens the
+Field Guide at 6/13 with Mine an Asteroid selected; `fleet` opens the FLEET tab with the Aurora-7 and a commandeered
+Corsair Skiff; `interior_loot` stands in the cargo hold beside the unopened Cargo Crate prompt (crew locker already
+opened); `star_map_moon` selects Vesper I in the Helios Star Map with a ready moon route. `sandbox` shows
 Blake's crafted starbase around the pad and Alex's crafting supplies; `crafting` opens the Field Fabricator on the
 COMPONENTS tab with a READY Power Coupler; `shipyard` shows STARBASE SHIPWORKS with a nearly complete ship and live
 HANGAR VIEW; `orbit` / `orbit_combat` drive the standalone orbit simulation in chase view; `orbit_cockpit` shows the

@@ -295,3 +295,36 @@ See docs/WORLD.md.
   `OrbitSession` career line/button request.
 - **Tests (165 total, +18):** `CareerTest` (14), `CareerScreenTest` (2), `CareerSessionTest` (2 incl. relay e2e);
   updated catalog-count assertions in `CraftingTest`/`SandboxTest`/`UiLogicTest`.
+
+## v1.0.0 additions — A Living Universe
+- **`engine:sandbox` — `FieldGuide` (pure):** `Chapter` ×4 (FIRST_STEPS, SHIPWRIGHT, FRONTIER, LIVING), `Step` with
+  `id/title/hint/key`, 13 statically ordered steps; `isDone(world, playerId, step)` derives completion from real
+  state (background chosen, structures by owner, blueprint cells/validity, career fields, crew/outpost tier,
+  `surveyedBodies`) plus `Player.gathered/launched/mined/jumped/traded/commandeered` counters; `doneFlags`,
+  `completedCount`, `nextIndex`, `nextStep`, `progress`, `isComplete`, `nextLine`, `stepsIn`. `SandboxWorld` bumps
+  the counters in `gather`, `orbit:` accept, `mineAsteroid`, `jumpTo`, `tradeWithNpc`/`buyGoods`/`sellGoods`,
+  `commandeerNpc`; `V|player|g|l|m|j|t|c` is an optional snapshot row and `applyLegacyGuideDefaults` fills counters
+  for v0.3–v0.9 saves.
+- **`engine:sandbox` — fleet & loot:** `ownedShips`, `switchShipBlockReason`, `switchShip` (`ship:<id>`) swap the
+  active hull using the existing `Player.activeShipId`; in orbit the target relaunches beside the current ship and
+  the old hull throttles to 0. `Ship.looted`; `ShipLoot` (pure) defines `ContainerKind` ×4 (PILOT_CASE, CREW_LOCKER,
+  CARGO_CRATE, TOOLBOX) with `containers(layout)`, `find`, `nearest`, `distanceTo`, deterministic `items(bp, shipId,
+  kind)` seeded by blueprint name + ship id + kind, and `summary`; `lootBlockReason`/`lootContainer` (`loot:<id>`)
+  validate aboard player hull + interior + reach (`ShipLoot.REACH = 2.4`) + single use. `L|shipId|ids` optional row.
+- **`engine:ui`:** `FieldGuideScreen` (panel/close/body, chapter headers, step rows, objective/controls cards,
+  `hitTest`, stateless draw); `SandboxHud.guideCardRect/guideTouchRect/drawGuideCard` + GUIDE button;
+  `OrbitHud.guideButtonRect/At/drawGuideButton`, `guideCardRect(w,h,s,cockpit)`, `guideTitle/guideKey/guideProgress`
+  card; `CareerScreen` 6 tabs (+ `TAB_FLEET`, `fleetRows`, `isActiveShip`, `moduleSummary`, FLEET rows/detail/action);
+  `StarMapScreen` state-aware moon rows (`bodyRowCount`, `beltRowIndex`, `bodyAt`, `rowIndexFor`,
+  `bodyRowHeight`, `bodyRowRect(State, index, ...)`, compact single-line mode under 30*s row height, moon dossier).
+- **`game`:** `StarfallGame` adds `State.GUIDE` (F1/touch from on-foot sandbox or orbit, `guideReturnState`,
+  `openGuide/closeGuide/guideKey/guideClick`, update/draw toast watcher keyed on session/player/host-world, script
+  rendering case), surface/orbit GUIDE touch routing, new scripts `field_guide`, `fleet`, `interior_loot`,
+  `star_map_moon`; `OrbitSession` guide button request + `nearLoot` tracking, `refreshNearLoot`, `requestLootNow`,
+  interior prompt/click handling, `InteriorScene.populate(..., looted, scene)` container rendering, `StarMapScreen.
+  rowIndexFor` selection; `SharedOrbitLink` adds `LocalState.guideTitle/guideKey/guideProgress`, `lootableShip`,
+  `looted`, `requestLoot(id)`; `SandboxSession` fills them and submits `loot:<id>`; `relaunchOrbitForActiveShip`
+  status names the active helm.
+- **Tests (185 total, +20):** `FieldGuideTest` (5), `FieldGuideScreenTest` (2), `GuideHudTest` (2), `FleetTest` (3),
+  `FleetScreenTest` (1), `FleetSessionTest` (2 incl. relay e2e), `LootTest` (4), `LootSessionTest` (2 incl. relay
+  e2e), plus moon coverage in `StarMapScreenTest` (1 new + updated assertions) and `FrontierWorldTest` (1).

@@ -51,22 +51,48 @@ class StarMapScreenTest {
                 float cx = r[0] + r[2] * 0.5f, cy = r[1] + r[3] * 0.5f;
                 assertEquals(StarMapScreen.HIT_SYSTEM_BASE + i, StarMapScreen.hitTest(cx, cy, w, h, s, st));
             }
-            // Body rows (planets + belt) map back to HIT_BODY_BASE + index.
+            // Body rows (planets, their moons, then the belt) map back to HIT_BODY_BASE + index.
             int bodies = StarMapScreen.bodyRowCount(st);
             StarSystem sys = st.universe.system(st.selectedSystem);
-            assertEquals(sys.planets().size() + 1, bodies);
+            assertEquals(sys.planets().size() + sys.moons().size() + 1, bodies);
+            assertEquals(bodies - 1, StarMapScreen.beltRowIndex(st));
+            assertEquals(sys.moons().size(), sys.moons().size());
+            assertTrue(sys.moons().size() >= 1, "every system catalogues at least one moon");
             prevBottom = -1f;
+            float rowH = StarMapScreen.bodyRowHeight(st, w, h, s);
+            int moonRows = 0;
+            boolean sawPrimaryThenMoon = false;
             for (int i = 0; i < bodies; i++) {
-                float[] r = StarMapScreen.bodyRowRect(i, w, h, s);
+                float[] r = StarMapScreen.bodyRowRect(st, i, w, h, s);
                 assertTrue(r[0] >= p[0] && r[0] + r[2] <= p[0] + p[2]);
                 assertTrue(r[1] >= p[1] && r[1] + r[3] <= p[0] + p[3]);
+                assertTrue(r[2] > 0f && r[3] > 0f, "row " + i + " has area");
                 if (i > 0) {
                     assertTrue(r[1] >= prevBottom - 0.01f, "body rows overlap");
                 }
                 prevBottom = r[1] + r[3];
                 assertEquals(StarMapScreen.HIT_BODY_BASE + i,
                         StarMapScreen.hitTest(r[0] + r[2] * 0.5f, r[1] + r[3] * 0.5f, w, h, s, st));
+                com.codyedwin.aurora.sandbox.Planet body = StarMapScreen.bodyAt(st, i);
+                if (i < bodies - 1) {
+                    assertNotNull(body, "non-belt row resolves a body");
+                    assertEquals(i, StarMapScreen.rowIndexFor(st.universe, st.selectedSystem, body.id));
+                    if (body.kind == com.codyedwin.aurora.sandbox.Planet.Kind.MOON) {
+                        moonRows++;
+                        com.codyedwin.aurora.sandbox.Planet prev = StarMapScreen.bodyAt(st, i - 1);
+                        if (i > 0 && prev != null && prev.id == body.parentPlanetId) {
+                            sawPrimaryThenMoon = true;
+                        }
+                    }
+                } else {
+                    assertNull(body, "last row is the asteroid belt");
+                }
             }
+            assertEquals(sys.moons().size(), moonRows, "every moon has its own selectable row");
+            assertTrue(sawPrimaryThenMoon, "moons are nested directly under their parent planet");
+            // All rows stay above the footer and leave room for the dossier.
+            float[] jumpBtn = StarMapScreen.jumpButtonRect(w, h, s);
+            assertTrue(prevBottom < jumpBtn[1], "body list never runs into the footer");
             // Close + jump buttons hit-test and stay inside the panel.
             float[] close = StarMapScreen.closeButtonRect(w, h, s);
             float[] jump = StarMapScreen.jumpButtonRect(w, h, s);
@@ -77,10 +103,22 @@ class StarMapScreenTest {
             assertEquals(StarMapScreen.HIT_JUMP, StarMapScreen.hitTest(jump[0] + jump[2] * 0.5f, jump[1] + jump[3] * 0.5f, w, h, s, st));
             assertEquals(StarMapScreen.HIT_NONE, StarMapScreen.hitTest(p[0] + 3f, p[1] + 3f, w, h, s, st));
             // Changes to selection resize body rows without leaking outside the panel.
-            st.selectedSystem = n - 1;
-            st.selectedPlanet = 0;
-            assertTrue(StarMapScreen.bodyRowCount(st) >= 3);
-            assertEquals(StarMapScreen.selectedPlanet(st), st.universe.system(st.selectedSystem).planet(0));
+            for (int si = 0; si < n; si++) {
+                st.selectedSystem = si;
+                st.selectedPlanet = 0;
+                StarSystem sys2 = st.universe.system(si);
+                assertTrue(StarMapScreen.bodyRowCount(st) >= 3);
+                assertEquals(sys2.planet(0), StarMapScreen.selectedPlanet(st));
+                float lastBottom = 0f;
+                for (int i = 0; i < StarMapScreen.bodyRowCount(st); i++) {
+                    float[] rr = StarMapScreen.bodyRowRect(st, i, w, h, s);
+                    assertTrue(rr[0] >= p[0] && rr[0] + rr[2] <= p[0] + p[2]);
+                    assertTrue(rr[1] >= p[1] && rr[1] + rr[3] <= p[1] + p[3]);
+                    assertTrue(rr[1] >= lastBottom - 0.01f, "compacted rows never overlap");
+                    lastBottom = rr[1] + rr[3];
+                }
+                assertTrue(lastBottom < StarMapScreen.jumpButtonRect(w, h, s)[1], "compacted rows clear the footer");
+            }
             st.selectedSystem = 0;
         }
         // Star Map button rect is below the interior button and inside all viewports.
@@ -108,10 +146,32 @@ class StarMapScreenTest {
         assertTrue(StarMapScreen.jumpBlockReason(st).contains("ALREADY HERE"));
         assertFalse(StarMapScreen.canJump(st));
         // Asteroid belt cannot be jumped to but is selectable for dossier.
-        st.selectedPlanet = u.startSystem().planets().size();
+        st.selectedPlanet = StarMapScreen.beltRowIndex(st);
         assertTrue(StarMapScreen.isBeltSelected(st));
         assertNull(StarMapScreen.selectedPlanet(st));
         assertTrue(StarMapScreen.jumpBlockReason(st).contains("ASTEROID BELT"));
+        // Moons are selectable jump targets with their own seeded body profile.
+        int moonRow = -1;
+        for (int i = 0; i < StarMapScreen.bodyRowCount(st); i++) {
+            com.codyedwin.aurora.sandbox.Planet b = StarMapScreen.bodyAt(st, i);
+            if (b != null && b.kind == com.codyedwin.aurora.sandbox.Planet.Kind.MOON) {
+                moonRow = i;
+                break;
+            }
+        }
+        assertTrue(moonRow >= 0, "Helios catalogues a moon to land on");
+        st.selectedPlanet = moonRow;
+        com.codyedwin.aurora.sandbox.Planet moon = StarMapScreen.selectedPlanet(st);
+        assertNotNull(moon);
+        assertEquals(com.codyedwin.aurora.sandbox.Planet.Kind.MOON, moon.kind);
+        assertFalse(StarMapScreen.isBeltSelected(st));
+        assertNull(StarMapScreen.jumpBlockReason(st), "a moon in the current system is a ready jump: " + StarMapScreen.jumpBlockReason(st));
+        assertTrue(StarMapScreen.canJump(st));
+        assertEquals(SandboxWorld.JUMP_INTRA_SECONDS, StarMapScreen.travelSeconds(st), 1e-4f);
+        // Being on that moon already blocks a self-jump.
+        st.currentPlanet = moon.id;
+        assertTrue(StarMapScreen.jumpBlockReason(st).contains("ALREADY HERE"));
+        st.currentPlanet = 0;
         // No grav drive.
         st.selectedPlanet = 1;
         st.hasGrav = false;

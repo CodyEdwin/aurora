@@ -69,7 +69,7 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   multi-hop cargo networks); offline outpost catch-up uses save-file age on CONTINUE/host-lobby load (snapshots stay
   timestamp-free for deterministic round-trips); v0.7 deferrals (container loot UI, station collision props,
   fleet-switch UI, NPC traffic AI, encrypted relay traffic) remain open.
-- **v0.9.0 (this release) — Paths & Paychecks (play your way).** Shipped: credits + background/trait start
+- **v0.9.0 — Paths & Paychecks (play your way).** Shipped: credits + background/trait start
   selection (Bounty Hunter, Smuggler, Explorer, Trader, Pirate, Colonist), host-authoritative per-location market
   (four trade goods, deterministic price factors, cargo limits, black-market fence, survey-data sales), rotating
   faction contract boards for six archetypes (BOUNTY, SMUGGLE, SURVEY, TRADE, RAID, COLONY) with accept/abandon/
@@ -79,11 +79,23 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
   with bonuses/wages, six use-based skills (ranks 0–4), `CareerScreen` 5-tab overlay + HUD lines/Android/orbit CAREER
   buttons + scan banner, host-authoritative snapshot rows `time=/E|/F|/Y|/Q|/H|` + `B|` tier/owner, 165 tests,
   40-image gallery, glslcheck 25/25, APK 0.9.0 (versionCode 10). Deferrals recorded under "What v0.9.0 is".
-- **v1.0.0+ — Community & polish.**
+- **v1.0.0 (this release) — A Living Universe (cohesion & onboarding).** Shipped: derived `FieldGuide` (4 chapters,
+  13 steps, lifetime action counters in optional `V|` rows, legacy derivation), `FieldGuideScreen` overlay
+  (F1 + GUIDE buttons on foot/orbit, checklist, objective card, 12-row controls cheat-sheet, hit-tested at three
+  resolutions), HUD next-objective cards (surface + chase/cockpit orbit) + completion toast, fleet roster &
+  host-validated `ship:<id>` switching with a sixth `CareerScreen` FLEET tab and orbit relaunch, landable moons in
+  the Star Map/jump/surface/outpost pipeline (closing the v0.8 deferral), deterministic searchable interior loot
+  containers with host-validated `loot:<containerId>`, `InteriorScene` opened/unopened rendering + E/tap prompt,
+  optional `L|` snapshot row and `LocalState` replication; 185 tests, 44-image gallery, glslcheck 25/25, APK 1.0.0
+  (versionCode 11). Deferrals recorded under "What v1.0.0 is".
+- **v1.0.x / v1.1+ — Community & polish.**
   - P2P hosting polish: relay server browser, optional room passwords/TLS, host migration-like rejoin/grace,
     snapshot deltas for bigger universes, seed-sharing/join-by-copying universe seed.
   - Authored/CC0 PBR assets + cockpit/interior models, TAA, clustered lights, ASTC/ETC2 mobile textures, device
     benchmark suite, moddable data files for recipes/items/contracts.
+  - Living-frontier follow-ups: NPC trader/raider traffic AI and hailing, passenger helm view, per-rig extractor
+    selection + multi-hop cargo routing, station collision props, encrypted relay traffic, bespoke frontier terrain
+    texture sets, hand-authored quest chains/encounters.
 
 ### Technical notes for v0.8.0 (Procedural Frontier)
 - Universe: `engine:sandbox/Universe` (systems, planets, belts, drives, scans) seeded from world seed; snapshots gain
@@ -93,6 +105,64 @@ commandeering, contraband + shielded cargo holds + scanner checkpoints, bounty m
 - Living Ship follow-ups to fold in if time allows: room container/loot UI, station collision volumes, fleet switching
   between owned hulls (after commandeering), NPC trader/raider traffic AI and hailing, passenger helm view, interior
   variants per module arrangement (rooms are currently derived from module presence/counts), encrypted relay option.
+
+## What v1.0.0 is
+**A Living Universe** — the cohesive 1.0 release: everything shipped from v0.1 to v0.9 plus the onboarding,
+fleet, moon and interior-loot closure that makes the whole journey learnable and playable end to end.
+`FieldGuide` (engine:sandbox, pure) defines four chapters and 13 ordered steps — Choose Your Background; Gather Raw
+Resources; Craft & Place a Field Fabricator; Install Your First Ship System; Assemble a Flight-Ready Ship; Launch Into
+Orbit; Mine an Asteroid; Grav Jump to Another World; Survey a World; Make a Trade; Complete a Contract; Commandeer a
+Raider; Hire Crew or Upgrade Your Outpost — each with a concrete hint and key hint. Completion is derived from real
+`SandboxWorld`/`CareerState` state (crafted set, structures, installed modules, flight readiness, career fields, crew
+and outpost tiers, `surveyedBodies`) plus six lifetime counters (`gathered`, `launched`, `mined`, `jumped`, `traded`,
+`commandeered`) persisted in an optional `V|player|g|l|m|j|t|c` snapshot row; snapshots without it derive sensible
+defaults (raw stock/crafted history, orbit/non-starter location, raw cargo, multiple owned hulls). `FieldGuideScreen`
+opens with `F1` or the tappable GUIDE button (on-foot Android column and orbit top-right stack): left column lists
+chapters, completion boxes, step counts and the NEXT marker; right column shows the selected objective (title, wrapped
+hint, KEY chip, step position, completed/upcoming state) and a 12-row controls cheat-sheet; keyboard (`W/S`,
+`Home`/`End`, `Enter`), mouse and touch share static hit-tested geometry at 1280×720, 1604×720 and 1920×1080. Both
+`SandboxHud` and `OrbitHud` show a compact top-centre next-objective card (title, `done/total`, key hint, F1 hint,
+green when complete; orbit data rides `LocalState.guideTitle/guideKey/guideProgress` from the host) and
+`StarfallGame` raises a "FIELD GUIDE: <step>" toast (or "FIRST FLIGHT COMPLETE - THE FRONTIER IS YOURS") when a step
+flips done, resetting its baseline per session/player/host-world so client snapshots never spam toasts.
+**Fleet** (`SandboxWorld.ownedShips`, `switchShipBlockReason`, `switchShip`, command `ship:<id>`): makes any owned
+hull the active vessel. In orbit (pilot seat, own ship, not interior) the target relaunches 26 m ahead/beside your
+current ship and the hull you leave stays parked in orbit at throttle 0; on foot the active hull changes for
+STARBASE SHIPWORKS and launch. Rejections: unknown/unowned hull, already active, aboard another vessel, interior,
+not piloting in orbit, hull parked in another system. `CareerScreen` now has six tabs (BACKGROUND, CONTRACTS, CREW,
+MARKET, CAREER, FLEET): FLEET lists owned hulls with `[ACTIVE]`/`[HULL]`, IN ORBIT/PARKED + id, module count, and a
+detail card with stats, module tally, situation copy, cannot-switch reason and a SWITCH VESSEL action (`Enter` on the
+selected row or double-click). Orbit relaunch reuses the existing active-ship-change path; `A|`/`S|` rows already
+persist the active id and all hulls.
+**Landable moons**: `StarMapScreen` body rows are now primaries with each primary's moons nested directly under it,
+then the asteroid belt (`bodyRowCount = planets + moons + 1`, `bodyAt`, `beltRowIndex`, `rowIndexFor`); row heights
+compact automatically (`bodyRowHeight`) so up to 16 rows stay above the footer with the dossier visible. Moon rows
+show `MOON of <parent>`, biome/atmosphere/hazard/resource and a dossier with low gravity + landable copy; host
+`jumpBlockReason`/`jumpTo` accept moon body ids, and moon surfaces use the seeded profile, hazard-thinned gather ring
+and moon-scoped outposts. The v0.8 "moons non-landable" deferral is closed.
+**Interior loot**: `ShipLoot` (pure engine:sandbox) defines deterministic containers that exist when their room
+exists: Pilot's Case (cockpit), Crew Locker (crew cabin), Cargo Crate (cargo hold) and Engineering Toolbox
+(engineering), each with a reachable spot in its room. Contents are a pure function of blueprint name, ship id and
+kind (two stacks plus an optional third; pooled per kind: cells/coolant/crystal shards, med vials, raw ore/hull
+materials, ship components). `SandboxWorld.lootBlockReason`/`lootContainer` + `loot:<containerId>` validate interior +
+player-hull ship + room/container + 2.4 m reach + not yet looted, grant items once, record `Ship.looted` and log
+`loot:player:ship:id`; `L|shipId|ids` is an optional snapshot row (legacy saves load unopened). `InteriorScene` renders
+unopened containers in their room accent colour and opened ones dimmed; `OrbitSession` prompts
+`E / TAP - SEARCH <CONTAINER>` near an unopened container (prompt plate clickable/tappable, `E`/INTERACT works) and
+`LocalState.lootableShip/looted` carry the replicated state so opened containers stay open for every peer.
+185 tests (+20), 44-image gallery (+ field_guide, fleet, interior_loot, star_map_moon), glslcheck 25/25, MOBILE/APK
+verification, version 1.0.0 (versionCode 11).
+
+Deferred honestly for v1.0.x/v1.1+: the Field Guide is an objective checklist derived from world state (not a
+scripted tutorial, cinematic or branching questline); fleet switching swaps the active hull but owned hulls do not
+yet escort/fly in formation or carry independent AI crews; moon surfaces reuse the biome-tinted terrain path (like
+frontier planets) rather than bespoke texture sets; loot containers yield items only (no credits, notes or dialogue)
+and exist only on player-owned hulls (NPC ships are not lootable); the market still has four goods with unlimited
+supply; contracts still use generated titles and event-driven progress; crew remain stat companions. Carried over:
+relay server browser, room passwords/TLS, encrypted relay traffic, rejoin grace, snapshot deltas, seed sharing,
+authored/CC0 assets, TAA, clustered lights, ASTC/ETC2, benchmark suite, moddable data files, station collision props,
+NPC traffic/combat AI, passenger helm view, per-rig extractor selection + multi-hop cargo routing, bespoke frontier
+terrain textures, hand-authored quest chains/encounter set-pieces.
 
 ## What v0.9.0 is
 **Paths & Paychecks** — the credits-and-consequences layer on top of the Procedural Frontier. Six `Background`
@@ -278,10 +348,15 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
   Grav Drive module + host-validated grav jumps, destination-aware orbit scenes/dashboards, procedural frontier
   surfaces + per-planet outposts/launch, asteroid belt mining laser/cargo, extractor/cargo-link outposts with solar
   gating + capped offline catch-up, 33-image gallery, 147 tests, APK 0.8.0 (versionCode 9).
-- **v0.9.0 (this release) — Paths & Paychecks**: credits, backgrounds/traits, rotating contract boards & factions
+- **v0.9.0 — Paths & Paychecks**: credits, backgrounds/traits, rotating contract boards & factions
   (bounty hunter, smuggler, explorer, trader, pirate, colonist), market/fence, contraband scans + Shielded Cargo,
   crew stations/bonuses/wages, colonist outpost tiers, use-based skills, Career overlay/HUD integration, host-
   authoritative replication, 165 tests, 40-image gallery, APK 0.9.0 (versionCode 10).
+- **v1.0.0 (this release) — A Living Universe**: Field Guide onboarding (4 chapters, 13 derived steps, F1/touch
+  overlay, HUD next-objective cards, completion toast), fleet roster + host-validated `ship:<id>` switching +
+  Career FLEET tab, landable moons in the Star Map/jump/surface/outpost pipeline, deterministic searchable interior
+  loot containers with host-validated `loot:<id>`, E/tap prompt, opened/unopened rendering, optional `L|` row and
+  `LocalState` replication, 185 tests, 44-image gallery, glslcheck 25/25, APK 1.0.0 (versionCode 11).
 
 ## Known limitations of v0.1.0
 - Screenshots on this machine come from Mesa **llvmpipe software rendering** (no GPU); frame time ~1.6 s at 1280×720 is

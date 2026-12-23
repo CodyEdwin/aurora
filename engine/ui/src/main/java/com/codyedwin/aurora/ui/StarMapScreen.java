@@ -77,11 +77,30 @@ public final class StarMapScreen {
         return new float[] {leftColX(w, h, s), p[1] + 96f * s + index * ROW_H * s, leftColW(w, h, s), ROW_H * s - 6f * s};
     }
 
-    /** Primary-planet + asteroid-belt rows of the selected system (planets first, belt last). */
+    /** Legacy fixed-height row rect (v0.8 tests and callers that do not need state-aware compaction). */
     public static float[] bodyRowRect(int index, float w, float h, float s) {
         float[] p = panelRect(w, h, s);
         return new float[] {rightColX(w, h, s), p[1] + 96f * s + index * BODY_ROW_H * s, rightColW(w, h, s),
                 BODY_ROW_H * s - 5f * s};
+    }
+
+    /**
+     * v1.0 row height: 44*s normally, compacted when a system's planets + moons no longer fit the
+     * list area so every body (including moons) stays visible without scrolling.
+     */
+    public static float bodyRowHeight(State st, float w, float h, float s) {
+        float[] p = panelRect(w, h, s);
+        int count = Math.max(1, bodyRowCount(st));
+        float available = Math.max(120f * s, p[3] - 286f * s);
+        float fit = available / count;
+        return Math.max(15f * s, Math.min(BODY_ROW_H * s, fit));
+    }
+
+    /** State-aware body row rect for the selected system (planets with their moons nested, belt last). */
+    public static float[] bodyRowRect(State st, int index, float w, float h, float s) {
+        float[] p = panelRect(w, h, s);
+        float rh = bodyRowHeight(st, w, h, s);
+        return new float[] {rightColX(w, h, s), p[1] + 96f * s + index * rh, rightColW(w, h, s), Math.max(2f, rh - 4f * s)};
     }
 
     public static float[] closeButtonRect(float w, float h, float s) {
@@ -94,33 +113,91 @@ public final class StarMapScreen {
         return new float[] {p[0] + p[2] - 238f * s, p[1] + p[3] - 54f * s, 224f * s, 40f * s};
     }
 
-    /** Number of selectable body rows in a system (primary planets + 1 asteroid belt row). */
+    /** Number of selectable body rows in a system: primaries, their moons, then the asteroid belt. */
     public static int bodyRowCount(State st) {
         if (st == null || st.universe == null) {
             return 0;
         }
         StarSystem sys = st.universe.system(st.selectedSystem);
-        return sys == null ? 0 : sys.planets().size() + 1;
+        return sys == null ? 0 : sys.planets().size() + sys.moons().size() + 1;
     }
 
-    /** Selected body: primary planet for indices below the planet count, null for the belt row. */
-    public static Planet selectedPlanet(State st) {
+    /** Row index of the asteroid belt (always the last body row). */
+    public static int beltRowIndex(State st) {
+        if (st == null || st.universe == null) {
+            return -1;
+        }
+        StarSystem sys = st.universe.system(st.selectedSystem);
+        return sys == null ? -1 : sys.planets().size() + sys.moons().size();
+    }
+
+    /**
+     * Body shown on a row: primaries and their moons (each moon directly below its parent planet),
+     * or null for the asteroid belt row / out-of-range indices.
+     */
+    public static Planet bodyAt(State st, int row) {
         if (st == null || st.universe == null) {
             return null;
         }
         StarSystem sys = st.universe.system(st.selectedSystem);
-        if (sys == null || st.selectedPlanet < 0 || st.selectedPlanet >= sys.planets().size()) {
+        if (sys == null || row < 0) {
             return null;
         }
-        return sys.planet(st.selectedPlanet);
+        int idx = 0;
+        for (Planet primary : sys.planets()) {
+            if (idx == row) {
+                return primary;
+            }
+            idx++;
+            for (Planet moon : sys.moonsOf(primary.id)) {
+                if (idx == row) {
+                    return moon;
+                }
+                idx++;
+            }
+        }
+        return null;
+    }
+
+    /** Selected body (primary planet or moon), or null when the asteroid belt row is selected. */
+    public static Planet selectedPlanet(State st) {
+        if (st == null || isBeltSelected(st)) {
+            return null;
+        }
+        return bodyAt(st, st.selectedPlanet);
     }
 
     public static boolean isBeltSelected(State st) {
         if (st == null || st.universe == null) {
             return false;
         }
-        StarSystem sys = st.universe.system(st.selectedSystem);
-        return sys != null && st.selectedPlanet == sys.planets().size();
+        int belt = beltRowIndex(st);
+        return belt >= 0 && st.selectedPlanet == belt;
+    }
+
+    /** Row index of a body id inside a system's body list (planets + moons), or -1 when unknown. */
+    public static int rowIndexFor(Universe universe, int systemId, int bodyId) {
+        if (universe == null) {
+            return -1;
+        }
+        StarSystem sys = universe.system(systemId);
+        if (sys == null) {
+            return -1;
+        }
+        int idx = 0;
+        for (Planet primary : sys.planets()) {
+            if (primary.id == bodyId) {
+                return idx;
+            }
+            idx++;
+            for (Planet moon : sys.moonsOf(primary.id)) {
+                if (moon.id == bodyId) {
+                    return idx;
+                }
+                idx++;
+            }
+        }
+        return -1;
     }
 
     /** Host-matching local jump pre-check; null when the route is ready to submit. */
@@ -200,7 +277,7 @@ public final class StarMapScreen {
             }
             int bodies = bodyRowCount(st);
             for (int i = 0; i < bodies; i++) {
-                if (inRect(mx, my, bodyRowRect(i, w, h, s))) {
+                if (inRect(mx, my, bodyRowRect(st, i, w, h, s))) {
                     return HIT_BODY_BASE + i;
                 }
             }
@@ -267,39 +344,68 @@ public final class StarMapScreen {
         font.drawRight(b, selSys.starName + " " + selSys.starClass + "  |  belt " + selSys.belt.name,
                 rightColX(w, h, s) + rightColW(w, h, s), p[1] + 78f * s, 0.2f * s,
                 Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.85f);
-        List<Planet> primaries = selSys.planets();
-        for (int i = 0; i < primaries.size(); i++) {
-            Planet pl = primaries.get(i);
-            float[] r = bodyRowRect(i, w, h, s);
+        // Body rows: each primary planet followed by its moons (selectable jump targets), belt last.
+        int beltRow = beltRowIndex(st);
+        float rowH = bodyRowHeight(st, w, h, s);
+        boolean twoLine = rowH >= 30f * s;
+        float nameScale = twoLine ? 0.27f * s : 0.2f * s;
+        for (int i = 0; i < beltRow; i++) {
+            Planet pl = bodyAt(st, i);
+            if (pl == null) {
+                continue;
+            }
+            boolean moon = pl.kind == Planet.Kind.MOON;
+            float[] r = bodyRowRect(st, i, w, h, s);
             boolean sel = st.selectedPlanet == i;
             boolean cur = st.selectedSystem == st.currentSystem && pl.id == st.currentPlanet;
             b.rect(r[0], r[1], r[2], r[3], sel ? 0.08f : Palette.PANEL[0], sel ? 0.13f : Palette.PANEL[1],
                     sel ? 0.19f : Palette.PANEL[2], 0.85f);
             b.frame(r[0], r[1], r[2], r[3], sel ? 1.8f : 0.9f, sel ? Palette.GOLD[0] : Palette.ACCENT_DIM[0],
                     sel ? Palette.GOLD[1] : Palette.ACCENT_DIM[1], sel ? Palette.GOLD[2] : Palette.ACCENT_DIM[2], sel ? 0.9f : 0.4f);
-            bold.draw(b, (cur ? "> " : "  ") + pl.name.toUpperCase(Locale.ROOT), r[0] + 12f * s, r[1] + 5f * s, 0.27f * s,
-                    cur ? Palette.GREEN[0] : Palette.TEXT[0], cur ? Palette.GREEN[1] : Palette.TEXT[1],
-                    cur ? Palette.GREEN[2] : Palette.TEXT[2], 0.98f);
-            String sub = pl.biome.label + "  |  " + pl.atmosphere.label + "  |  " + pl.hazard.label + "  |  "
-                    + pl.primaryResource().displayName + "  |  " + selSys.moonsOf(pl.id).size() + " moon(s)";
-            font.draw(b, sub, r[0] + 12f * s, r[1] + 25f * s, 0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.88f);
+            String prefix = (cur ? "> " : "  ") + (moon ? "  - " : "");
+            bold.draw(b, prefix + pl.name.toUpperCase(Locale.ROOT), r[0] + 12f * s, r[1] + (twoLine ? 5f : 3f) * s, nameScale,
+                    cur ? Palette.GREEN[0] : (moon ? Palette.ACCENT[0] : Palette.TEXT[0]),
+                    cur ? Palette.GREEN[1] : (moon ? Palette.ACCENT[1] : Palette.TEXT[1]),
+                    cur ? Palette.GREEN[2] : (moon ? Palette.ACCENT[2] : Palette.TEXT[2]), 0.98f);
+            String parentName = "";
+            if (moon) {
+                Planet parent = selSys.body(pl.parentPlanetId);
+                parentName = parent != null ? parent.name : "parent";
+            }
+            if (twoLine) {
+                String sub = (moon ? "MOON of " + parentName + "  |  " : "") + pl.biome.label + "  |  " + pl.atmosphere.label
+                        + "  |  " + pl.hazard.label + "  |  " + pl.primaryResource().displayName
+                        + (moon ? "" : "  |  " + selSys.moonsOf(pl.id).size() + " moon(s)");
+                font.draw(b, sub, r[0] + 12f * s + (moon ? 12f * s : 0f), r[1] + Math.max(22f * s, rowH * 0.56f), 0.18f * s,
+                        Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.88f);
+            } else {
+                String sub = (moon ? "MOON of " + parentName + "  |  " : "") + pl.biome.label + "  |  " + pl.hazard.label
+                        + "  |  " + pl.primaryResource().displayName;
+                font.drawRight(b, sub, r[0] + r[2] - 10f * s, r[1] + 4f * s, 0.16f * s,
+                        Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.88f);
+            }
         }
         // Asteroid belt row.
-        int beltRow = primaries.size();
-        float[] br = bodyRowRect(beltRow, w, h, s);
+        float[] br = bodyRowRect(st, beltRow, w, h, s);
         boolean beltSel = st.selectedPlanet == beltRow;
         b.rect(br[0], br[1], br[2], br[3], beltSel ? 0.08f : Palette.PANEL[0], beltSel ? 0.13f : Palette.PANEL[1],
                 beltSel ? 0.19f : Palette.PANEL[2], 0.85f);
         b.frame(br[0], br[1], br[2], br[3], beltSel ? 1.8f : 0.9f, beltSel ? Palette.GOLD[0] : Palette.ACCENT_DIM[0],
                 beltSel ? Palette.GOLD[1] : Palette.ACCENT_DIM[1], beltSel ? Palette.GOLD[2] : Palette.ACCENT_DIM[2],
                 beltSel ? 0.9f : 0.4f);
-        bold.draw(b, "  " + selSys.belt.name.toUpperCase(Locale.ROOT) + " (ASTEROID BELT)", br[0] + 12f * s, br[1] + 5f * s,
-                0.25f * s, Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.95f);
-        font.draw(b, selSys.belt.asteroidCount + " asteroids  |  " + selSys.belt.flavour, br[0] + 12f * s, br[1] + 24f * s,
-                0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.88f);
+        bold.draw(b, "  " + selSys.belt.name.toUpperCase(Locale.ROOT) + " (ASTEROID BELT)", br[0] + 12f * s,
+                br[1] + (twoLine ? 5f : 3f) * s, twoLine ? 0.25f * s : 0.19f * s,
+                Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.95f);
+        if (twoLine) {
+            font.draw(b, selSys.belt.asteroidCount + " asteroids  |  " + selSys.belt.flavour, br[0] + 12f * s,
+                    br[1] + Math.max(22f * s, rowH * 0.56f), 0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.88f);
+        } else {
+            font.drawRight(b, selSys.belt.asteroidCount + " asteroids", br[0] + br[2] - 10f * s, br[1] + 4f * s, 0.16f * s,
+                    Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.88f);
+        }
 
         // ---- dossier box below body list ----
-        float listBottom = p[1] + 96f * s + (beltRow + 1) * BODY_ROW_H * s + 6f * s;
+        float listBottom = p[1] + 96f * s + (beltRow + 1) * rowH + 6f * s;
         float footerH = 88f * s;
         float dossierH = Math.max(96f * s, p[1] + p[3] - footerH - listBottom - 6f * s);
         float dx = rightColX(w, h, s), dw = rightColW(w, h, s);
@@ -329,19 +435,26 @@ public final class StarMapScreen {
                 ty += 16f * s;
             }
             if (ty + 13f * s <= listBottom + dossierH) {
-                List<Planet> moons = selSys.moonsOf(focus.id);
-                StringBuilder m = new StringBuilder("Moons: ");
-                if (moons.isEmpty()) {
-                    m.append("none");
+                if (focus.kind == Planet.Kind.MOON) {
+                    Planet parent = selSys.body(focus.parentPlanetId);
+                    String orbit = "Moon of " + (parent != null ? parent.name : "?") + "  |  low gravity "
+                            + String.format(Locale.ROOT, "%.2fg", focus.gravity) + "  |  landable";
+                    font.draw(b, orbit, tx, ty, 0.18f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.9f);
                 } else {
-                    for (int i = 0; i < moons.size(); i++) {
-                        if (i > 0) {
-                            m.append(", ");
+                    List<Planet> moons = selSys.moonsOf(focus.id);
+                    StringBuilder m = new StringBuilder("Moons: ");
+                    if (moons.isEmpty()) {
+                        m.append("none");
+                    } else {
+                        for (int i = 0; i < moons.size(); i++) {
+                            if (i > 0) {
+                                m.append(", ");
+                            }
+                            m.append(moons.get(i).name).append(" (").append(moons.get(i).biome.label).append(")");
                         }
-                        m.append(moons.get(i).name).append(" (").append(moons.get(i).biome.label).append(")");
                     }
+                    font.draw(b, m.toString(), tx, ty, 0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
                 }
-                font.draw(b, m.toString(), tx, ty, 0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
             }
         } else {
             bold.draw(b, selSys.belt.name.toUpperCase(Locale.ROOT) + "  -  ASTEROID BELT", tx, ty, 0.27f * s,

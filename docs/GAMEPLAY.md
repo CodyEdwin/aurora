@@ -1,10 +1,21 @@
-# Starfall: Helios Reach — Gameplay (v0.9.0)
+# Starfall: Helios Reach — Gameplay (v1.0.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
 unit tests, the scripted screenshot harness and the live game.
 
 ## Controls (KBM primary, touch secondary)
+- **v1.0 Field Guide & fleet additions:** `F1` (or the tappable GUIDE button — Android on-foot column below CAREER,
+  orbit stack below CAREER) opens the Field Guide overlay from on-foot sandbox or orbit: `W/S` or click a step,
+  `Home`/`End` jump to the first/last step, `Enter` jumps to the current objective, `F1`/`Esc`/CLOSE closes. The
+  on-foot and orbit HUDs show the next objective card at top-centre; completing a step raises a toast. The Career
+  overlay (`K`) gains a sixth **FLEET** tab: `W/S` or click a hull, `Enter` or click SWITCH VESSEL (clicking an
+  already-selected row also switches) submits the host-validated `ship:<id>` command; owners see `[ACTIVE]`, IN
+  ORBIT / PARKED, module count and the hull's stats. Inside a ship interior walk within 2.4 m of a glowing container
+  and press `E` (INTERACT) or tap the bottom prompt to search it; an emptied container turns dim.
+- **Moons & Star Map:** moon rows sit under their parent planet; select a moon with `A/D`/click and `Enter`/`J`/
+  PLOT & JUMP to land there (intra-system route, same rules as planets); moons have their own seeded biome, hazard,
+  gather ring and outpost scope.
 - **v0.9 career additions:** `K` contracts, `N` crew, `T` market, `J` factions & skills, `U` background — from the
   sandbox surface or orbit (tappable Android CAREER button top-left on foot; CAREER [K] button below STAR MAP in
   orbit). In the overlay: `A/D`/`Tab` or click tabs; `W/S` or click rows; `Enter` primary action (choose background,
@@ -100,10 +111,12 @@ walk the owner's deck with replicated pose; the owner stays pilot and can promot
 (`gunner:<id>`, or the passenger presses `F` at the turret console), whose `LMB` volleys are host-validated for
 range, cone, cooldown and WPN power. Reactor pips split across **ENG / WPN / SHD / GRAV** via `1-4`/`Tab`,
 `[`/`]`/`Left/Right` or the tappable `-`/`+` controls, with live readouts in both dashboards; balanced 2/2/2/2 is
-the identity default, extra reactors add reserve pips, and GRAV builds grav-drive charge to READY (actual jumps are
-v0.8.0; v0.9.0 adds credits, backgrounds/traits, faction contract boards, market/fence, contraband checkpoint scans
-with the Shielded Cargo Hold, crew stations, colonist outpost tiers and use-based skills). Known limits are recorded
-in docs/ROADMAP.md.
+the identity default, extra reactors add reserve pips, and GRAV builds grav-drive charge to READY. v0.8.0 added the
+Star Map, grav jumps, frontier planets, moons, asteroid mining and outposts v2; v0.9.0 added credits,
+backgrounds/traits, faction contract boards, market/fence, contraband checkpoint scans with the Shielded Cargo Hold,
+crew stations, colonist outpost tiers and use-based skills; v1.0.0 adds the Field Guide (F1), next-objective HUD
+cards + completion toasts, fleet switching (Career FLEET tab / `ship:<id>`), landable moons and searchable interior
+loot containers (`E` / tappable prompt). Known limits are recorded in docs/ROADMAP.md.
 
 ## v0.5.0 From Scratch — survival crafting, starbases & simple ship assembly — see docs/SANDBOX.md
 The default sandbox is now a survival progression: gather raw resources with `E` at 21 hand-gather nodes around Helios

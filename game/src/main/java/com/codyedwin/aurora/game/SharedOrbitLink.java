@@ -87,6 +87,13 @@ public interface SharedOrbitLink {
         public float contrabandRisk;
         public int tradeCargoUsed, tradeCargoCapacity;
         public String activeContractLine = "";
+        /** v1.0 Field Guide next objective (derived host-side from the shared world). */
+        public String guideTitle = "";
+        public String guideKey = "";
+        public String guideProgress = "";
+        /** v1.0 interior loot: container ids already emptied on the ship the player is inside. */
+        public boolean lootableShip;
+        public final java.util.Set<String> looted = new java.util.LinkedHashSet<>();
     }
 
     /**
@@ -118,6 +125,10 @@ public interface SharedOrbitLink {
     /** Recomputes NPC trader/raider poses and state into {@code out}. */
     default void refreshNpcs(List<NpcView> out) {
         out.clear();
+    }
+
+    /** v1.0: asks the host to search a ship-interior loot container (host validates reach/state). */
+    default void requestLoot(String containerId) {
     }
 
     /** Host-authoritative state of the local player (aboard, crew, interior, nearby guest). */

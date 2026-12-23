@@ -11,13 +11,15 @@ import com.codyedwin.aurora.sandbox.Faction;
 import com.codyedwin.aurora.sandbox.Item;
 import com.codyedwin.aurora.sandbox.Market;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
+import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.sandbox.Skill;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * v0.9 Paths &amp; Paychecks overlay: five tabs (BACKGROUND, CONTRACTS, CREW, MARKET, CAREER)
+ * v0.9 Paths &amp; Paychecks overlay: six tabs (BACKGROUND, CONTRACTS, CREW, MARKET, CAREER, FLEET)
  * with one shared geometry/input model for keyboard, mouse and touch. Every value shown comes from
  * the host-authoritative {@link SandboxWorld}; actions are submitted as host-validated commands by
  * the game layer. Geometry helpers are static and resolution-aware (tested at 1280x720, 1604x720
@@ -29,8 +31,10 @@ public final class CareerScreen {
     public static final int TAB_CREW = 2;
     public static final int TAB_MARKET = 3;
     public static final int TAB_CAREER = 4;
-    public static final int TAB_COUNT = 5;
-    public static final String[] TAB_LABELS = {"BACKGROUND", "CONTRACTS", "CREW", "MARKET", "CAREER"};
+    /** v1.0 fleet roster: owned hulls with an active marker and a host-validated SWITCH action. */
+    public static final int TAB_FLEET = 5;
+    public static final int TAB_COUNT = 6;
+    public static final String[] TAB_LABELS = {"BACKGROUND", "CONTRACTS", "CREW", "MARKET", "CAREER", "FLEET"};
 
     public static final int HIT_NONE = -1;
     public static final int HIT_ROW_BASE = 0;      // 0..39 list row index
@@ -190,12 +194,65 @@ public final class CareerScreen {
         return out;
     }
 
+    /** v1.0 fleet rows: every hull the player owns, ordered by ship id. */
+    public static List<SandboxWorld.Ship> fleetRows(SandboxWorld world, int playerId) {
+        return world == null ? new ArrayList<>() : world.ownedShips(playerId);
+    }
+
+    /** True when this hull is the player's currently selected vessel. */
+    public static boolean isActiveShip(SandboxWorld world, int playerId, SandboxWorld.Ship ship) {
+        if (world == null || ship == null) {
+            return false;
+        }
+        SandboxWorld.Ship active = world.playerShip(playerId);
+        return active != null && active.id == ship.id;
+    }
+
+    /** Compact module tally for fleet rows and the ship detail card (e.g. "COCKPIT ENGINE POWERx2"). */
+    public static String moduleSummary(SandboxWorld.Ship ship) {
+        if (ship == null) {
+            return "";
+        }
+        java.util.EnumMap<ShipModule, Integer> counts = new java.util.EnumMap<>(ShipModule.class);
+        for (ShipModule m : ship.blueprint.cells().values()) {
+            counts.merge(m, 1, Integer::sum);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<ShipModule, Integer> en : counts.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(shipModuleLabel(en.getKey()));
+            if (en.getValue() > 1) {
+                sb.append('x').append(en.getValue());
+            }
+        }
+        return sb.length() == 0 ? "EMPTY HULL" : sb.toString();
+    }
+
+    private static String shipModuleLabel(ShipModule m) {
+        return switch (m) {
+            case COCKPIT -> "COCKPIT";
+            case HULL -> "HULL";
+            case ENGINE -> "ENGINE";
+            case POWER -> "POWER";
+            case THRUSTER -> "THRUSTER";
+            case SHIELD -> "SHIELD";
+            case CANNON -> "CANNON";
+            case CARGO -> "CARGO";
+            case MINER -> "MINER";
+            case GRAV -> "GRAV";
+            case SHIELD_CARGO -> "SHIELD-HOLD";
+        };
+    }
+
     public static int rowCount(SandboxWorld world, int playerId, int tab) {
         return switch (tab) {
             case TAB_BACKGROUND -> Background.values().length;
             case TAB_CONTRACTS -> contractRows(world, playerId).size();
             case TAB_CREW -> crewRows(world, playerId).size();
             case TAB_MARKET -> Market.tradeable().length;
+            case TAB_FLEET -> fleetRows(world, playerId).size();
             default -> 0;
         };
     }
@@ -226,6 +283,7 @@ public final class CareerScreen {
             case TAB_CONTRACTS -> new int[][] {{4}, {2}};
             case TAB_CREW -> new int[][] {{5}, {2}};
             case TAB_MARKET -> new int[][] {{4}, {0}};
+            case TAB_FLEET -> new int[][] {{1}, {0}};
             default -> new int[][] {{0}, {0}};
         };
     }
@@ -253,6 +311,7 @@ public final class CareerScreen {
             case TAB_CONTRACTS -> "CONTRACT BOARD  -  ROTATES IN " + ContractBoard.rotationCountdown(world != null ? world.worldTime : 0f);
             case TAB_CREW -> "CREW ROSTER  -  HIRE & ASSIGN STATIONS";
             case TAB_MARKET -> "OUTPOST MARKET  -  BUY LOW, SELL HIGH, FENCE QUIETLY";
+            case TAB_FLEET -> "FLEET  -  YOUR HULLS (SWITCH ACTIVE VESSEL)";
             default -> "CAREER  -  FACTIONS & SKILLS";
         };
     }
@@ -338,6 +397,7 @@ public final class CareerScreen {
             case TAB_CONTRACTS -> drawContracts(b, bold, font, w, h, s, world, playerId, selected, mx, my, hasPointer, p);
             case TAB_CREW -> drawCrew(b, bold, font, w, h, s, world, playerId, selected, mx, my, hasPointer, p);
             case TAB_MARKET -> drawMarket(b, bold, font, w, h, s, world, playerId, selected, mx, my, hasPointer, p);
+            case TAB_FLEET -> drawFleet(b, bold, font, w, h, s, world, playerId, selected, mx, my, hasPointer, p);
             default -> drawCareer(b, bold, font, w, h, s, world, playerId, p);
         }
 
@@ -682,6 +742,86 @@ public final class CareerScreen {
             };
             drawButton(b, bold, r, labels[i], enabled, hasPointer && inRect(mx, my, r));
         }
+    }
+
+    /** v1.0 fleet tab: owned hulls, active marker, stats and the host-validated SWITCH action. */
+    private static void drawFleet(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s,
+                                  SandboxWorld world, int playerId, int selected, float mx, float my,
+                                  boolean hasPointer, float[] p) {
+        List<SandboxWorld.Ship> ships = fleetRows(world, playerId);
+        for (int i = 0; i < ships.size(); i++) {
+            SandboxWorld.Ship sh = ships.get(i);
+            boolean active = isActiveShip(world, playerId, sh);
+            float[] r = rowRect(TAB_FLEET, i, w, h, s);
+            boolean sel = i == selected;
+            boolean hover = hasPointer && inRect(mx, my, r);
+            float[] col = active ? Palette.GREEN : Palette.ACCENT;
+            b.rect(r[0], r[1], r[2], r[3], sel ? 0.06f : 0.03f, sel ? 0.10f : 0.045f, sel ? 0.13f : 0.06f, 0.92f);
+            b.frame(r[0], r[1], r[2], r[3], sel || hover ? 1.8f : 1f, col[0], col[1], col[2], sel ? 0.95f : 0.32f);
+            bold.draw(b, active ? "[ACTIVE]" : "[HULL]", r[0] + 8f * s, r[1] + 6f * s, 0.21f * s, col[0], col[1], col[2], 0.95f);
+            bold.draw(b, trim(sh.blueprint.name.toUpperCase(Locale.ROOT), 16), r[0] + 88f * s, r[1] + 6f * s, 0.22f * s,
+                    Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.95f);
+            font.draw(b, (sh.inOrbit ? "IN ORBIT" : "PARKED") + "  #" + sh.id, r[0] + 236f * s, r[1] + 8f * s, 0.19f * s,
+                    Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
+            font.drawRight(b, sh.blueprint.moduleCount() + " mods", r[0] + r[2] - 8f * s, r[1] + 8f * s, 0.19f * s,
+                    Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.9f);
+        }
+        float[] d = detailRect(w, h, s);
+        b.rect(d[0], d[1], d[2], d[3], 0.025f, 0.04f, 0.06f, 0.9f);
+        b.frame(d[0], d[1], d[2], d[3], 1f, Palette.ACCENT_DIM[0], Palette.ACCENT_DIM[1], Palette.ACCENT_DIM[2], 0.5f);
+        float tx = d[0] + 14f * s, ty = d[1] + 12f * s;
+        if (ships.isEmpty()) {
+            bold.draw(b, "NO HULLS YET", tx, ty, 0.3f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
+            ty += 32f * s;
+            for (String line : TextUtil.wrap((t, sc) -> font.width(t, sc),
+                    "Craft ship kits at the Field Fabricator [C], then assemble a hull at STARBASE SHIPWORKS [B]. "
+                            + "Disable a raider in orbit and commandeer it to grow your fleet.", 0.21f * s, d[2] - 28f * s)) {
+                font.draw(b, line, tx, ty, 0.21f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.94f);
+                ty += 20f * s;
+            }
+            return;
+        }
+        SandboxWorld.Ship sh = ships.get(Math.max(0, Math.min(ships.size() - 1, selected)));
+        boolean active = isActiveShip(world, playerId, sh);
+        float[] col = active ? Palette.GREEN : Palette.ACCENT;
+        bold.draw(b, trim(sh.blueprint.name.toUpperCase(Locale.ROOT), 26) + (active ? "  -  ACTIVE VESSEL" : "  -  OWNED HULL"),
+                tx, ty, 0.3f * s, col[0], col[1], col[2], 1f);
+        ty += 34f * s;
+        ShipBlueprint.Stats st = sh.blueprint.stats();
+        String stats = String.format(Locale.ROOT, "HULL %.0f  |  SHIELD %.0f  |  SPEED %.0f m/s  |  DPS %.0f  |  CARGO %d  |  JUMP %.0f ly",
+                st.hull, st.shield, st.maxSpeed, st.dps, st.cargo, st.jumpRangeLy);
+        font.draw(b, stats, tx, ty, 0.21f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
+        ty += 28f * s;
+        font.draw(b, "MODULES " + sh.blueprint.moduleCount() + "/" + ShipBlueprint.MAX_MODULES + "  |  "
+                + (sh.blueprint.isValid() ? "FLIGHT READY" : "NOT FLIGHT READY") + "  |  FLEET " + ships.size(),
+                tx, ty, 0.21f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.92f);
+        ty += 26f * s;
+        for (String line : TextUtil.wrap((t, sc) -> font.width(t, sc), moduleSummary(sh), 0.22f * s, d[2] - 28f * s)) {
+            font.draw(b, line, tx, ty, 0.22f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.94f);
+            ty += 22f * s;
+        }
+        ty += 10f * s;
+        String where = active
+                ? "Active vessel: STARBASE SHIPWORKS outfits this hull, the pad launches it and orbit flies it."
+                : (sh.inOrbit
+                ? "In orbit right now. Switching in flight relaunches it beside your current ship; the old hull stays parked."
+                : "Parked. Switching changes which hull you launch, upgrade and fly.");
+        for (String line : TextUtil.wrap((t, sc) -> font.width(t, sc), where, 0.23f * s, d[2] - 28f * s)) {
+            font.draw(b, line, tx, ty, 0.23f * s, Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], 0.95f);
+            ty += 22f * s;
+        }
+        String block = active ? null : world.switchShipBlockReason(playerId, sh.id);
+        if (block != null) {
+            ty += 8f * s;
+            for (String line : TextUtil.wrap((t, sc) -> font.width(t, sc), "CANNOT SWITCH: " + block.toUpperCase(Locale.ROOT),
+                    0.22f * s, d[2] - 28f * s)) {
+                font.draw(b, line, tx, ty, 0.22f * s, Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.95f);
+                ty += 21f * s;
+            }
+        }
+        float[] btn = actionRect(0, 0, 1, w, h, s);
+        drawButton(b, bold, btn, active ? "ACTIVE VESSEL" : "SWITCH VESSEL [ENTER]", !active && block == null,
+                hasPointer && inRect(mx, my, btn), active);
     }
 
     private static void drawCareer(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s,

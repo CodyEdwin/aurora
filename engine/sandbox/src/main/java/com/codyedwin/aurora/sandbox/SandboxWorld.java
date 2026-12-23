@@ -54,6 +54,8 @@ public final class SandboxWorld {
         public final Set<String> crafted = new LinkedHashSet<>();
         /** v0.9 Paths &amp; Paychecks career: background, credits, reputation, skills, contracts, crew. */
         public final CareerState career = new CareerState();
+        /** v1.0 Field Guide lifetime action counters (optional V| snapshot row; legacy saves derive defaults). */
+        public int gathered, launched, mined, jumped, traded, commandeered;
 
         public int countItem(Item item) {
             return items.getOrDefault(item, 0);
@@ -158,6 +160,8 @@ public final class SandboxWorld {
         public float miningCooldown;
         /** Raw ore hauled in the ship hold since the last outpost unload. */
         public final Map<Item, Integer> cargo = new EnumMap<>(Item.class);
+        /** v1.0 interior loot: container ids already emptied on this hull (optional L| snapshot row). */
+        public final Set<String> looted = new LinkedHashSet<>();
 
         public int cargoUsed() {
             int n = 0;
@@ -556,6 +560,7 @@ public final class SandboxWorld {
         // Hostile worlds thin the hand-gather yield by their hazard severity (min 1).
         int yield = Math.max(1, Math.round(GatherNode.YIELD * (1f - planet.hazard.severity)));
         p.addItem(node.item, yield);
+        p.gathered++;
         if (p.systemId == 0 && p.planetId == 0) {
             gatherCooldowns.put(nodeId, GatherNode.RESPAWN_SECONDS);
         } else {
@@ -866,6 +871,7 @@ public final class SandboxWorld {
                 }
             }
         }
+        p.jumped++;
         log.add("jump:" + playerId + ":" + systemId + ":" + planetId + ":" + time);
         return true;
     }
@@ -1007,6 +1013,7 @@ public final class SandboxWorld {
         }
         int miners = Math.max(1, ship.blueprint.count(ShipModule.MINER));
         ship.miningCooldown = Math.max(0.35f, MINE_COOLDOWN / miners);
+        p.mined++;
         log.add("mine:" + playerId + ":" + asteroidId + ":" + item.id() + ":" + amount);
         return true;
     }
@@ -1535,6 +1542,173 @@ public final class SandboxWorld {
         return null;
     }
 
+    // ------------------------------------------------------------------ v1.0 fleet roster & switching
+
+    /** Every hull owned by the player, ordered by ship id (fleet tab + switch validation). */
+    public List<Ship> ownedShips(int playerId) {
+        List<Ship> out = new ArrayList<>();
+        for (Ship s : ships.values()) {
+            if (s.ownerId == playerId) {
+                out.add(s);
+            }
+        }
+        out.sort((a, b) -> Integer.compare(a.id, b.id));
+        return out;
+    }
+
+    /** Plain-language reason a fleet switch cannot happen, or null when the switch is valid. */
+    public String switchShipBlockReason(int playerId, int shipId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        Ship target = ships.get(shipId);
+        if (target == null || target.ownerId != playerId) {
+            return "That hull is not yours";
+        }
+        Ship current = playerShip(playerId);
+        if (current != null && current.id == target.id) {
+            return "Already the active vessel";
+        }
+        if (p.aboardShipId != 0 && (current == null || p.aboardShipId != current.id)) {
+            return "Step off the other vessel first";
+        }
+        if (p.interior) {
+            return "Return to the pilot seat or step outside first";
+        }
+        if (current != null && current.inOrbit && p.seat != Seat.PILOT) {
+            return "Take the pilot seat to swap hulls in orbit";
+        }
+        if (current != null && current.inOrbit
+                && (target.systemId != p.systemId || target.planetId != p.planetId)) {
+            return "That hull is parked in another system";
+        }
+        return null;
+    }
+
+    /**
+     * v1.0 host-validated fleet switch: makes another owned hull the active vessel. In orbit the
+     * target relaunches beside the current ship and the old hull stays parked in orbit (throttle 0);
+     * on foot the active hull simply changes, and {@code ship:<id>} submits the same request.
+     */
+    public boolean switchShip(int playerId, int shipId) {
+        if (switchShipBlockReason(playerId, shipId) != null) {
+            return false;
+        }
+        Player p = players.get(playerId);
+        Ship target = ships.get(shipId);
+        Ship current = playerShip(playerId);
+        if (p == null || target == null) {
+            return false;
+        }
+        if (current != null && current.inOrbit && p.seat == Seat.PILOT) {
+            current.throttle = 0f;
+            target.systemId = p.systemId;
+            target.planetId = p.planetId;
+            target.x = current.x + 26f;
+            target.y = current.y + 4f;
+            target.z = current.z + 26f;
+            target.yawDeg = current.yawDeg;
+            target.pitchDeg = 0f;
+            target.rollDeg = 0f;
+            target.throttle = 0.15f;
+            target.inOrbit = true;
+            target.gunnerCooldown = 0f;
+            p.activeShipId = target.id;
+            p.aboardShipId = target.id;
+            p.seat = Seat.PILOT;
+            p.interior = false;
+        } else {
+            p.activeShipId = target.id;
+            p.aboardShipId = 0;
+            p.seat = Seat.NONE;
+            p.interior = false;
+        }
+        log.add("ship:" + playerId + ":" + target.id);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ v1.0 interior loot containers
+
+    /** Layout of the ship the player is currently inside (own active ship or another player's hull). */
+    private Ship interiorShip(int playerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return null;
+        }
+        Ship own = playerShip(playerId);
+        int aboardId = p.aboardShipId != 0 ? p.aboardShipId : (own != null && own.inOrbit ? own.id : 0);
+        if (aboardId <= 0) {
+            return null;
+        }
+        Ship ship = ships.get(aboardId);
+        if (ship == null) {
+            return null;
+        }
+        if (p.aboardShipId != 0 && p.aboardShipId != ship.id) {
+            return null;
+        }
+        return ship;
+    }
+
+    /** Plain-language reason a container cannot be opened, or null when it is in reach and unopened. */
+    public String lootBlockReason(int playerId, String containerId) {
+        Player p = players.get(playerId);
+        if (p == null) {
+            return "Not in world";
+        }
+        if (!p.interior) {
+            return "Step inside the ship to search containers";
+        }
+        Ship ship = interiorShip(playerId);
+        if (ship == null) {
+            return "Board a ship first";
+        }
+        ShipInteriorLayout layout = ShipInteriorLayout.fromBlueprint(ship.blueprint);
+        ShipLoot.ContainerKind kind = ShipLoot.find(layout, containerId);
+        if (kind == null) {
+            return "No such container on this ship";
+        }
+        if (ship.looted.contains(kind.id)) {
+            return "Already emptied";
+        }
+        if (ShipLoot.distanceTo(kind, p.interiorX, p.interiorZ) > ShipLoot.REACH) {
+            return "Move closer to the " + kind.label.toLowerCase(java.util.Locale.ROOT);
+        }
+        return null;
+    }
+
+    /**
+     * Host-validated container search: grants the container's deterministic contents once, marks
+     * it looted on the ship and logs the action. Clients submit the same request as {@code loot:<id>}.
+     */
+    public boolean lootContainer(int playerId, String containerId) {
+        String block = lootBlockReason(playerId, containerId);
+        if (block != null) {
+            return false;
+        }
+        Player p = players.get(playerId);
+        Ship ship = interiorShip(playerId);
+        if (p == null || ship == null) {
+            return false;
+        }
+        ShipInteriorLayout layout = ShipInteriorLayout.fromBlueprint(ship.blueprint);
+        ShipLoot.ContainerKind kind = ShipLoot.find(layout, containerId);
+        if (kind == null) {
+            return false;
+        }
+        List<ShipLoot.LootItem> loot = ShipLoot.items(ship.blueprint, ship.id, kind);
+        if (loot.isEmpty()) {
+            return false;
+        }
+        for (ShipLoot.LootItem li : loot) {
+            p.addItem(li.item, li.count);
+        }
+        ship.looted.add(kind.id);
+        log.add("loot:" + playerId + ":" + ship.id + ":" + kind.id);
+        return true;
+    }
+
     /** Applies a host command string (also used by the net command channel). Returns true if accepted. */
     public boolean applyCommand(int playerId, String cmd) {
         if (cmd == null) {
@@ -1710,6 +1884,7 @@ public final class SandboxWorld {
                 p.aboardShipId = ship.id;
                 p.seat = Seat.PILOT;
                 p.interior = false;
+                p.launched = Math.max(1, p.launched);
                 return true;
             } catch (NumberFormatException e) {
                 return false;
@@ -1825,6 +2000,16 @@ public final class SandboxWorld {
             } catch (NumberFormatException e) {
                 return false;
             }
+        }
+        if (cmd.startsWith("ship:")) {
+            try {
+                return switchShip(playerId, Integer.parseInt(cmd.substring(5).trim()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("loot:")) {
+            return lootContainer(playerId, cmd.substring(5).trim());
         }
         if (cmd.startsWith("jump:")) {
             String[] q = cmd.substring(5).split(",");
@@ -2284,6 +2469,7 @@ public final class SandboxWorld {
         }
         p.career.spend((int) total);
         p.addItem(item, count);
+        p.traded++;
         addSkillXp(playerId, Skill.TRADE, 2);
         log.add("buy:" + playerId + ":" + item.id() + ":" + count + ":" + total);
         return true;
@@ -2302,6 +2488,7 @@ public final class SandboxWorld {
         }
         p.removeItem(item, count);
         p.career.earn((int) total);
+        p.traded++;
         addSkillXp(playerId, Skill.TRADE, 6);
         addReputation(playerId, Faction.FREE_TRADERS, 1);
         progressContracts(playerId, "trade_units", count);
@@ -3119,6 +3306,7 @@ public final class SandboxWorld {
         if (offer == null || !offer.apply(p)) {
             return false;
         }
+        p.traded++;
         log.add("trade:" + playerId + ":" + npcId + ":" + offer.id());
         return true;
     }
@@ -3165,6 +3353,7 @@ public final class SandboxWorld {
         addSkillXp(playerId, Skill.COMBAT, 10);
         addReputation(playerId, Faction.BLACKWAKE, 2);
         progressContracts(playerId, "bounty_kills", 1); // board & capture bonus
+        p.commandeered++;
         log.add("commandeer:" + playerId + ":" + npcId + ":" + captured.id);
         return true;
     }
@@ -3343,6 +3532,9 @@ public final class SandboxWorld {
             if (!p.crafted.isEmpty()) {
                 sb.append("C|").append(p.id).append('|').append(String.join(",", p.crafted)).append('\n');
             }
+            sb.append("V|").append(p.id).append('|').append(p.gathered).append('|').append(p.launched)
+                    .append('|').append(p.mined).append('|').append(p.jumped).append('|').append(p.traded)
+                    .append('|').append(p.commandeered).append('\n');
             appendCareerRows(sb, p);
         }
         for (Structure st : structures.values()) {
@@ -3410,6 +3602,9 @@ public final class SandboxWorld {
                     .append(s.gravCharge).append('|').append(s.jumpCooldown).append('|').append(s.miningCooldown).append('\n');
             ShipPower power = s.power();
             sb.append("W|").append(s.id).append('|').append(power.serialize()).append('\n');
+            if (!s.looted.isEmpty()) {
+                sb.append("L|").append(s.id).append('|').append(String.join(",", s.looted)).append('\n');
+            }
             if (!s.cargo.isEmpty()) {
                 StringBuilder c = new StringBuilder();
                 for (Map.Entry<Item, Integer> en : s.cargo.entrySet()) {
@@ -3496,6 +3691,8 @@ public final class SandboxWorld {
             return w;
         }
         boolean header = false;
+        java.util.Map<Integer, int[]> guideRows = new LinkedHashMap<>();
+        java.util.Map<Integer, Set<String>> lootRows = new LinkedHashMap<>();
         for (String line : text.split("\n")) {
             line = line.trim();
             if (line.isEmpty()) {
@@ -3570,6 +3767,17 @@ public final class SandboxWorld {
                         int cap = ShipPower.capacityFor(s.blueprint.stats());
                         s.power = ShipPower.parse(p[2], cap);
                     }
+                } else if (line.startsWith("L|")) {
+                    // v1.0 optional loot rows: L|shipId|containerId,containerId (legacy saves have none).
+                    String[] p = line.split("\\|", 3);
+                    if (p.length >= 3 && !p[2].isEmpty()) {
+                        Set<String> ids = lootRows.computeIfAbsent(Integer.parseInt(p[1].trim()), k -> new LinkedHashSet<>());
+                        for (String id : p[2].split(",")) {
+                            if (!id.trim().isEmpty()) {
+                                ids.add(id.trim());
+                            }
+                        }
+                    }
                 } else if (line.startsWith("I|")) {
                     String[] p = line.split("\\|", 3);
                     Player pl = w.players.get(Integer.parseInt(p[1]));
@@ -3594,6 +3802,16 @@ public final class SandboxWorld {
                                 pl.crafted.add(id);
                             }
                         }
+                    }
+                } else if (line.startsWith("V|")) {
+                    // v1.0 Field Guide lifetime counters: V|player|gathered|launched|mined|jumped|traded|commandeered
+                    String[] p = line.split("\\|", 8);
+                    if (p.length >= 8) {
+                        int[] vals = new int[6];
+                        for (int i = 0; i < 6; i++) {
+                            vals[i] = Math.max(0, Integer.parseInt(p[i + 2].trim()));
+                        }
+                        guideRows.put(Integer.parseInt(p[1].trim()), vals);
                     }
                 } else if (line.startsWith("T|")) {
                     String[] p = line.split("\\|");
@@ -3938,6 +4156,69 @@ public final class SandboxWorld {
             }
             s.gunnerCooldown = 0f;
         }
+        // v1.0 interior loot: apply L| rows to loaded hulls (legacy saves default to unopened).
+        for (Map.Entry<Integer, Set<String>> en : lootRows.entrySet()) {
+            Ship s = w.ships.get(en.getKey());
+            if (s != null) {
+                s.looted.addAll(en.getValue());
+            }
+        }
+        // v1.0 Field Guide counters: apply V| rows; legacy v0.3-v0.9 saves derive sensible defaults.
+        for (Player p : w.players.values()) {
+            int[] vals = guideRows.get(p.id);
+            if (vals != null) {
+                p.gathered = vals[0];
+                p.launched = vals[1];
+                p.mined = vals[2];
+                p.jumped = vals[3];
+                p.traded = vals[4];
+                p.commandeered = vals[5];
+            } else {
+                applyLegacyGuideDefaults(w, p);
+            }
+        }
         return w;
+    }
+
+    /** Derives Field Guide lifetime counters for snapshots written before v1.0 (no V| row). */
+    private static void applyLegacyGuideDefaults(SandboxWorld w, Player p) {
+        if (p.gathered == 0) {
+            for (Item it : p.items.keySet()) {
+                if (it != null && it.category == Item.Category.RAW && p.countItem(it) > 0) {
+                    p.gathered = 1;
+                    break;
+                }
+            }
+            if (p.gathered == 0 && !p.crafted.isEmpty()) {
+                p.gathered = 1;
+            }
+        }
+        int owned = 0;
+        for (Ship s : w.ships.values()) {
+            if (s.ownerId != p.id) {
+                continue;
+            }
+            owned++;
+            if (s.inOrbit && p.launched == 0) {
+                p.launched = 1;
+            }
+            if (p.mined == 0) {
+                for (Item it : s.cargo.keySet()) {
+                    if (it != null && it.category == Item.Category.RAW && s.cargo.getOrDefault(it, 0) > 0) {
+                        p.mined = 1;
+                        break;
+                    }
+                }
+            }
+        }
+        if (p.launched == 0 && (p.systemId != 0 || p.planetId != 0)) {
+            p.launched = 1;
+        }
+        if (p.jumped == 0 && (p.systemId != 0 || p.planetId != 0)) {
+            p.jumped = 1;
+        }
+        if (p.commandeered == 0 && owned > 1) {
+            p.commandeered = 1;
+        }
     }
 }

@@ -4,49 +4,48 @@
 **Starfall: Helios Reach** — a Starfield-inspired **multiplayer sandbox** set on the alien frontier world *Vesper*.
 Host a shared world, invite friends with a join code, mine resources, build modular ships and fly them into orbit.
 
-> **v0.9.0 — Paths & Paychecks: credits, backgrounds, contracts, factions, crew and use-based skills.**
-> - **Backgrounds & traits at start:** six origins — Bounty Hunter, Smuggler, Explorer, Trader, Pirate and Colonist —
->   each with starting credits/items, faction standing, a skill head start and persistent modifiers (bounty bonus,
->   scanner stealth, survey yield, trade margins/cargo, raid loot, outpost storage/wages). Chosen once at start
->   selection and persisted in saves.
-> - **Credits & outpost market:** legal trade goods (Reactor Coolant, Med Vials) have deterministic per-location
->   price factors so buying low at one settlement and selling high at another pays; cargo capacity (base + ship bays
->   + Trader/Quartermaster bonuses) is enforced; survey data sells at the Free Traders board. All mutations are
->   host-validated commands and credits never go negative.
-> - **Faction contract boards:** automatic contract boards at every outpost/station rotate every 10 minutes of host
->   world time and post six archetypes — Bounty (raider kills, surface bounties, board/capture bonus), Smuggle
->   (craft/acquire contraband, pass checkpoints, fence), Survey (scan worlds, sell data), Trade (buy low/sell high),
->   Raid (raid NPC trader haulers, fence loot) and Colony (build, upgrade, hire). Accept up to three, track progress,
->   claim credits + reputation + items, or abandon for a reputation hit.
-> - **Smuggling:** Glow Spice and Uncut Stims are Fabricator-crafted contraband; the new **Shielded Cargo Hold**
->   ship module (`SHIELD_CARGO`, kit + recipe + `ship_shield_cargo.glb`) cuts checkpoint detection risk by 55%.
->   Landing at an outpost (or pressing CHECKPOINT) runs a deterministic scanner: caught smugglers are fined 40 cr per
->   unit, lose the contraband and Authority standing; clean passes build Smuggling skill.
-> - **Factions, questlines & reputation:** Helios Authority, Free Traders Union and Blackwake Syndicate track
->   reputation −100..100 with tiers (Hostile boards lock, Wary, Neutral, Respected, Allied), price favour and two
->   one-time questline outcomes per faction at 30 and 70 standing.
-> - **Crew & stations:** hire up to four (five with tier-2 outpost crew quarters) from rotating outpost recruits,
->   assign them to Gunner (+8% gun damage/level), Engineer (+6% outpost output/level), Quartermaster (+2 cargo and
->   +4% sales/level) or Surveyor (+6% survey data sales/level, +1 scan data at Lv2+). Wages are charged every 60 s;
->   unpaid hands walk out.
-> - **Use-based skills:** Combat, Trade, Survey, Smuggling, Engineering and Piloting gain XP from doing (bounties,
->   raids, kills, trades, scans, fencing, building/upgrading, jumping) and rank 0–4 for passive bonuses.
-> - **Colonist outposts:** upgrade an owned outpost through three tiers (+40 storage per tier, +10% output per tier,
->   extra crew berth at tier 2) to amplify extractors and cargo links.
-> - **Screens & HUD:** one `CareerScreen` overlay with BACKGROUND / CONTRACTS / CREW / MARKET / CAREER tabs shared by
->   keyboard, mouse and touch; hotkeys `K` contracts, `N` crew, `T` market, `J` factions & skills, `U` background.
->   Sandbox and orbit (chase + cockpit) HUDs show credits, path, cargo, contraband scan risk and active contracts;
->   Android gets a CAREER button and orbit HUD gets a CAREER [K] button. Checkpoint results pop as a scan banner.
-> - **Multiplayer:** credits, backgrounds, contracts, scan outcomes, crew, skills and the rotating board stay
->   host-authoritative and replicate through optional `time=/E|/F|/Y|/Q|/H|` snapshot rows; v0.3–v0.8 saves load with
->   Trader defaults (0 credits, empty crew/log). Relay e2e tests cover background selection, contracts, fencing,
->   crew assignment, checkpoint outcomes, tamper rejection and epoch sync.
-> - **Still here from v0.1–v0.8:** survival crafting, STARBASE SHIPWORKS (10 cards), procedural frontier universe,
->   Star Map & grav jumps, asteroid mining, outposts v2, first-person cockpit (`V`), walk-around ship interiors (`F`),
->   docking/boarding/barter/commandeering, multi-crew gunner seats, reactor power allocation, and relay/LAN/direct P2P.
-> - **Roadmap:** [docs/ROADMAP.md](docs/ROADMAP.md) — v0.9.0 Paths & Paychecks shipped; next up community & polish.
+> **v1.0.0 — A Living Universe: Field Guide onboarding, fleet switching, landable moons and interior loot.**
+> - **Field Guide / First Flight (`FieldGuide`, `FieldGuideScreen`):** one place that teaches the whole journey.
+>   Four chapters and 13 ordered steps run from choosing a background, gathering and placing a Field Fabricator,
+>   through ship assembly, launch, asteroid mining, grav jumps and surveying, to trading, contracts, commandeering a
+>   raider and hiring crew/upgrading an outpost. Every completion test is derived from real host-authoritative
+>   `SandboxWorld` state (lifetime action counters in an optional `V|` snapshot row, legacy saves derive defaults).
+>   Open the overlay with `F1` or the tappable **GUIDE [F1]** button on foot and in orbit: chapter checklist with
+>   completion boxes and counts, progress bar, selected-objective card (title, wrapped hint, key chip) and a
+>   12-row controls cheat-sheet — keyboard, mouse and touch share one geometry model tested at 1280×720,
+>   1604×720 and 1920×1080.
+> - **Next-objective HUD + completion toast:** `SandboxHud` and `OrbitHud` show a compact top-centre next-objective
+>   card (title, step count, key hint) fed from host state, never overlapping existing HUD controls. Completing a
+>   step in play raises a transient "FIELD GUIDE: …" banner (final step: "FIRST FLIGHT COMPLETE").
+> - **Fleet roster & switching:** `SandboxWorld.ownedShips`, `switchShipBlockReason`, `switchShip` and the
+>   host-validated `ship:<id>` command let you switch between every hull you own. In orbit the selected hull
+>   relaunches beside your current ship while the old hull stays parked; on foot it becomes the hull STARBASE
+>   SHIPWORKS outfits, the pad launches and orbit flies. The `CareerScreen` gains a sixth **FLEET** tab with an
+>   active marker, state/module summary, stats card, cannot-switch reason and a SWITCH VESSEL action (keyboard,
+>   mouse and touch), replicated through existing `A|`/`S|` rows.
+> - **Landable moons:** the Star Map now nests every moon under its parent planet as its own selectable destination
+>   (before the asteroid belt), with dossiers, low-gravity/landable copy and host-validated moon jumps. Moons use
+>   their seeded surface profiles, hazard-thinned gather rings and planet/moon-scoped outposts — the v0.8 deferral
+>   is closed. Rows compact automatically for systems with many bodies.
+> - **Searchable interior loot:** deterministic containers in ship interiors — Pilot's Case, Crew Locker, Cargo
+>   Crate and Engineering Toolbox (only when the room exists) — with contents seeded by blueprint name, ship id and
+>   container kind. Walk up, press `E`/INTERACT or tap the prompt to search: the host validates aboard/interior/reach
+>   and single use via `loot:<containerId>`, grants the items once and marks the container empty. Unopened
+>   containers glow in their room accent, opened ones dim; looted ids replicate in `LocalState` and persist in an
+>   optional `L|` snapshot row (legacy saves load with everything unopened).
+> - **Everything from v0.1–v0.9 is still here:** survival crafting (38 items, 32 recipes, 11 ship modules), STARBASE
+>   SHIPWORKS, procedural frontier universe (3–5 systems with planets, moons, belts), grav jumps, asteroid mining,
+>   outposts v2, first-person cockpit (`V`), walk-around interiors (`F`), docking/boarding/barter/commandeering,
+>   multi-crew gunner seats, reactor power allocation, backgrounds/traits, credits & market, contract boards,
+>   factions & questlines, contraband scans + Shielded Cargo Hold, crew stations, use-based skills and colonist
+>   outpost tiers, plus relay/LAN/direct P2P host-authoritative multiplayer.
+> - **By the numbers:** 185 JUnit tests, 25/25 GLES shader checks, 44-image deterministic gallery, version 1.0.0 /
+>   versionCode 11.
+> - **Roadmap:** [docs/ROADMAP.md](docs/ROADMAP.md) — v1.0.0 A Living Universe shipped; community & polish horizon
+>   (relay server browser, room passwords/TLS, snapshot deltas, authored assets, TAA, clustered lights, ASTC, moddable
+>   data files, per-rig extractor selection, NPC traffic AI) is recorded under "What v1.0.0 is" and v1.0.0+.
 >
-> See [docs/SANDBOX.md](docs/SANDBOX.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
+> See [docs/SANDBOX.md](docs/SANDBOX.md), [docs/GAMEPLAY.md](docs/GAMEPLAY.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Starfall: Helios Reach — Helios Outpost sandbox with crew HUD](docs/screenshots/game_sandbox.png)
 
@@ -63,10 +62,12 @@ Host a shared world, invite friends with a join code, mine resources, build modu
 | ![](docs/screenshots/game_background_select.png) Choose your background at start selection (v0.9) | ![](docs/screenshots/game_career.png) Contract board, progress & rewards (v0.9) |
 | ![](docs/screenshots/game_career_skills.png) Faction reputation, questlines & use-based skills (v0.9) | ![](docs/screenshots/game_crew.png) Crew roster, stations & hiring (v0.9) |
 | ![](docs/screenshots/game_market.png) Outpost market — buy low, sell high, fence (v0.9) | ![](docs/screenshots/game_contraband_scan.png) Checkpoint scan caught contraband (v0.9) |
+| ![](docs/screenshots/game_field_guide.png) Field Guide — chapters, objectives & controls cheat-sheet (v1.0) | ![](docs/screenshots/game_fleet.png) FLEET tab — owned hulls & host-validated switching (v1.0) |
+| ![](docs/screenshots/game_interior_loot.png) Cargo hold loot container + search prompt (v1.0) | ![](docs/screenshots/game_star_map_moon.png) Star Map with a landable moon destination (v1.0) |
 | ![](docs/screenshots/game_hud.png) On-foot HUD (single-player legacy) | ![](docs/screenshots/outpost.png) Helios Outpost vista |
 
 All screenshots are real frames rendered by the engine through Mesa llvmpipe at 1280×720 — no mockups. The full
-40-image gallery (8 world vistas + legacy gameplay/menus + sandbox/crafting/shipworks/lobbies/orbit/cockpit/interior/dock/power + v0.8 star map/jump/mining/frontier surface/outpost v2 + v0.9 background select/career/skills/crew/market/contraband scan/colonist outpost) lives in `docs/screenshots/`.
+44-image gallery (8 world vistas + legacy gameplay/menus + sandbox/crafting/shipworks/lobbies/orbit/cockpit/interior/dock/power + v0.8 star map/jump/mining/frontier surface/outpost v2 + v0.9 background select/career/skills/crew/market/contraband scan/colonist outpost + v1.0 field guide/fleet/interior loot/moon star map) lives in `docs/screenshots/`.
 
 ## Play it
 
@@ -94,12 +95,13 @@ lists hosts automatically via UDP LAN discovery; direct `ip:port` remains availa
 | Context | Controls |
 | --- | --- |
 | Main menu | `W/S` or mouse hover + `Enter`/click; touch supported; CONTINUE SANDBOX applies outpost catch-up from save age |
-| On foot (sandbox) | `WASD` move · mouse look · `LMB` fire · `RMB` ADS · `R` reload · `F` charged shot · `E` interact/gather/launch · `Space` jump · `X` dash · `Shift` sprint · `Q` scanner · `V` collect outpost storage · `Tab` inventory |
-| Sandbox survival | `E` gather at glowing nodes (planet-specific ring) · `C` Field Fabricator (craft + place Extractor/Cargo Link/etc.) · `B` STARBASE SHIPWORKS · `V` collect base storage · `G` toolgun · `K` Career/contracts · `N` Crew · `T` Market · `J` Factions & skills · `U` Background · `Enter` chat · `Esc` pause menu |
-| Career overlay | `A/D` / `Tab` / click tabs · `W/S` / click rows · `Enter` primary action (choose path / accept / claim / hire / sell or fence) · Contracts: `R` abandon, `Z` survey, `B` surface bounty, `O` upgrade outpost, `P` checkpoint · Crew: `0-4` assign station, `F` fire · Market: `B` buy 1, `Enter` sell 1, `F` fence 1, `Y` sell survey data · `Esc` close |
+| On foot (sandbox) | `WASD` move · mouse look · `LMB` fire · `RMB` ADS · `R` reload · `F` charged shot · `E` interact/gather/launch · `Space` jump · `X` dash · `Shift` sprint · `Q` scanner · `V` collect outpost storage · `Tab` inventory · `F1` Field Guide |
+| Sandbox survival | `E` gather at glowing nodes (planet-specific ring) · `C` Field Fabricator (craft + place Extractor/Cargo Link/etc.) · `B` STARBASE SHIPWORKS · `V` collect base storage · `G` toolgun · `K` Career/contracts · `N` Crew · `T` Market · `J` Factions & skills · `U` Background · `F1` Field Guide (Android: CRAFT / SHIPWORKS / COLLECT / CAREER / GUIDE buttons top-left) · `Enter` chat · `Esc` pause menu |
+| Career overlay | `A/D` / `Tab` / click tabs · `W/S` / click rows · `Enter` primary action (choose path / accept / claim / hire / sell or fence / switch hull on FLEET) · Contracts: `R` abandon, `Z` survey, `B` surface bounty, `O` upgrade outpost, `P` checkpoint · Crew: `0-4` assign station, `F` fire · Market: `B` buy 1, `Enter` sell 1, `F` fence 1, `Y` sell survey data · Fleet: select a hull + `Enter` / click SWITCH VESSEL · `Esc` close |
+| Field Guide overlay | `F1` / GUIDE button opens from on-foot sandbox or orbit · `W/S` or click a step · `Home`/`End` jump to first/last · `Enter` jump to current objective · `F1`/`Esc` or CLOSE closes |
 | Field Fabricator | `W/S` select recipe · `A/D` / `Tab` switch tab · `Enter` / click CRAFT · `P` / click PLACE structure · `C`/`Esc` close |
 | STARBASE SHIPWORKS | `W/S` select system · `1-9`/`0` jump to system (includes SHIELDED CARGO) · `Enter` / click INSTALL · `C` open crafting · `B`/`Esc` close |
-| Vesper / Frontier Orbit | mouse steer · `W/S` throttle · `A/D` roll · `Shift` boost · `LMB` pulse cannons · `X` / touch MINE ship mining laser at belt asteroids · `M` / tappable STAR MAP (systems, planets, scan/survey, route, PLOT & JUMP) · `V` toggle first-person cockpit / chase view · `F` leave/return to pilot seat (walk interiors) · `E` dock at beacon / open ship dock panel / land on current planet · `1-4` select reactor channel · `Tab` cycle · `[`/`]` or `Left/Right` adjust pips · dock panel `B` board/come aboard, `T` trade, `C` commandeer, `I` invite crew, `L` leave ship · `Esc` return to surface · `K/N/T/J/U` open Career overlay (Android: stick + FIRE/BOOST/DOCK/THR ±/ROLL + MINE buttons, tappable CHASE/COCKPIT, INTERIOR, STAR MAP, CAREER buttons) |
+| Vesper / Frontier Orbit | mouse steer · `W/S` throttle · `A/D` roll · `Shift` boost · `LMB` pulse cannons · `X` / touch MINE ship mining laser at belt asteroids · `M` / tappable STAR MAP (systems, planets & moons, scan/survey, route, PLOT & JUMP) · `V` toggle first-person cockpit / chase view · `F` leave/return to pilot seat (walk interiors) · in the interior walk to a glowing container and press `E` / tap the prompt to search it · `E` dock at beacon / open ship dock panel / land on current planet · `1-4` select reactor channel · `Tab` cycle · `[`/`]` or `Left/Right` adjust pips · dock panel `B` board/come aboard, `T` trade, `C` commandeer, `I` invite crew, `L` leave ship · `Esc` return to surface · `F1` Field Guide · `K/N/T/J/U` open Career overlay (FLEET tab switches owned hulls) (Android: stick + FIRE/BOOST/DOCK/THR ±/ROLL + MINE buttons, tappable CHASE/COCKPIT, INTERIOR, STAR MAP, CAREER, GUIDE buttons) |
 | Pause menu | Resume / `GRAPHICS: <preset>` live cycle (`Enter`/click, `Left/Right`) / Save snapshot / Quit to title |
 | Lobbies | Host: `C` creative↔survival · `R` new code · `L` load `saves/sandbox_slot1.txt` · `Enter` start · `Esc` back. Join: type code, `W/S` LAN list, `Enter` join. Direct: `Tab` field, `Enter` connect |
 
@@ -122,28 +124,34 @@ buttons. Hardware keyboard + mouse remain primary.
 | **Living Ship (`game`, `engine:sandbox`, `engine:ui`, `engine:gameplay`)** | `ShipInteriorLayout` rooms/doorways/walls/consoles/windows/flavour derived from the blueprint + `InteriorWalker` collision walker; `InteriorScene` hull-panel deck with window cut-outs (space visible outside), stations, crew avatars and accent lights; `OrbitSession` interior mode (chase/cockpit, coasting ship, F toggle), dock panel (player ships + NPC traders/raiders, board/come aboard/invite/trade/commandeer/leave), gunner seat + host-validated volleys, active-ship relaunch on commandeer; `ShipPower` ENG/WPN/SHD/GRAV allocation with identity default + grav charge; `TradeOffer` barter; `NpcShip` traders/raiders; snapshot `A\|/W\|/N\|` rows (legacy compatible) and host-validated commands; `OrbitHud` power widget, dock panel, interior overlay, crew manifest |
 | **Cockpit view (`game`, `engine:ui`, `tools:assetgen`)** | `UiGen` procedural 1600x720 RGBA canopy frame + instrument wells (`cockpit_frame.png`), `Content.uiTexture`, `OrbitScene` hide-local-hull flag, `OrbitHud.renderCockpit` live gauges/radar/brackets/warnings/view button, `OrbitSession` cockpit camera (seat offset, damping, FOV kick, shake/bob) + remembered `V` toggle, Android tappable view button, `orbit_cockpit` harness shot |
 | **Crafting UI, Shipworks & Orbit (`game`)** | `CraftingScreen` (FIELD FABRICATOR tabs/cards/detail/CRAFT/PLACE) with `StarfallGame` state `CRAFTING`, E-gather interaction + HUD prompt/markers/SUPPLIES, Android CRAFT/SHIPWORKS/COLLECT buttons; `ShipyardScreen` rewritten as simple **STARBASE SHIPWORKS** (10 system cards incl. v0.9 Shielded Cargo, flavour/effects/kit have-need, INSTALL, live HANGAR VIEW bay, FLIGHT READY header, locked onboarding); structures + gather nodes rendered in `SurfaceSession.populateSandbox`; `OrbitScene`/`OrbitSession`/`OrbitHud`/`OrbitSimulation` shared orbit; parked ships hover above the pad |
-| **UI (`engine:ui`)** | `SandboxScreens` (main menu with CONTINUE SANDBOX, host/join/direct lobbies with host `L` load), new `CraftingScreen`, rewritten `ShipyardScreen` (9 system cards + bay geometry helpers), `StarMapScreen` (v0.8 catalog/route modal), `CareerScreen` (v0.9 Background/Contracts/Crew/Market/Career overlay), `SandboxHud` (roster, code, chat, SUPPLIES, gather prompt/markers per planet, COLLECT button, outpost summary, toolgun, remote tags), `OrbitHud` (+ remote name tags, `drawTouch` with MINE, STAR MAP + CAREER buttons, career line, destination/cargo/jump lines, mining/dock/power overlays), plus v0.2 HUD/screens and on-foot touch overlay |
-| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, on-foot + orbit touch overlays (incl. MINE/STAR MAP/COLLECT); APK `versionName 0.9.0` `versionCode 10` |
+| **A Living Universe 1.0 (`engine:sandbox`, `engine:ui`, `game`)** | `FieldGuide` (4 chapters, 13 derived steps, lifetime counters in optional `V\|` row, legacy derivation), `FieldGuideScreen` overlay (checklist, objective card, 12-row controls sheet, keyboard/mouse/touch), HUD next-objective cards + GUIDE buttons + completion toast; `SandboxWorld.ownedShips`/`switchShipBlockReason`/`switchShip`/`ship:<id>` + `CareerScreen` **FLEET** tab (6 tabs) + orbit relaunch; moon rows/dossiers in `StarMapScreen` (`bodyAt`/`beltRowIndex`/`rowIndexFor`, compacting heights) with landable moon jumps/surfaces/outposts; `ShipLoot` deterministic containers + host-validated `loot:<containerId>` + optional `L\|` row + `InteriorScene` opened/unopened rendering + interior prompt (E/tap) + `LocalState.lootableShip/looted` replication |
+| **UI (`engine:ui`)** | `SandboxScreens` (main menu with CONTINUE SANDBOX, host/join/direct lobbies with host `L` load), `CraftingScreen`, rewritten `ShipyardScreen` (10 system cards + bay geometry helpers), `StarMapScreen` (v0.8 catalog/route modal with v1.0 moon rows), `CareerScreen` (v0.9 Background/Contracts/Crew/Market/Career overlay + v1.0 FLEET tab), `FieldGuideScreen` (v1.0 onboarding overlay), `SandboxHud` (roster, code, chat, SUPPLIES, gather prompt/markers per planet, COLLECT + CAREER + GUIDE buttons, next-objective card, outpost summary, toolgun, remote tags), `OrbitHud` (+ remote name tags, `drawTouch` with MINE, STAR MAP + CAREER + GUIDE buttons, next-objective card in chase/cockpit, career line, destination/cargo/jump lines, mining/dock/power/interior overlays), plus v0.2 HUD/screens and on-foot touch overlay |
+| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, on-foot + orbit touch overlays (incl. MINE/STAR MAP/CAREER/GUIDE/COLLECT, tappable interior search prompt); APK `versionName 1.0.0` `versionCode 11` |
 | **Assets** | 100% procedural via `tools:assetgen`: 15 seamless PBR material sets (regolith tile V-seam fixed in v0.4.0, guarded by `TextureGenSeamTest`), 34 GLB models (22 world/ship + 11 shipyard modules incl. `ship_grav` and `ship_shield_cargo` + planet_vesper), grass card, font atlases |
-| **Verification** | 165 JUnit tests (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 46 incl. 14 Career/Paths tests, ui 13 incl. CareerScreen geometry at 3 resolutions, world 8, game 10 incl. CareerSession relay e2e), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + 40-image gallery QC), MOBILE QC, APK verify, real-device ADB/AuroraPerf verification |
+| **Verification** | 185 JUnit tests (core 17, assets 5, assetgen 2, audio 2, gameplay 36, net 5, physics 5, render 16, sandbox 59 incl. FieldGuide/Fleet/Loot/moon coverage, ui 18 incl. FieldGuideScreen/GuideHud/FleetScreen/CareerScreen geometry at 3 resolutions, world 8, game 14 incl. Career/Fleet/Loot local-host + relay e2e), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + 44-image gallery QC), MOBILE QC, APK verify, real-device ADB/AuroraPerf verification |
 
 ## Honest scope
 
-v0.9.0 adds **Paths & Paychecks** on top of the v0.8 Procedural Frontier: six background/trait paths chosen at start,
-host-authoritative credits and a seeded per-location market, rotating faction contract boards for six archetypes
-(bounty, smuggle, survey, trade, raid, colony), contraband crafting/checkpoints/fines/fences with the new Shielded
-Cargo Hold module, three factions with reputation tiers/price favour and one-time questline outcomes, hired crew with
-station bonuses and wages, colonist outpost tiers, and use-based skills. Everything is visible through the shared
-`CareerScreen` overlay, HUD lines and Android/orbit CAREER buttons, and replicates in co-op through optional snapshot
-rows. Known limits recorded in [docs/ROADMAP.md](docs/ROADMAP.md): contracts progress from a compact set of world
-events (orbit kills/captures, surface bounty cooldown action, scan/fence/sell counts, structures/upgrades/hiring) and
-have generated titles rather than hand-authored dialogue chains; the "surface bounty" and "checkpoint" actions are
-host-validated sim actions rather than bespoke encounter set-pieces; crew are statistic companions (avatars aboard are
-still the player crew); contraband lives in the player's cargo inventory rather than a separate per-container stash;
-the market has four trade goods and an unlimited supply; moons remain non-landable and other v0.7/v0.8 deferrals
-(container loot UI, station collision props, fleet-switch UI, NPC traffic AI, encrypted relay traffic, bespoke
-frontier textures, per-rig extractor selection) remain open. Desktop screenshots come from software rendering
-(llvmpipe); performance numbers come from the Mali-G57 phone.
+v1.0.0 is **A Living Universe**: the cohesion and onboarding release that closes the most visible gaps left by
+v0.7–v0.9. A derived **Field Guide** turns the whole journey (gather → fabricate → assemble → launch → mine → jump →
+survey → trade → contracts → commandeer → crew/colony) into a checklist with a next-objective HUD card, F1/touch
+overlay and completion toast; **Fleet switching** lets you move between every owned hull (including a commandeered
+Corsair Skiff) from a new FLEET tab; **moons are landable** jump destinations with their own seeded surfaces, gather
+rings and outposts; and ship interiors now have deterministic **searchable loot containers** with host-validated,
+replicated and persisted opened state. Everything from v0.1–v0.9 remains (survival crafting, STARBASE SHIPWORKS,
+procedural universe, grav jumps, asteroid mining, outposts v2, cockpit, interiors/docking/crew/power, paths, credits,
+contracts, factions, crew, skills, P2P multiplayer) and 185 tests are green.
+
+Known limits recorded in [docs/ROADMAP.md](docs/ROADMAP.md) under "What v1.0.0 is": the Field Guide is an objective
+checklist, not a scripted tutorial or hand-authored questline; fleet switching swaps the active hull but there is no
+multi-ship AI escort/formation; moon surfaces reuse the biome-palette terrain path (like frontier planets); containers
+yield items only (no credits/dialogue) and only on player hulls; NPC ships are not lootable; the market still has
+four goods with unlimited supply; contracts still use generated titles and event-driven progress; crew remain stat
+companions; and the community/polish horizon (relay server browser, room passwords/TLS, snapshot deltas, seed sharing,
+authored/CC0 assets, TAA, clustered lights, ASTC/ETC2, device benchmark suite, moddable data files, per-rig extractor
+selection/multi-hop cargo routing, NPC traffic/combat AI, encrypted relay traffic, station collision props, bespoke
+frontier terrain textures) remains open for v1.0.x/v1.1+. Desktop screenshots come from software rendering (llvmpipe);
+performance numbers come from the Mali-G57 phone.
 
 ## Documentation
 - [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) · [docs/SANDBOX.md](docs/SANDBOX.md)

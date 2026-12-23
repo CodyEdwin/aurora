@@ -1,6 +1,7 @@
 package com.codyedwin.aurora.ui;
 
 import com.codyedwin.aurora.gameplay.sim.SurfaceSimulation;
+import com.codyedwin.aurora.sandbox.FieldGuide;
 import com.codyedwin.aurora.sandbox.GatherNode;
 import com.codyedwin.aurora.sandbox.Item;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
@@ -59,8 +60,52 @@ public final class SandboxHud {
         return new float[] {26f * s, 276f * s, 132f * s, 38f * s};
     }
 
+    /** v1.0 FIELD GUIDE shortcut button (Android on-foot overlay, below CAREER). */
+    public static float[] guideTouchRect(float w, float h, float s) {
+        return new float[] {26f * s, 322f * s, 132f * s, 38f * s};
+    }
+
+    /** v1.0 next-objective card (top-centre, between the session header and the crew roster). */
+    public static float[] guideCardRect(float w, float h, float s) {
+        return new float[] {w * 0.5f - 215f * s, 14f * s, 430f * s, 58f * s};
+    }
+
     public static boolean inRect(float mx, float my, float[] r) {
         return mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3];
+    }
+
+    /** Compact next-objective card driven by the derived {@link FieldGuide} state. */
+    public static void drawGuideCard(UiBatch b, FontAtlas bold, FontAtlas font, SandboxWorld world, int playerId,
+                                     float w, float h, float s) {
+        if (world == null || world.players().get(playerId) == null) {
+            return;
+        }
+        FieldGuide.Step next = FieldGuide.nextStep(world, playerId);
+        boolean complete = FieldGuide.isComplete(world, playerId);
+        int done = FieldGuide.completedCount(world, playerId);
+        int total = FieldGuide.steps().size();
+        float[] r = guideCardRect(w, h, s);
+        float[] col = complete ? Palette.GREEN : Palette.GOLD;
+        b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.74f);
+        b.frame(r[0], r[1], r[2], r[3], 1.3f, col[0], col[1], col[2], 0.7f);
+        b.rect(r[0], r[1], 3f * s, r[3], col[0], col[1], col[2], 0.95f);
+        String head = "NEXT OBJECTIVE  " + done + "/" + total + "  |  F1 FIELD GUIDE";
+        font.draw(b, head, r[0] + 12f * s, r[1] + 7f * s, 0.18f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.92f);
+        String title = complete ? "ALL STEPS COMPLETE - ENJOY THE FRONTIER" : next.title;
+        float titleScale = 0.25f * s;
+        String key = complete || next == null ? "" : "[ " + next.key + " ]";
+        float keyW = key.isEmpty() ? 0f : bold.width(key, 0.2f * s) + 14f * s;
+        float maxW = r[2] - 24f * s - keyW;
+        float tw = bold.width(title, titleScale);
+        if (tw > maxW && maxW > 1f) {
+            titleScale *= maxW / tw;
+        }
+        bold.draw(b, title, r[0] + 12f * s, r[1] + 29f * s, titleScale,
+                complete ? Palette.GREEN[0] : Palette.TEXT[0], complete ? Palette.GREEN[1] : Palette.TEXT[1],
+                complete ? Palette.GREEN[2] : Palette.TEXT[2], 1f);
+        if (!key.isEmpty()) {
+            bold.drawRight(b, key, r[0] + r[2] - 10f * s, r[1] + 31f * s, 0.2f * s, col[0], col[1], col[2], 0.95f);
+        }
     }
 
     public void render(UiBatch b, FontAtlas font, FontAtlas bold, float w, float h, float s, float time,
@@ -102,8 +147,9 @@ public final class SandboxHud {
         }
         // ---- Android on-foot shortcut buttons (CRAFT / SHIPWORKS) ----
         if (showTouchButtons) {
-            float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s), collectTouchRect(w, h, s), careerTouchRect(w, h, s)};
-            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]", "COLLECT [V]", "CAREER [K]"};
+            float[][] rects = {craftTouchRect(w, h, s), shipTouchRect(w, h, s), collectTouchRect(w, h, s), careerTouchRect(w, h, s),
+                    guideTouchRect(w, h, s)};
+            String[] labels = {"CRAFT [C]", "SHIPWORKS [B]", "COLLECT [V]", "CAREER [K]", "GUIDE [F1]"};
             for (int i = 0; i < rects.length; i++) {
                 float[] r = rects[i];
                 b.rect(r[0], r[1], r[2], r[3], Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.72f);
@@ -112,6 +158,8 @@ public final class SandboxHud {
                         Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
             }
         }
+        // ---- v1.0 next-objective card (top-centre) ----
+        drawGuideCard(b, bold, font, world, localPlayerId, w, h, s);
         // ---- projected remote player name tags ----
         if (projector != null) {
             float[] pt = new float[2];

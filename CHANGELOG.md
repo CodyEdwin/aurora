@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.0.0 — 2026-12-23
+### Added
+- **Field Guide / First Flight onboarding (`FieldGuide`, `FieldGuideScreen`):**
+  - Pure `engine:sandbox` `FieldGuide`: four chapters (I First Steps on Vesper, II Build a Ship, III Fly the
+    Frontier, IV Live Your Way) with 13 ordered steps covering background choice, gathering, crafting/placing a
+    Field Fabricator, first ship system install, a flight-ready hull, first launch, asteroid mining, grav jump,
+    survey, trade, a completed contract, commandeering a raider, and hiring crew or upgrading an outpost. Every
+    completion test is derived from real host-authoritative `SandboxWorld`/`CareerState` state; no new progress
+    fields are needed for the checklist itself.
+  - Lifetime action counters (`gathered`, `launched`, `mined`, `jumped`, `traded`, `commandeered`) track one-time
+    milestones, persisted in the optional `V|player|gathered|launched|mined|jumped|traded|commandeered` snapshot row
+    with legacy derivation for v0.3–v0.9 saves (raw stock/crafted history → gathered, orbit/non-starter location →
+    launched/jumped, raw cargo → mined, multiple hulls → commandeered).
+  - `FieldGuideScreen` overlay (F1 key or the tappable GUIDE button on the on-foot Android column and the orbit
+    top-right button stack): chapter checklist with completion boxes and counts, progress bar, selected-objective
+    card (title, wrapped hint, key chip, step position), and a 12-row controls cheat-sheet. Keyboard (`W/S`,
+    `Home`/`End`, `Enter` jump to current, `F1`/`Esc` close), mouse and touch share one hit-test model; geometry is
+    tested at 1280×720, 1604×720 and 1920×1080.
+  - `SandboxHud` and `OrbitHud` gain a compact top-centre next-objective card (title, step count, key hint, F1
+    prompt; complete state shown green) that never overlaps existing HUD controls, fed in orbit from the host
+    snapshot (`LocalState.guideTitle/guideKey/guideProgress`). Completing a step during play raises a transient
+    "FIELD GUIDE: …" banner (final step: "FIRST FLIGHT COMPLETE").
+- **Fleet roster & switching (`SandboxWorld`, `CareerScreen` FLEET tab):**
+  - `SandboxWorld.ownedShips(playerId)`, `switchShipBlockReason(playerId, shipId)` and host-validated `switchShip` /
+    `ship:<id>` command. In orbit, switching relaunches the selected owned hull beside your current ship (the old
+    hull stays parked in orbit at throttle 0); on foot it changes the active hull used by STARBASE SHIPWORKS, the pad
+    and launch. Rejects unknown/unowned hulls, the already-active hull, boarding another vessel, being mid-interior,
+    swapping while not in the pilot seat in orbit, and hulls parked in another system.
+  - `CareerScreen` now has six tabs — BACKGROUND / CONTRACTS / CREW / MARKET / CAREER / **FLEET** — with owned hulls
+    listed (active marker, in-orbit/parked state, module count), a detail card (hull/shield/speed/DPS/cargo/jump,
+    module tally, situation copy, cannot-switch reason) and a host-validated SWITCH VESSEL button (`Enter` on the
+    selected hull or clicking it twice). Orbit relaunch reuses the existing active-ship-change path.
+- **Landable moons (`StarMapScreen`, host jump, surfaces):**
+  - Star Map body lists now nest every moon under its parent planet, then the asteroid belt. Moons are selectable
+    destinations with their own dossier (scan/survey, moon-of-parent line, low gravity, landable) and host-validated
+    jump support; rows compact automatically when a system has many planets and moons so every row stays on screen.
+  - Landing on a moon uses its seeded surface profile, hazard-thinned gather ring and planet/moon-scoped outposts;
+    jumps back to the parent planet or another moon work like any intra-system route. `rowIndexFor` keeps the star
+    map, selection and current-location highlighting aligned. Closes the v0.8 "moons non-landable" deferral.
+- **Interior loot containers (`ShipLoot`, `SandboxWorld`, `InteriorScene`, `OrbitSession`):**
+  - Deterministic searchable containers in ship interiors: Pilot's Case (cockpit), Crew Locker (crew cabin), Cargo
+    Crate (cargo hold) and Engineering Toolbox (engineering), each present only when its room exists on the deck.
+    Contents are a pure function of blueprint name + ship id + container kind (2–3 stacks from kind-specific pools:
+    pulse cells/coolant/crystal shard, med vials, raw ore, ship components).
+  - Host-validated `loot:<containerId>` command (`lootBlockReason`/`lootContainer`): requires being inside the
+    walked ship (NPC ships are not lootable), standing within 2.4 m of the container and the container not yet
+    emptied; grants the deterministic items once, records the id on `Ship.looted` and logs `loot:player:ship:id`.
+    Optional `L|shipId|id,id` snapshot row persists opened containers (legacy saves load with everything unopened).
+  - `InteriorScene` renders unopened containers in their room accent colour and opened ones dimmed; the interior HUD
+    prompts `E / TAP - SEARCH <CONTAINER>` at the bottom prompt plate (also clickable/tappable) and the hint line
+    mentions searching; `E`/INTERACT or tapping searches via `SharedOrbitLink.requestLoot`. LocalState exposes
+    `lootableShip` and `looted` ids, so opened containers stay opened for every peer and across save/load.
+- **Gallery, docs and tests:** four new harness scripts — `field_guide`, `fleet`, `interior_loot`, `star_map_moon`
+  (with existing `star_map`, `orbit_interior` refreshed) — grow the deterministic gallery to 44 images; new tests
+  `FieldGuideTest` (5), `FieldGuideScreenTest` (2), `GuideHudTest` (2), `FleetTest` (3), `FleetScreenTest` (1),
+  `FleetSessionTest` (2), `LootTest` (4), `LootSessionTest` (2) plus moon coverage in `StarMapScreenTest` and
+  `FrontierWorldTest` → **185 JUnit tests**. Version 1.0.0 / versionCode 11.
+### Changed
+- `StarMapScreen` body rows are state-aware (`bodyRowCount = planets + moons + 1`, `bodyAt(state, row)`,
+  `beltRowIndex`, `rowIndexFor`, dynamic `bodyRowHeight` compaction); `StarMapScreenTest` updated for the new moon
+  rows (additional assertions, no dropped checks) and extended with moon-destination coverage.
+- `CareerScreen.TAB_COUNT` is 6; sandbox HUD helpers expose `SandboxHud.guideCardRect/guideTouchRect` and
+  `OrbitHud.guideCardRect/guideButtonRect` for geometry tests.
+- `StarfallGame` state machine gains `GUIDE` (F1/touch from on-foot sandbox or orbit, ESC/F1 closes back to the
+  previous state), a guide completion toast watcher, and the new harness scripts.
+- `commandeer`/fleet relaunch status now names the new helm ("Helm active: <ship>").
+
 ## 0.9.0 — 2026-12-23
 ### Added
 - **Backgrounds & traits (start selection, `engine:sandbox`):**

@@ -845,6 +845,18 @@ public final class SandboxSession implements SharedOrbitLink {
                 st.aboardRollDeg = 0f;
             }
         }
+        // v1.0 Field Guide: next objective derived from the host-authoritative world state.
+        com.codyedwin.aurora.sandbox.FieldGuide.Step guideNext =
+                com.codyedwin.aurora.sandbox.FieldGuide.nextStep(world, localPlayerId);
+        if (guideNext != null) {
+            st.guideTitle = guideNext.title;
+            st.guideKey = guideNext.key;
+        } else {
+            st.guideTitle = "ALL STEPS COMPLETE - ENJOY THE FRONTIER";
+            st.guideKey = "";
+        }
+        st.guideProgress = com.codyedwin.aurora.sandbox.FieldGuide.completedCount(world, localPlayerId) + "/"
+                + com.codyedwin.aurora.sandbox.FieldGuide.steps().size();
         // Crew manifest for the ship the player is aboard.
         for (SandboxWorld.Player q : world.playersAboard(effectiveAboard)) {
             CrewMember c = new CrewMember();
@@ -896,6 +908,12 @@ public final class SandboxSession implements SharedOrbitLink {
             contractLine.append(ct.title).append(" ").append(ct.progressLabel());
         }
         st.activeContractLine = contractLine.toString();
+        // v1.0 interior loot: container state of the ship the local player is aboard.
+        SandboxWorld.Ship lootShip = world.ships().get(effectiveAboard);
+        st.lootableShip = lootShip != null;
+        if (lootShip != null) {
+            st.looted.addAll(lootShip.looted);
+        }
         return st;
     }
 
@@ -1018,6 +1036,13 @@ public final class SandboxSession implements SharedOrbitLink {
     @Override
     public void requestMine(int asteroidId) {
         submitCommand("mine:" + asteroidId);
+    }
+
+    @Override
+    public void requestLoot(String containerId) {
+        if (containerId != null && !containerId.isBlank()) {
+            submitCommand("loot:" + containerId.trim());
+        }
     }
 
     public void close() {

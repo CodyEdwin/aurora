@@ -184,7 +184,16 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
   gold career line (credits/path/cargo/contraband risk/active contract) above the vitals and a fourth Android touch
   button; `OrbitHud` adds the chase/cockpit career line and the CAREER [K] button under STAR MAP; `ShipyardScreen`
   shows a 10th card (`ship_shield_cargo.glb`: dark container, emitter-cage rails, cyan dampener strips).
-- **Deterministic gallery:** 40 images (8 vistas + 32 gameplay/menu/HUD scripts incl. v0.8 star map, jump, mining,
-  frontier surface, outpost v2 and v0.9 background select, contracts, career/skills, crew, market, contraband scan
-  and colonist outpost), all checked by `tools/qc/ImgCheck`
+- **v1.0 A Living Universe UI:** no shader/pass changes and no new textures/models. `FieldGuideScreen` is pure
+  `UiBatch` quads + font atlases (scrim, terminal panel, completion boxes, progress bar, objective and controls
+  cards); `SandboxHud`/`OrbitHud` add the top-centre next-objective card and GUIDE button; `CareerScreen` FLEET tab
+  reuses the six-tab geometry; `StarMapScreen` body rows compact from two-line 44*s rows down to single-line rows
+  when planets + moons exceed the list area (so every moon fits above the dossier/footer on desktop and phone);
+  `InteriorScene` draws unopened loot containers in their room accent tint and opened ones dimmed (crate model only,
+  no extra point lights, staying inside the MOBILE light budget); interior prompt uses the existing bottom prompt
+  plate. New gallery captures: `field_guide`, `fleet`, `interior_loot`, `star_map_moon` (plus refreshed `star_map`
+  and `orbit_interior` showing moons/containers).
+- **Deterministic gallery:** 44 images (8 vistas + 36 gameplay/menu/HUD scripts incl. v0.8 star map, jump, mining,
+  frontier surface, outpost v2; v0.9 background select, contracts, career/skills, crew, market, contraband scan and
+  colonist outpost; v1.0 field guide, fleet, interior loot and moon star map), all checked by `tools/qc/ImgCheck`
   (mean luma, tonal spread, saturation, edge density, clip high/low, bright fraction).
