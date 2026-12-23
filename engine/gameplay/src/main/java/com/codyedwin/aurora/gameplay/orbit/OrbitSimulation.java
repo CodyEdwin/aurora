@@ -72,6 +72,8 @@ public final class OrbitSimulation {
 
     public final List<Asteroid> asteroids = new ArrayList<>();
     public final List<Raider> raiders = new ArrayList<>();
+    /** When non-null the simulation flies in shared-world mode: firing reports SHARED_HIT events. */
+    private List<OrbitTarget> externalTargets;
     private final List<OrbitEvent> events = new ArrayList<>();
     private Rng rng;
     private final long seed;
@@ -176,6 +178,19 @@ public final class OrbitSimulation {
         return events;
     }
 
+    /**
+     * Enables shared-world mode: the host's authoritative target views replace the internal raider
+     * wing for aiming/HUD, firing only emits {@link OrbitEvent.Type#SHARED_HIT} (no local damage or
+     * raider attacks). Pass null to restore the standalone single-player raider simulation.
+     */
+    public void setExternalTargets(List<OrbitTarget> targets) {
+        this.externalTargets = targets;
+    }
+
+    public boolean usesExternalTargets() {
+        return externalTargets != null;
+    }
+
     private void emit(OrbitEvent e) {
         events.add(e);
     }
@@ -252,8 +267,10 @@ public final class OrbitSimulation {
             fireCannons();
         }
         // ---- raiders ----
-        for (Raider rd : raiders) {
-            updateRaider(rd, dt);
+        if (externalTargets == null) {
+            for (Raider rd : raiders) {
+                updateRaider(rd, dt);
+            }
         }
         // ---- docking ----
         if (in.wasPressed(GameAction.INTERACT) && position.dst(DOCK_POS) <= DOCK_RADIUS) {
@@ -273,6 +290,10 @@ public final class OrbitSimulation {
         shot.ny = tmp.y;
         shot.nz = tmp.z;
         emit(shot);
+        if (externalTargets != null) {
+            fireAtSharedTargets(tmp);
+            return;
+        }
         Raider best = null;
         float bestT = FIRE_RANGE;
         for (Raider rd : raiders) {
@@ -320,6 +341,48 @@ public final class OrbitSimulation {
                     emit(hit);
                     break;
                 }
+            }
+        }
+    }
+
+    /** Shared-world firing: report the nearest target inside the aim cone; the host applies damage. */
+    private void fireAtSharedTargets(Vector3 fwd) {
+        OrbitTarget best = null;
+        float bestT = FIRE_RANGE;
+        for (OrbitTarget t : externalTargets) {
+            if (!t.alive) {
+                continue;
+            }
+            float tx = t.x - position.x, ty = t.y - position.y, tz = t.z - position.z;
+            float dist = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
+            if (dist < 1e-3f || dist > FIRE_RANGE) {
+                continue;
+            }
+            float dot = (tx * fwd.x + ty * fwd.y + tz * fwd.z) / dist;
+            if (dot >= AIM_COS && dist < bestT) {
+                bestT = dist;
+                best = t;
+            }
+        }
+        if (best != null) {
+            OrbitEvent hit = OrbitEvent.at(OrbitEvent.Type.SHARED_HIT, best.x, best.y, best.z);
+            hit.a = best.id;
+            hit.value = shotDamage / Math.max(1, cannons);
+            emit(hit);
+            return;
+        }
+        // No target in the cone: still ping asteroids close to the shot line for feedback.
+        for (Asteroid a : asteroids) {
+            float tx = a.position.x - position.x, ty = a.position.y - position.y, tz = a.position.z - position.z;
+            float dist = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
+            if (dist > FIRE_RANGE || dist < 1e-3f) {
+                continue;
+            }
+            float dot = (tx * fwd.x + ty * fwd.y + tz * fwd.z) / dist;
+            if (dot > 0.995f) {
+                OrbitEvent hit = OrbitEvent.at(OrbitEvent.Type.HIT_ASTEROID, a.position.x, a.position.y, a.position.z);
+                emit(hit);
+                break;
             }
         }
     }

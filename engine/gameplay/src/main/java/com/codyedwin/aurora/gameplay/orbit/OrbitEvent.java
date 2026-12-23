@@ -2,7 +2,7 @@ package com.codyedwin.aurora.gameplay.orbit;
 
 /** One-shot event emitted by {@link OrbitSimulation} for audio, FX and HUD feedback. */
 public final class OrbitEvent {
-    public enum Type { SHOT, HIT_RAIDER, KILL, ENEMY_SHOT, PLAYER_HIT, HIT_ASTEROID, DOCK, PLAYER_DIED }
+    public enum Type { SHOT, HIT_RAIDER, KILL, SHARED_HIT, ENEMY_SHOT, PLAYER_HIT, HIT_ASTEROID, DOCK, PLAYER_DIED }
 
     public Type type;
     public float x, y, z;

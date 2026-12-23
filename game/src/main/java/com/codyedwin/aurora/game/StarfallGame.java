@@ -16,6 +16,7 @@ import com.codyedwin.aurora.gameplay.input.InputBindings;
 import com.codyedwin.aurora.gameplay.input.InputSource;
 import com.codyedwin.aurora.gameplay.input.InputState;
 import com.codyedwin.aurora.gameplay.input.MouseDeltaProviders;
+import com.codyedwin.aurora.gameplay.input.OrbitTouchInput;
 import com.codyedwin.aurora.gameplay.rpg.ItemType;
 import com.codyedwin.aurora.gameplay.orbit.OrbitSimulation;
 import com.codyedwin.aurora.gameplay.rpg.SaveCodec;
@@ -113,6 +114,7 @@ public class StarfallGame extends ApplicationAdapter {
     private SandboxSession sandboxSession;
     private boolean sandboxActive;
     private OrbitSession orbitSession;
+    private final OrbitTouchInput orbitTouch = new OrbitTouchInput();
     private final SandboxHud sandboxHud = new SandboxHud();
     private int mainSelection;
     private boolean hostCreative;
@@ -128,6 +130,9 @@ public class StarfallGame extends ApplicationAdapter {
     private int toolMode;
     private int toolPropIndex;
     private String sandboxStatus = "";
+    private static final String SANDBOX_SAVE_PATH = "saves/sandbox_slot1.txt";
+    private boolean continueSaveAvailable;
+    private float continueSaveTimer;
     private float sandboxStatusAge = 99f;
     private int shipyardLayer;
     private ShipModule shipyardSelected = ShipModule.COCKPIT;
@@ -385,6 +390,7 @@ public class StarfallGame extends ApplicationAdapter {
     private void enterSandboxGameplay() {
         hideSoftKeyboard();
         sandboxActive = true;
+        session.setSandboxPresentation(true);
         session.restart();
         session.hud.clearFeed();
         resetGovernorToPreset();
@@ -414,6 +420,8 @@ public class StarfallGame extends ApplicationAdapter {
         toolMode = 0;
         if (session != null) {
             session.drawViewmodel = true;
+            session.setSandboxPresentation(false);
+            session.setShipyardBay(false, 1280f, 720f, 0f, 0f, 1f, 1f);
         }
     }
 
@@ -532,9 +540,25 @@ public class StarfallGame extends ApplicationAdapter {
         if (orbitSession != null) {
             orbitSession.dispose();
         }
-        ShipBlueprint bp = sandboxSession != null ? sandboxSession.localShipBlueprint() : ShipBlueprint.starterShip();
-        String code = sandboxSession != null ? sandboxSession.lobbyCode : "";
-        orbitSession = new OrbitSession(renderer, content, audio, bp, code);
+        SharedOrbitLink link = null;
+        ShipBlueprint bp;
+        String code = "";
+        if (sandboxSession != null) {
+            sandboxSession.ensureOrbitShip();
+            bp = sandboxSession.localShipBlueprint();
+            code = sandboxSession.lobbyCode;
+            link = sandboxSession;
+            sandboxSession.setInOrbit(true);
+        } else {
+            bp = ShipBlueprint.starterShip();
+        }
+        orbitSession = new OrbitSession(renderer, content, audio, bp, code, link);
+        orbitTouch.cancelAll();
+        int bw = Gdx.graphics.getBackBufferWidth();
+        int bh = Gdx.graphics.getBackBufferHeight();
+        orbitTouch.layout(bw, bh, bh / 720f);
+        orbitTouch.setVisible(isAndroid());
+        orbitSession.setTouchInput(orbitTouch);
         state = State.ORBIT;
         orbitSession.bindCamera(scene.camera);
         applyCursorCapture(true);
@@ -544,6 +568,11 @@ public class StarfallGame extends ApplicationAdapter {
 
     private void leaveOrbit(String message) {
         hideSoftKeyboard();
+        orbitTouch.cancelAll();
+        orbitTouch.setVisible(false);
+        if (sandboxSession != null) {
+            sandboxSession.setInOrbit(false);
+        }
         if (orbitSession != null) {
             orbitSession.dispose();
             orbitSession = null;
@@ -748,15 +777,13 @@ public class StarfallGame extends ApplicationAdapter {
         w.applyCommand(0, "spawn:cargo_container,5.2,6.0,16.4,24");
         w.applyCommand(0, "spawn:crystal_cluster,-2.6,6.0,17.2,0");
         w.applyCommand(0, "spawn:solar_array,8.6,6.0,13.0,-25");
-        if (shipyard) {
-            String[] cmds = {"build:0,0,0,COCKPIT", "build:0,0,1,HULL", "build:0,0,-1,ENGINE", "build:0,0,-2,ENGINE",
-                    "build:1,0,0,POWER", "build:-1,0,0,SHIELD", "build:1,0,-1,CANNON", "build:-1,0,-1,POWER",
-                    "build:0,1,0,HULL", "build:0,-1,0,CARGO", "build:0,0,2,THRUSTER"};
-            for (String c : cmds) {
-                w.applyCommand(0, c);
-            }
-            w.playerShip(0).blueprint.name = "Alex's Dart";
+        String[] cmds = {"build:0,0,0,COCKPIT", "build:0,0,1,HULL", "build:0,0,-1,ENGINE", "build:0,0,-2,ENGINE",
+                "build:1,0,0,POWER", "build:-1,0,0,SHIELD", "build:1,0,-1,CANNON", "build:-1,0,-1,POWER",
+                "build:0,1,0,HULL", "build:0,-1,0,CARGO", "build:0,0,2,THRUSTER"};
+        for (String c : cmds) {
+            w.applyCommand(0, c);
         }
+        w.playerShip(0).blueprint.name = "Alex's Dart";
         sandboxSession.addChatLine("Blake: yo nice outpost", Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2]);
         sandboxSession.addChatLine("Alex: building a ship at the pad", Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2]);
         enterSandboxGameplay();
@@ -965,8 +992,9 @@ public class StarfallGame extends ApplicationAdapter {
             case Screens.PAUSE_SAVE -> {
                 if (sandboxActive && sandboxSession != null && sandboxSession.world != null) {
                     try {
-                        Gdx.files.local("saves/sandbox_slot1.txt").writeString(sandboxSession.world.save(), false);
-                        setSandboxStatus("World snapshot saved to saves/sandbox_slot1.txt");
+                        Gdx.files.local(SANDBOX_SAVE_PATH).writeString(sandboxSession.world.save(), false);
+                        continueSaveAvailable = true;
+                        setSandboxStatus("World snapshot saved to " + SANDBOX_SAVE_PATH);
                     } catch (RuntimeException ex) {
                         setSandboxStatus("Save failed: " + ex.getMessage());
                     }
@@ -1047,9 +1075,13 @@ public class StarfallGame extends ApplicationAdapter {
         }
     }
 
-    /** Main menu actions: single-player sandbox, host, join lobby, direct connect, quit. */
+    /** Main menu actions: continue, single-player sandbox, host, join lobby, direct connect, quit. */
     private void activateMainItem(int index) {
+        if (!SandboxScreens.mainItemEnabled(index, continueSaveAvailable)) {
+            return;
+        }
         switch (index) {
+            case SandboxScreens.MAIN_CONTINUE -> continueSandboxFromSave();
             case SandboxScreens.MAIN_SINGLE -> startSinglePlayerSandbox();
             case SandboxScreens.MAIN_HOST -> openHostLobby();
             case SandboxScreens.MAIN_JOIN -> openJoinLobby();
@@ -1057,6 +1089,78 @@ public class StarfallGame extends ApplicationAdapter {
             case SandboxScreens.MAIN_QUIT -> Gdx.app.exit();
             default -> {
             }
+        }
+    }
+
+    // ---- sandbox save slot (saves/sandbox_slot1.txt) ----
+
+    /** Re-reads whether the sandbox save slot exists so CONTINUE SANDBOX can enable/disable itself. */
+    private void refreshContinueSave() {
+        try {
+            continueSaveAvailable = Gdx.files != null && Gdx.files.local(SANDBOX_SAVE_PATH).exists();
+        } catch (RuntimeException ex) {
+            continueSaveAvailable = false;
+        }
+    }
+
+    /** Reads the sandbox save snapshot text, or returns null when missing/unreadable/blank. */
+    private static String readSandboxSave() {
+        try {
+            if (Gdx.files == null) {
+                return null;
+            }
+            com.badlogic.gdx.files.FileHandle f = Gdx.files.local(SANDBOX_SAVE_PATH);
+            if (!f.exists()) {
+                return null;
+            }
+            String text = f.readString("UTF-8");
+            return text == null || text.isBlank() ? null : text;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** CONTINUE SANDBOX: resumes the saved world locally as host with the player back at the pad. */
+    private void continueSandboxFromSave() {
+        String text = readSandboxSave();
+        if (text == null) {
+            continueSaveAvailable = false;
+            return;
+        }
+        try {
+            SandboxWorld loaded = SandboxWorld.load(text).prepareForHost("Pathfinder");
+            closeNetworking();
+            sandboxSession = new SandboxSession(null);
+            sandboxSession.startLocal("Pathfinder", loaded.creative);
+            sandboxSession.world = loaded;
+            sandboxSession.localPlayerId = 0;
+            enterSandboxGameplay();
+            setSandboxStatus("Continued from " + SANDBOX_SAVE_PATH + " - press B for the shipyard, G for the toolgun");
+        } catch (RuntimeException ex) {
+            setSandboxStatus("Load failed: " + ex.getMessage());
+        }
+    }
+
+    /** Host lobby key L: loads saves/sandbox_slot1.txt as the lobby's starting world. */
+    private void loadSnapshotIntoHostLobby() {
+        if (sandboxSession == null) {
+            sandboxSession = new SandboxSession(null);
+        }
+        String text = readSandboxSave();
+        if (text == null) {
+            lobbyStatus = "No save snapshot at " + SANDBOX_SAVE_PATH;
+            return;
+        }
+        try {
+            SandboxWorld loaded = SandboxWorld.load(text).prepareForHost("Pathfinder");
+            sandboxSession.world = loaded;
+            sandboxSession.localPlayerId = 0;
+            hostCreative = loaded.creative;
+            sandboxSession.creative = hostCreative;
+            lobbyStatus = "Loaded " + SANDBOX_SAVE_PATH + " - " + loaded.players().size() + " crew, "
+                    + loaded.ships().size() + " ships";
+        } catch (RuntimeException ex) {
+            lobbyStatus = "Load failed: " + ex.getMessage();
         }
     }
 
@@ -1140,6 +1244,11 @@ public class StarfallGame extends ApplicationAdapter {
                         sandboxSession.regenerateCode();
                     }
                     lobbyStatus = "New join code generated";
+                    hover();
+                    return true;
+                }
+                if (keycode == Input.Keys.L) {
+                    loadSnapshotIntoHostLobby();
                     hover();
                     return true;
                 }
@@ -1337,6 +1446,14 @@ public class StarfallGame extends ApplicationAdapter {
             float w = Gdx.graphics.getBackBufferWidth();
             float h = Gdx.graphics.getBackBufferHeight();
             float s = h / 720f;
+            if (state == State.ORBIT && (isAndroid() || pointer > 0)) {
+                orbitTouch.layout(w, h, s);
+                if (orbitTouch.touchDown(pointer, screenX, screenY)) {
+                    touchChosen = true;
+                    return true;
+                }
+                return true;
+            }
             if (isAndroid() && pointer == 0 && !MouseDeltaProviders.mouseActiveWithin(0.6) && !(Gdx.input.isButtonPressed(Input.Buttons.LEFT) && desktopCursorCaptured)) {
                 if (!hardwareMouseRecentlyUsed()) {
                     touchChosen = true;
@@ -1394,7 +1511,7 @@ public class StarfallGame extends ApplicationAdapter {
                     return false;
                 }
                 case ORBIT -> {
-                    return false;
+                    return true;
                 }
                 case DEAD, VICTORY -> {
                     click();
@@ -1418,6 +1535,12 @@ public class StarfallGame extends ApplicationAdapter {
             if (state == State.SHIPYARD) {
                 return true;
             }
+            if (state == State.ORBIT) {
+                if (isAndroid() || orbitTouch.isTouched(pointer)) {
+                    orbitTouch.touchDragged(pointer, screenX, screenY);
+                }
+                return true;
+            }
             if (isAndroid() && touchChosen && state == State.PLAYING) {
                 session.touch.touchDragged(pointer, screenX, screenY);
                 return true;
@@ -1434,6 +1557,12 @@ public class StarfallGame extends ApplicationAdapter {
 
         @Override
         public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+            if (state == State.ORBIT) {
+                if (isAndroid() || orbitTouch.isTouched(pointer)) {
+                    orbitTouch.touchUp(pointer);
+                }
+                return true;
+            }
             if (isAndroid() && (touchChosen || state == State.PLAYING)) {
                 session.touch.touchUp(pointer);
                 return state == State.PLAYING;
@@ -1563,7 +1692,8 @@ public class StarfallGame extends ApplicationAdapter {
         if (state == State.TITLE) {
             renderTitleBackdrop(tiny);
             session.beginUi(w, h);
-            SandboxScreens.drawMainMenu(session.ui(), session.boldFont(), session.font(), w, h, s, mainSelection, stateTime + tiny, "");
+            refreshContinueSave();
+            SandboxScreens.drawMainMenu(session.ui(), session.boldFont(), session.font(), w, h, s, mainSelection, stateTime + tiny, "", continueSaveAvailable);
             session.endUi();
             stateTime += tiny;
             return;
@@ -1610,6 +1740,7 @@ public class StarfallGame extends ApplicationAdapter {
             session.update(tiny, idleInput);
             lastScriptedInputReset();
             session.bindProjection(scene);
+            configureShipyardBay(w, h, s);
             session.populateScene(scene, tiny);
             if (sandboxSession != null && sandboxSession.world != null) {
                 session.populateSandbox(scene, sandboxSession.world, sandboxSession.localPlayerId);
@@ -1676,7 +1807,12 @@ public class StarfallGame extends ApplicationAdapter {
             case TITLE -> {
                 renderTitleBackdrop(dt);
                 session.beginUi(w, h);
-                SandboxScreens.drawMainMenu(session.ui(), session.boldFont(), session.font(), w, h, s, mainSelection, stateTime, "");
+                continueSaveTimer -= dt;
+                if (continueSaveTimer <= 0f) {
+                    continueSaveTimer = 0.5f;
+                    refreshContinueSave();
+                }
+                SandboxScreens.drawMainMenu(session.ui(), session.boldFont(), session.font(), w, h, s, mainSelection, stateTime, "", continueSaveAvailable);
                 session.endUi();
             }
             case HOST_LOBBY -> {
@@ -1738,6 +1874,9 @@ public class StarfallGame extends ApplicationAdapter {
                 drawUiOverlay(w, h, s);
             }
             case SHIPYARD -> {
+                if (sandboxActive && sandboxSession != null) {
+                    sandboxSession.tick(dt, null, session.world);
+                }
                 syncShipyardBlueprint();
                 renderGameplay(0f, w, h, true);
                 Resource.Pool pool = sandboxSession != null && sandboxSession.world != null
@@ -1755,10 +1894,17 @@ public class StarfallGame extends ApplicationAdapter {
                     return;
                 }
                 compositeState.endFrame();
-                input.poll(compositeState, dt);
+                orbitTouch.layout(w, h, s);
+                // Hardware keyboard/mouse stay primary; the orbit touch overlay adds its steering
+                // look deltas and button holds on top so both schemes can be used interchangeably.
+                hardwareInput.poll(compositeState, dt);
+                orbitTouch.poll(compositeState, dt);
                 inputState.usingMouse = compositeState.usingMouse;
                 inputState.usingTouch = compositeState.usingTouch;
                 orbitSession.update(dt, compositeState);
+                if (sandboxActive && sandboxSession != null) {
+                    sandboxSession.tick(dt, null, session.world);
+                }
                 updatePerformanceGovernor(rawDt);
                 if (orbitSession.sim.dockRequested) {
                     leaveOrbit("Docked at Helios Outpost");
@@ -1918,6 +2064,7 @@ public class StarfallGame extends ApplicationAdapter {
         long t0 = System.nanoTime();
         scene.beginFrame();
         if (populate) {
+            configureShipyardBay(w, h, h / 720f);
             session.populateScene(scene, simDt);
             if (sandboxActive && sandboxSession != null) {
                 session.populateSandbox(scene, sandboxSession.world, sandboxSession.localPlayerId);
@@ -1931,6 +2078,16 @@ public class StarfallGame extends ApplicationAdapter {
         if (inputState.usingTouch) {
             touchChosen = true;
         }
+    }
+
+    /**
+     * Tells SurfaceSession whether the shipyard's live hangar-bay camera should be active and where
+     * the UI's bay window sits for the current viewport.
+     */
+    private void configureShipyardBay(float w, float h, float s) {
+        boolean bay = state == State.SHIPYARD && sandboxActive && sandboxSession != null && sandboxSession.world != null;
+        session.setShipyardBay(bay, w, h, ShipyardScreen.bayX(s), ShipyardScreen.bayY(h, s),
+                ShipyardScreen.bayW(w, s), ShipyardScreen.bayH(h, s));
     }
 
     private void drawUiOverlay(int w, int h, float s) {

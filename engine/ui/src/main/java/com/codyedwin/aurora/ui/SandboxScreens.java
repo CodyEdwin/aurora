@@ -9,9 +9,9 @@ import java.util.List;
  */
 public final class SandboxScreens {
     public static final String[] MAIN_ITEMS = {
-            "SINGLE-PLAYER SANDBOX", "HOST GAME (MULTIPLAYER)", "JOIN LOBBY", "DIRECT CONNECT", "QUIT"
+            "CONTINUE SANDBOX", "SINGLE-PLAYER SANDBOX", "HOST GAME (MULTIPLAYER)", "JOIN LOBBY", "DIRECT CONNECT", "QUIT"
     };
-    public static final int MAIN_SINGLE = 0, MAIN_HOST = 1, MAIN_JOIN = 2, MAIN_DIRECT = 3, MAIN_QUIT = 4;
+    public static final int MAIN_CONTINUE = 0, MAIN_SINGLE = 1, MAIN_HOST = 2, MAIN_JOIN = 3, MAIN_DIRECT = 4, MAIN_QUIT = 5;
 
     private SandboxScreens() {
     }
@@ -21,11 +21,22 @@ public final class SandboxScreens {
         b.frame(x, y, w, h, 1.5f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.32f);
     }
 
+    /** Vertical pitch between main-menu rows (design pixels at 720p); fits six rows above the footer. */
+    public static final float MAIN_MENU_SPACING = 46f;
+
     /** Menu items are anchored around {@code h * 0.5f + centerYOffset * s} instead of the pause panel centre. */
     public static float menuItemY(int index, int count, float h, float s, float centerYOffset) {
-        float total = count * 64f * s;
+        float total = count * MAIN_MENU_SPACING * s;
         float start = h * 0.5f + centerYOffset * s - total * 0.5f;
-        return start + index * 64f * s;
+        return start + index * MAIN_MENU_SPACING * s;
+    }
+
+    /**
+     * Whether a main-menu row can be activated: CONTINUE SANDBOX is only usable when a readable
+     * save snapshot exists, every other row is always enabled.
+     */
+    public static boolean mainItemEnabled(int index, boolean hasSave) {
+        return index >= 0 && index < MAIN_ITEMS.length && (index != MAIN_CONTINUE || hasSave);
     }
 
     /** Hit test for the main menu items (matches {@link #drawMainMenu} geometry). */
@@ -42,12 +53,21 @@ public final class SandboxScreens {
         return -1;
     }
 
-    public static final float MAIN_MENU_CENTER_Y = 196f;
-    public static final float MAIN_MENU_ITEM_H = 52f;
+    public static final float MAIN_MENU_CENTER_Y = 180f;
+    public static final float MAIN_MENU_ITEM_H = 40f;
 
     /** Main menu over the live title vista: brand block, sandbox menu and feature cards. */
     public static void drawMainMenu(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s, int selection,
                                     float time, String footer) {
+        drawMainMenu(b, bold, font, w, h, s, selection, time, footer, true);
+    }
+
+    /**
+     * Main menu with awareness of the sandbox save slot: when {@code hasSave} is false the
+     * CONTINUE SANDBOX row is dimmed and marked "(no save)".
+     */
+    public static void drawMainMenu(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s, int selection,
+                                    float time, String footer, boolean hasSave) {
         b.rect(0f, 0f, w * 0.56f, h, 0.015f, 0.025f, 0.045f, 0.58f);
         b.rect(0f, 0f, w * 0.28f, h, 0.015f, 0.025f, 0.045f, 0.3f);
         float x = 64f * s;
@@ -71,19 +91,28 @@ public final class SandboxScreens {
             if (sel) {
                 b.rect(ix, iy, 5f * s, bh, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
             }
-            float sc = 0.4f * s;
+            float sc = 0.37f * s;
+            boolean enabled = mainItemEnabled(i, hasSave);
+            float textAlpha = enabled ? (sel ? 1f : 0.82f) : 0.38f;
             bold.draw(b, MAIN_ITEMS[i], ix + 24f * s, iy + (bh - bold.cellH * sc) * 0.5f, sc,
-                    Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], sel ? 1f : 0.82f);
+                    Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], textAlpha);
+            if (i == MAIN_CONTINUE) {
+                float tagW = bw - 24f * s;
+                font.drawRight(b, hasSave ? "saves/sandbox_slot1.txt" : "no save", ix + tagW, iy + (bh - font.cellH * 0.22f * s) * 0.5f,
+                        0.22f * s, enabled ? Palette.ACCENT[0] : Palette.DIM[0], enabled ? Palette.ACCENT[1] : Palette.DIM[1],
+                        enabled ? Palette.ACCENT[2] : Palette.DIM[2], enabled ? 0.85f : 0.45f);
+            }
         }
         // Feature card on the right over the vista (wrapped text stays inside the card at any scale).
         float cardW = 316f * s;
         float fx = w - cardW - 34f * s, fy = h * 0.24f;
-        panel(b, fx, fy, cardW, 330f * s, 0.55f);
+        panel(b, fx, fy, cardW, 392f * s, 0.55f);
         bold.draw(b, "SANDBOX PROTOCOL", fx + 18f * s, fy + 16f * s, 0.36f * s, Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 1f);
         String[][] lines = {
                 {"HOST ANYWHERE", "Join codes via relay, LAN or direct."},
                 {"SHIPYARD", "Mine resources, build modular ships."},
                 {"TOOLGUN", "Spawn props, blast them, build together."},
+                {"SHARED ORBIT", "Fly together, shared raiders, live ship."},
                 {"SHARED WORLD", "Deterministic seed, host-authoritative."}
         };
         float ly = fy + 62f * s;
@@ -92,11 +121,11 @@ public final class SandboxScreens {
             font.draw(b, line[1], fx + 18f * s, ly + 24f * s, 0.24f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.95f);
             ly += 62f * s;
         }
-        float pulseY = h - 42f * s;
+        float pulseY = h - 26f * s;
         font.drawCentered(b, footer == null || footer.isEmpty()
                 ? "W/S or Mouse to select  |  Enter / Click to confirm  |  Android touch supported"
                 : footer, w * 0.5f, pulseY, 0.28f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
-        font.drawRight(b, "AURORA ENGINE v0.3.0", w - 26f * s, 20f * s, 0.3f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawRight(b, "AURORA ENGINE v0.4.0", w - 26f * s, 20f * s, 0.3f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
     }
 
     /** Host lobby: big join code, relay/direct details, world settings and live roster. */
@@ -131,8 +160,8 @@ public final class SandboxScreens {
             font.draw(b, "Waiting for players to join with JOIN LOBBY + this code...", px + 44f * s, py + 290f * s, 0.3f * s,
                     Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.9f);
         }
-        font.drawCentered(b, "ENTER - start sandbox  |  C - toggle creative/survival  |  R - new code  |  ESC - back",
-                w * 0.5f, py + ph - 66f * s, 0.29f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.9f);
+        font.drawCentered(b, "ENTER - start  |  C - creative/survival  |  R - new code  |  L - load save  |  ESC - back",
+                w * 0.5f, py + ph - 66f * s, 0.28f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.9f);
         if (status != null && !status.isEmpty()) {
             font.drawCentered(b, status, w * 0.5f, py + ph - 34f * s, 0.28f * s, Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.95f);
         }

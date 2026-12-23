@@ -148,7 +148,9 @@ public final class TextureGen {
         return 1f - sstep(0f, width, d);
     }
 
-    private void generate(String name) throws IOException {
+    /** Generates one material's albedo/normal/mask (and emissive) PNGs into this generator's output root. */
+    void generate(String name) throws IOException {
+        Files.createDirectories(texturesDir);
         int S = SIZE;
         boolean emissive = name.equals("cobalt_ore") || name.equals("monolith");
         Layers L = new Layers(S, emissive);
@@ -481,7 +483,9 @@ public final class TextureGen {
     private void paintRegolith(Layers L, int i, float u, float v) {
         int seed = 907;
         float warp = fbm(u, v, 4, 3, seed);
-        float ripple = 0.5f + 0.5f * (float) Math.sin((u * 6f + warp * 1.6f + v * 1.5f) * 6.2831853f);
+        // Both wave counts must be integers so the ripples wrap seamlessly across the tile's V edge
+        // (the previous v * 1.5 term flipped sign at the wrap, producing visible ground grid seams).
+        float ripple = 0.5f + 0.5f * (float) Math.sin((u * 6f + warp * 1.6f + v * 5f) * 6.2831853f);
         ripple *= ripple;
         float dunes = fbm(u, v, 4, 4, seed + 3) * 0.5f + 0.5f;
         float grit = fbm(u, v, 64, 3, seed + 5);

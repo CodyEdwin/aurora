@@ -59,6 +59,101 @@ class SandboxSessionTest {
     }
 
     @Test
+    void sharedOrbitLinkSyncsShipsTargetsPoseAndHitsAcrossRelay() throws Exception {
+        try (RelayServer relay = new RelayServer().start(0)) {
+            String addr = "127.0.0.1:" + relay.port();
+            SandboxSession host = new SandboxSession(null);
+            SandboxSession guest = new SandboxSession(null);
+            try {
+                host.startHosting("Hostess", true, addr);
+                await(() -> {
+                    host.drainEvents();
+                    return host.relayOnline;
+                }, "host relay online");
+                guest.startJoin("", true, addr, host.lobbyCode, "Guest");
+                await(() -> {
+                    host.drainEvents();
+                    host.tick(0.05f, null, null);
+                    guest.drainEvents();
+                    guest.tick(0.05f, null, null);
+                    return guest.isConnected() && host.world.players().size() == 2 && guest.world.players().size() == 2;
+                }, "guest joined");
+                // Both players get flight-ready ships (starter fallback) in the shared world.
+                host.ensureOrbitShip();
+                guest.ensureOrbitShip();
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.playerShip(guest.localPlayerId) != null && host.world.playerShip(guest.localPlayerId).blueprint.isValid()
+                            && host.world.playerShip(host.localPlayerId) != null && host.world.playerShip(host.localPlayerId).blueprint.isValid();
+                }, "starter ships created on host");
+                // Guest publishes an orbital pose; host marks the ship in orbit and learns the pose.
+                guest.publishOrbitPose(12f, 34f, 56f, 90f, 5f, 0f, 0.75f);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Ship s = host.world.playerShip(guest.localPlayerId);
+                    return s != null && s.inOrbit && Math.abs(s.x - 12f) < 0.01f && Math.abs(s.throttle - 0.75f) < 0.01f;
+                }, "guest orbit pose applied on host");
+                host.publishOrbitPose(-20f, 15f, 80f, 10f, 2f, 0f, 0.4f);
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    SandboxWorld.Ship hs = guest.world.playerShip(host.localPlayerId);
+                    SandboxWorld.Ship gs = guest.world.playerShip(guest.localPlayerId);
+                    return hs != null && hs.inOrbit && Math.abs(hs.x + 20f) < 0.05f && gs != null && gs.inOrbit;
+                }, "orbit snapshots replicated to guest");
+                // Remote ship lists are symmetric: each side sees the other ship, not its own.
+                await(() -> {
+                    boolean hostSeesGuest = host.remoteShips().stream().anyMatch(rs -> rs.ownerId == guest.localPlayerId && rs.name.equals("Guest"));
+                    boolean guestSeesHost = guest.remoteShips().stream().anyMatch(rs -> rs.ownerId == host.localPlayerId && rs.name.equals("Hostess"));
+                    return hostSeesGuest && guestSeesHost;
+                }, "remote ship views");
+                // Shared raider targets exist with deterministic ids and positions.
+                java.util.List<com.codyedwin.aurora.gameplay.orbit.OrbitTarget> hostTargets = new java.util.ArrayList<>();
+                java.util.List<com.codyedwin.aurora.gameplay.orbit.OrbitTarget> guestTargets = new java.util.ArrayList<>();
+                host.refreshTargets(hostTargets);
+                guest.refreshTargets(guestTargets);
+                assertEquals(4, hostTargets.size());
+                assertEquals(4, guestTargets.size());
+                assertEquals(1, hostTargets.get(0).id);
+                assertTrue(hostTargets.get(0).alive);
+                assertTrue(hostTargets.get(0).hp > 0f);
+                // Guest hit is routed as a host command and replicated back (hp and kill counter).
+                guest.onSharedHit(1, 14f);
+                await(() -> {
+                    host.drainEvents();
+                    return host.world.orbitRaiders().get(1).hp <= 28f + 1e-3f;
+                }, "shared hit applied on host");
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return guest.world.orbitRaiders().get(1).hp <= 28f + 1e-3f;
+                }, "raider hp replicated to guest");
+                guest.onSharedHit(1, 500f);
+                await(() -> {
+                    host.drainEvents();
+                    return !host.world.orbitRaiders().get(1).alive && host.sharedKills() == 1;
+                }, "kill applied on host");
+                host.tick(0.1f, null, null);
+                await(() -> {
+                    guest.drainEvents();
+                    return !guest.world.orbitRaiders().get(1).alive && guest.sharedKills() == 1;
+                }, "kill replicated to guest");
+                assertFalse(guest.world.applyOrbitHit(guest.localPlayerId, 1, 10f), "dead raider ignores further hits");
+                // Docking clears the inOrbit flag on the host and replicates.
+                guest.setInOrbit(false);
+                await(() -> {
+                    host.drainEvents();
+                    SandboxWorld.Ship s = host.world.playerShip(guest.localPlayerId);
+                    return s != null && !s.inOrbit;
+                }, "guest dock applied on host");
+            } finally {
+                guest.close();
+                host.close();
+            }
+        }
+    }
+
+    @Test
     void hostAndClientJoinViaRelaySyncSpawnBuildAndChat() throws Exception {
         try (RelayServer relay = new RelayServer().start(0)) {
             String addr = "127.0.0.1:" + relay.port();

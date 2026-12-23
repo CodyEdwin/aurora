@@ -161,6 +161,130 @@ class SandboxTest {
     }
 
     @Test
+    void sharedOrbitRaidersStepRespawnHitCommandsAndPersist() {
+        SandboxWorld w = new SandboxWorld("Orbit", 1867L, true);
+        w.join(1, "Alex");
+        // Launching creates a starter ship if the player never visited the shipyard.
+        assertTrue(w.applyCommand(1, "orbit:10,20,30,45,5,-10,0.6"));
+        SandboxWorld.Ship ship = w.playerShip(1);
+        assertNotNull(ship);
+        assertTrue(ship.inOrbit);
+        assertEquals(10f, ship.x, 1f);
+        assertEquals(0.6f, ship.throttle, 1e-4f);
+        assertTrue(ship.blueprint.isValid(), "auto starter ship is flight-ready");
+        // Shared raider wing exists deterministically and patrols with the orbital clock.
+        assertEquals(4, w.orbitRaiders().size());
+        SandboxWorld.OrbitRaider r1 = w.orbitRaiders().get(1);
+        float[] pose1 = new float[4];
+        float[] pose2 = new float[4];
+        SandboxWorld.orbitRaiderPose(r1, 0f, pose1);
+        for (int i = 0; i < 4; i++) {
+            w.stepOrbit(0.25f); // stepOrbit clamps large frames to 0.25 s
+        }
+        SandboxWorld.orbitRaiderPose(r1, w.orbitTime, pose2);
+        assertEquals(1f, w.orbitTime, 1e-4f);
+        float moved = (float) Math.sqrt((pose2[0] - pose1[0]) * (pose2[0] - pose1[0]) + (pose2[2] - pose1[2]) * (pose2[2] - pose1[2]));
+        assertTrue(moved > 5f, "raider patrol moved " + moved);
+        // Damage + kill + respawn.
+        assertTrue(w.applyCommand(1, "orbithit:1,14"));
+        assertEquals(28f, r1.hp, 1e-3f);
+        assertFalse(w.applyCommand(1, "orbithit:999,10"), "unknown raider rejected");
+        assertFalse(w.applyCommand(1, "orbithit:1,0"), "non-positive damage rejected");
+        assertFalse(w.applyOrbitHit(99, 1, 10f), "unknown player rejected");
+        assertTrue(w.applyCommand(1, "orbithit:1,14"));
+        assertTrue(w.applyCommand(1, "orbithit:1,9999"), "damage is clamped, not trusted");
+        assertFalse(r1.alive);
+        assertEquals(0f, r1.hp, 1e-4f);
+        assertEquals(SandboxWorld.ORBIT_RAIDER_RESPAWN, r1.respawnTimer, 1e-4f);
+        assertEquals(1, w.orbitKills);
+        assertFalse(w.applyOrbitHit(1, 1, 10f), "dead raider ignores hits");
+        for (int i = 0; i < 150; i++) {
+            w.stepOrbit(0.1f);
+        }
+        assertTrue(r1.alive, "raider respawns after 14 s");
+        assertEquals(r1.maxHp, r1.hp, 1e-4f);
+        // A second player gets a free starter ship and can dock.
+        w.join(2, "Blake");
+        assertTrue(w.applyCommand(2, "shipstarter"));
+        assertTrue(w.playerShip(2).blueprint.isValid());
+        assertTrue(w.applyCommand(2, "orbit:0,10,120,0,0,0,0.3"));
+        assertTrue(w.playerShip(2).inOrbit);
+        assertTrue(w.applyCommand(2, "orbitdock"));
+        assertFalse(w.playerShip(2).inOrbit);
+        // Snapshot round-trip preserves ships, orbit clock, kills and raiders.
+        String saved = w.save();
+        SandboxWorld loaded = SandboxWorld.load(saved);
+        assertEquals(w.orbitTime, loaded.orbitTime, 1e-3f);
+        assertEquals(w.orbitKills, loaded.orbitKills);
+        assertTrue(loaded.playerShip(1).inOrbit);
+        assertEquals(w.playerShip(1).throttle, loaded.playerShip(1).throttle, 1e-4f);
+        assertEquals(w.playerShip(1).blueprint.serialize(), loaded.playerShip(1).blueprint.serialize());
+        assertEquals(w.orbitRaiders().get(1).hp, loaded.orbitRaiders().get(1).hp, 1e-4f);
+        assertEquals(w.orbitRaiders().get(1).alive, loaded.orbitRaiders().get(1).alive);
+        assertEquals(saved, loaded.save(), "orbit snapshot save is deterministic");
+    }
+
+    @Test
+    void hostPreparedSnapshotRecoversHostPlayerClearsOrbitAndReadsLegacyFormat() {
+        SandboxWorld w = new SandboxWorld("Orbit", 1867L, true);
+        w.join(1, "Alex");
+        w.applyCommand(1, "orbit:10,20,30,45,0,0,0.8");
+        w.stepOrbit(0.25f);
+        w.stepOrbit(0.25f);
+        w.applyCommand(1, "orbithit:2,10");
+        String saved = w.save();
+        // Loaded snapshot has no player 0 (the old host left): prepareForHost recreates the host.
+        SandboxWorld loaded = SandboxWorld.load(saved).prepareForHost("Pathfinder");
+        assertEquals(0, loaded.hostId);
+        assertTrue(loaded.players().containsKey(0));
+        assertEquals("Pathfinder", loaded.players().get(0).name);
+        assertEquals("Alex", loaded.players().get(1).name);
+        assertTrue(loaded.players().get(0).id == 0);
+        // Orbital flight does not survive a save: ships return to the pad with zero throttle.
+        assertFalse(loaded.playerShip(1).inOrbit);
+        assertEquals(0f, loaded.playerShip(1).throttle, 1e-4f);
+        assertTrue(loaded.playerShip(1).blueprint.isValid());
+        // Shared orbit progress (raider damage, clock) is preserved.
+        assertEquals(0.5f, loaded.orbitTime, 1e-4f);
+        assertEquals(32f, loaded.orbitRaiders().get(2).hp, 1e-3f);
+        // Existing host player 0 keeps its name and a new player id never collides.
+        SandboxWorld again = SandboxWorld.load(loaded.save()).prepareForHost("SomeoneElse");
+        assertEquals("Pathfinder", again.players().get(0).name);
+        assertNotNull(again.playerShip(1));
+        // A missing snapshot player 0 gets joined with nextPlayerId kept safe.
+        SandboxWorld noHost = new SandboxWorld("NoHost", 7L, false);
+        noHost.join(5, "Five");
+        SandboxWorld imported = SandboxWorld.load(noHost.save()).prepareForHost("Pathfinder");
+        assertEquals(0, imported.hostId);
+        assertTrue(imported.players().containsKey(0));
+        assertTrue(imported.players().containsKey(5));
+        assertEquals("Five", imported.players().get(5).name);
+        // Legacy v0.3.0 snapshot (no orbit header, no O| rows, S| without throttle column) loads.
+        StringBuilder legacy = new StringBuilder();
+        for (String line : saved.split("\n")) {
+            if (line.startsWith("orbit=") || line.startsWith("O|")) {
+                continue;
+            }
+            if (line.startsWith("S|")) {
+                String[] cols = line.split("\\|", -1);
+                // id owner x y z yaw pitch roll inOrbit throttle blueprint -> drop throttle (10)
+                legacy.append(cols[0]).append('|').append(cols[1]).append('|').append(cols[2]).append('|')
+                        .append(cols[3]).append('|').append(cols[4]).append('|').append(cols[5]).append('|')
+                        .append(cols[6]).append('|').append(cols[7]).append('|').append(cols[8]).append('|')
+                        .append(cols[9]).append('|').append(cols[11]).append('\n');
+            } else {
+                legacy.append(line).append('\n');
+            }
+        }
+        SandboxWorld old = SandboxWorld.load(legacy.toString());
+        assertNotNull(old.playerShip(1));
+        assertEquals(0f, old.playerShip(1).throttle, 1e-4f);
+        assertTrue(old.playerShip(1).inOrbit);
+        assertEquals(4, old.orbitRaiders().size(), "missing raider rows seed the default wing");
+        assertEquals(0f, old.orbitTime, 1e-4f);
+    }
+
+    @Test
     void worldSaveLoadRoundTripsDeterministically() {
         SandboxWorld w = new SandboxWorld("Vesper Yard", 987654321L, true);
         w.join(1, "Alex");

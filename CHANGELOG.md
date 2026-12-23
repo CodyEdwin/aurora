@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.4.0 — 2026-12-23
+### Added
+- **Shared Vesper Orbit (multiplayer & single-player sandbox):**
+  - `SandboxWorld` now stores each ship's orbital pose (`inOrbit`, x/y/z, yaw/pitch/roll, `throttle`) and a shared
+    co-op raider wing (`OrbitRaider` ×4, deterministic inclined patrol around the relay station via
+    `orbitRaiderPose`, host tick `stepOrbit(dt)` advancing the orbit clock and respawning dead raiders after 14 s).
+    Host-authoritative `applyOrbitHit` validates the player, clamps damage to 200, credits `orbitKills` and rejects
+    dead raiders. New commands: `orbit:x,y,z,yaw,pitch,roll,throttle` (creates a starter ship on first launch),
+    `orbitdock`, `orbithit:raiderId,damage`, `shipstarter`. Snapshots store `orbit=` clock/kills, `O|` raider rows and
+    a throttle column on `S|` ship rows (v0.3.0 snapshots without them still load; tested).
+  - `OrbitSimulation` shared-target mode (`OrbitTarget` views, `setExternalTargets`): internal raiders no longer chase
+    or fire; firing tests the aim cone against supplied host targets and emits `OrbitEvent.Type.SHARED_HIT` with the
+    raider id and per-shot damage without mutating authoritative HP; kills come from the host world.
+  - `SharedOrbitLink` bridge (implemented by `SandboxSession`): `refreshTargets`, `remoteShips`, `onSharedHit` (host
+    applies immediately + broadcasts; clients send `orbithit:`), `publishOrbitPose` (`orbit:` command), `setInOrbit`
+    (`orbitdock`), `sharedKills`, `ensureOrbitShip` (`shipstarter`). Host `tick` runs `world.stepOrbit(dt)` and marks
+    the world dirty every 0.25 s while any ship is in orbit; clients predict `orbitTime` between snapshots.
+  - `OrbitScene` draws remote players' ships assembled from their replicated blueprints and poses plus shared raiders
+    from the target list. `OrbitSession` smooths remote poses between 10 Hz snapshots (exponential position blend,
+    shortest-arc rotation, teleport snap > 400 m), refreshes targets each frame, uploads the local pose at 12.5 Hz,
+    routes `SHARED_HIT` to `link.onSharedHit`, shows remote ship name tags, and feeds `OrbitHud` shared target
+    brackets/HP + host kill counter. Launch/dock sets/clears `inOrbit` in the shared world. Offline single-player
+    sandbox uses the same path with host-only state.
+- **Live parked ship preview & hangar bay:**
+  - `SurfaceSession.populateSandbox` renders built ships that are not in orbit hovering above Helios Outpost's pad
+    (local ship at pad centre, other crew on flanking pads, gentle bob/yaw/pitch/roll, cool anti-grav underglow);
+    the layout's static Aurora-7 is hidden in sandbox presentation. Blueprint edits replicate live.
+  - `ShipyardScreen` re-laid out as a left-anchored working panel (palette, grid, stats, validation/resources; new
+    `panelCenterX`, `bayX/Y/W/H` helpers) plus a **right-side HANGAR VIEW window**: `SurfaceSession` uses a framed 3/4
+    presentation camera that auto-fits the current blueprint bounds, offsets the ship into the bay rectangle, slowly
+    orbits, and adds a soft studio fill light; no enemies/FX/viewmodel in the bay. Overlay dim reduced (global 0.24,
+    working panel 0.80, bay clear) and axis labels moved above the grid.
+- **Persistence polish:**
+  - Main menu gains **CONTINUE SANDBOX** (first row; dimmed with "no save" unless `saves/sandbox_slot1.txt` exists;
+    `SandboxScreens.mainItemEnabled`), which starts a local sandbox from the snapshot with the player at the pad.
+  - Host lobby **`L`** loads `saves/sandbox_slot1.txt` as the lobby's starting world (crew/ships/assets/creative flag,
+    status line with crew/ship counts or a clear error). `SandboxWorld.prepareForHost(name)` guarantees host player 0,
+    keeps existing ids collision-free and clears live orbit flags so saved ships land at the pad.
+  - Menu geometry tightened (6 rows, 46 px pitch, 40 px height, centre 180) to stay above the footer at all scales;
+    UI tests cover item indices, enable rules, fit and no-overlap.
+- **Android orbit touch controls:**
+  - New pure `engine:gameplay` `OrbitTouchInput` (`InputSource`, zero GL/Gdx): floating left-half stick produces analog
+    yaw/pitch look deltas (1.75 / 1.30 rad/s at full deflection, scaled by ship turn rate), seven buttons FIRE, BOOST,
+    DOCK, THR +/-, ROLL L/R with multi-touch pointer isolation and edge-triggered DOCK; `layout()` publishes geometry.
+  - `OrbitHud.drawTouch` renders the stick ring/knob/crosshair and buttons from that geometry; `OrbitSession.setTouchInput`;
+    `StarfallGame` polls hardware input plus `OrbitTouchInput` in `ORBIT`, routes Android touch down/drag/up to it in
+    `GameInputProcessor`, and shows the overlay by default on Android (hidden in desktop harness captures).
+  - `OrbitTouchInputTest` (4 tests): layout bounds/non-overlap across phone scales, analog steering into
+    `OrbitSimulation` yaw/pitch, multi-touch throttle/roll/fire/boost/dock, cancel/hidden/re-grab/capture edge cases.
+- **Tests:** 102 JUnit tests total (+8): `SandboxTest` shared orbit step/respawn/hit commands/save-load determinism and
+  `prepareForHost`/legacy snapshot test (9), `OrbitSimulationTest` shared-target mode (10 orbit + 16 gameplay = 30
+  gameplay), `OrbitTouchInputTest` (4), `SandboxSessionTest` end-to-end relay shared orbit (pose/hit/kill/dock, 4).
+  `UiLogicTest` extended for CONTINUE SANDBOX geometry/enable rules.
+- **Docs & harness:** `sandbox` script now builds Alex's Dart so its screenshot shows the parked ship hovering above
+  the pad; `shipyard` screenshot shows the hangar bay; README, CHANGELOG, SANDBOX, MULTIPLAYER, GAMEPLAY, ARCHITECTURE,
+  RENDERING, ROADMAP, AGENTS updated; version 0.4.0 (versionCode 5); gallery regenerated (23 images) + QC.
+### Fixed (user-reported on device)
+- **Moving grid lines / seams across the ground:** `TextureGen.paintRegolith` computed its ripple wave as
+  `sin((u*6 + warp*1.6 + v*1.5) * 2π)`. The `v*1.5` term is not an integer number of cycles, so the ripple flipped
+  sign at the V tile edge and the regolith albedo/AO/height maps were not seamless; the terrain shader's 6 m
+  `GL_REPEAT` tiling then drew a visible world-fixed grid of seams over the sand. Changed to `v*5` (periodic) and
+  regenerated the procedural textures. New `tools:assetgen/TextureGenSeamTest` generates the four terrain layers and
+  asserts every albedo/normal/mask channel's wrap edge is continuous with its neighbouring interior pixels (and that
+  the textures are not flat), so non-tileable terrain textures fail CI. Verified by before/after MOBILE renders of the
+  outpost sand looking down (seams gone) and re-checked on the phone.
+
 ## 0.3.0 — 2026-12-22
 ### Added
 - **Sandbox Protocol — multiplayer sandbox foundation** (pivot requested by the user: "Garry's Mod in a Starfield universe"):

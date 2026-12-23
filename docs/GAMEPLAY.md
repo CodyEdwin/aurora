@@ -1,4 +1,4 @@
-# Starfall: Helios Reach — Gameplay (v0.3.0)
+# Starfall: Helios Reach — Gameplay (v0.4.0)
 
 v0.2.0 ships the **on-foot surface loop** as a headless-testable simulation (`engine:gameplay`) plus a presentation
 layer (`engine:ui`, `engine:audio`, `game`). Simulation code has no GL/Gdx.app dependencies; the same code runs in
@@ -66,6 +66,20 @@ In a sandbox: `B` opens the shipyard grid builder (`LMB` place, `RMB` remove/ref
 Orbit: mouse steer, `W/S` throttle, `A/D` roll, `Shift` boost, `LMB` pulse cannons, HUD with hull/shield/boost/speed,
 raider brackets + LOCK, dock marker. The legacy on-foot quest loop remains available through the scripted harness
 (`--script hud|combat|scanner|inventory|pause|victory|death`) and its simulation code is unchanged.
+
+## v0.4.0 shared orbit, hangar bay, persistence & touch — see docs/SANDBOX.md and docs/MULTIPLAYER.md
+- **Shared Vesper Orbit:** raiders are host-authoritative co-op targets (deterministic patrol around the relay station,
+  42 HP, shared kill counter, 14 s respawn); firing emits `SHARED_HIT` and routes damage through `orbithit:` commands.
+  Other players' in-orbit ships render from their replicated blueprints/poses with smoothed motion and name tags. The
+  orbit clock, raider rows and ship throttle persist in snapshots.
+- **Live parked ship & hangar bay:** built ships that are not in orbit hover above the outpost landing pad with a
+  gentle bob/turn and underglow; the shipyard now has a live right-side HANGAR VIEW framed by a dedicated presentation
+  camera, so edits are visible in 3D while building. The yaw/pitch/roll order matches the flight transform.
+- **Persistence:** main menu **CONTINUE SANDBOX** resumes `saves/sandbox_slot1.txt`; host lobby `L` loads it into the
+  lobby world. `prepareForHost` guarantees host player 0, keeps ids safe and lands ships at the pad.
+- **Orbit touch:** floating left stick steers yaw/pitch; buttons FIRE, BOOST, DOCK, THR ±, ROLL L/R. Hardware
+  keyboard/mouse stay active simultaneously. On-foot touch overlay, legacy quest scripts and all v0.2.x gameplay are
+  unchanged.
 
 ## On-device telemetry & dev hooks (v0.2.2)
 - **`AuroraPerf` logcat tag:** in interactive play a line is emitted every 2 s with `fps`, `avgMs`, `p95Ms`,

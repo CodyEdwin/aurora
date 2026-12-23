@@ -9,14 +9,17 @@ import com.codyedwin.aurora.audio.AudioSystem;
 import com.codyedwin.aurora.audio.SoundId;
 import com.codyedwin.aurora.core.math.Easing;
 import com.codyedwin.aurora.gameplay.input.InputState;
+import com.codyedwin.aurora.gameplay.input.OrbitTouchInput;
 import com.codyedwin.aurora.gameplay.orbit.OrbitEvent;
 import com.codyedwin.aurora.gameplay.orbit.OrbitSimulation;
+import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
 import com.codyedwin.aurora.render.Camera;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.OrbitHud;
+import com.codyedwin.aurora.ui.Palette;
 import com.codyedwin.aurora.ui.UiBatch;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +48,15 @@ public final class OrbitSession implements Disposable {
     private final FontAtlas font;
     private final FontAtlas boldFont;
     private final String lobbyCode;
+    private final SharedOrbitLink link;
+    private final List<OrbitTarget> targetViews = new ArrayList<>();
+    private final List<OrbitTarget> internalTargets = new ArrayList<>();
+    /** Optional touch overlay source (Android); drawn over the HUD while visible. */
+    private OrbitTouchInput touchInput;
+    /** Smoothed copies of the replicated remote ships (host snapshots arrive at ~10 Hz). */
+    private final java.util.Map<Integer, SharedOrbitLink.RemoteShip> smoothedRemote = new java.util.LinkedHashMap<>();
+    private final List<SharedOrbitLink.RemoteShip> visibleRemote = new ArrayList<>();
+    private float poseUploadTimer;
     private final List<Fx> fx = new ArrayList<>();
     private final Random fxRnd = new Random(0xB0A7L);
     // Smoothed chase-camera state.
@@ -57,10 +69,23 @@ public final class OrbitSession implements Disposable {
     private final float[] proj = new float[2];
 
     public OrbitSession(Renderer renderer, Content content, AudioSystem audio, ShipBlueprint blueprint, String lobbyCode) {
+        this(renderer, content, audio, blueprint, lobbyCode, null);
+    }
+
+    /**
+     * @param link shared sandbox world bridge (null for standalone/scripted orbit): enables remote
+     *             ships, shared raider targets, replicated fire hits and orbit pose uploads.
+     */
+    public OrbitSession(Renderer renderer, Content content, AudioSystem audio, ShipBlueprint blueprint, String lobbyCode,
+                        SharedOrbitLink link) {
         this.renderer = renderer;
         this.audio = audio;
         this.lobbyCode = lobbyCode == null ? "" : lobbyCode;
+        this.link = link;
         this.sim = new OrbitSimulation(20261L, blueprint);
+        if (link != null) {
+            sim.setExternalTargets(targetViews);
+        }
         this.sceneBuilder = new OrbitScene(content);
         this.ui = new UiBatch(renderer.shaders());
         this.font = FontAtlas.load("ui_font");
@@ -70,12 +95,100 @@ public final class OrbitSession implements Disposable {
         camRoll = sim.rollDeg;
     }
 
+    /**
+     * Smooths replicated remote ship poses between host snapshots: positions blend exponentially
+     * (frame-rate independent) and rotations interpolate along the shortest arc. New ships snap to
+     * their first received pose; docked ships are dropped immediately.
+     */
+    private void smoothRemoteShips(float dt) {
+        List<SharedOrbitLink.RemoteShip> latest = link.remoteShips();
+        visibleRemote.clear();
+        float alpha = 1f - (float) Math.exp(-Math.max(dt, 0f) * 14f);
+        java.util.Iterator<java.util.Map.Entry<Integer, SharedOrbitLink.RemoteShip>> it = smoothedRemote.entrySet().iterator();
+        while (it.hasNext()) {
+            java.util.Map.Entry<Integer, SharedOrbitLink.RemoteShip> en = it.next();
+            boolean present = false;
+            for (SharedOrbitLink.RemoteShip rs : latest) {
+                if (rs.ownerId == en.getKey()) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                it.remove();
+            }
+        }
+        for (SharedOrbitLink.RemoteShip rs : latest) {
+            SharedOrbitLink.RemoteShip sm = smoothedRemote.get(rs.ownerId);
+            if (sm == null) {
+                sm = new SharedOrbitLink.RemoteShip();
+                sm.ownerId = rs.ownerId;
+                sm.x = rs.x;
+                sm.y = rs.y;
+                sm.z = rs.z;
+                sm.yawDeg = rs.yawDeg;
+                sm.pitchDeg = rs.pitchDeg;
+                sm.rollDeg = rs.rollDeg;
+                sm.throttle = rs.throttle;
+                smoothedRemote.put(rs.ownerId, sm);
+            } else {
+                // Blend toward the authoritative replicated pose; snap on large teleports (> 400 m, e.g. launch).
+                float dx = rs.x - sm.x, dy = rs.y - sm.y, dz = rs.z - sm.z;
+                float jump = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (jump > 400f) {
+                    sm.x = rs.x;
+                    sm.y = rs.y;
+                    sm.z = rs.z;
+                    sm.yawDeg = rs.yawDeg;
+                    sm.pitchDeg = rs.pitchDeg;
+                    sm.rollDeg = rs.rollDeg;
+                } else {
+                    sm.x += dx * alpha;
+                    sm.y += dy * alpha;
+                    sm.z += dz * alpha;
+                    sm.yawDeg += shortestAngle(rs.yawDeg - sm.yawDeg) * alpha;
+                    sm.pitchDeg += shortestAngle(rs.pitchDeg - sm.pitchDeg) * alpha;
+                    sm.rollDeg += shortestAngle(rs.rollDeg - sm.rollDeg) * alpha;
+                }
+                sm.throttle = rs.throttle;
+            }
+            sm.name = rs.name;
+            sm.blueprint = rs.blueprint;
+            visibleRemote.add(sm);
+        }
+    }
+
+    private static float shortestAngle(float deg) {
+        float a = deg % 360f;
+        if (a > 180f) {
+            a -= 360f;
+        } else if (a < -180f) {
+            a += 360f;
+        }
+        return a;
+    }
+
     /** Advances flight/combat, FX, audio and the chase camera. */
     public void update(float dt, InputState in) {
+        if (link != null) {
+            // Refresh replicated targets/HP before firing so aim-cone hits use current positions.
+            link.refreshTargets(targetViews);
+            sim.setExternalTargets(targetViews);
+            sim.kills = link.sharedKills();
+            smoothRemoteShips(dt);
+        }
         sim.update(dt, in);
         processEvents();
         updateFx(dt);
         updateCamera(dt);
+        if (link != null) {
+            poseUploadTimer += dt;
+            if (poseUploadTimer >= 0.08f) {
+                poseUploadTimer = 0f;
+                link.publishOrbitPose(sim.position.x, sim.position.y, sim.position.z,
+                        sim.yawDeg, sim.pitchDeg, sim.rollDeg, sim.throttle);
+            }
+        }
     }
 
     private void processEvents() {
@@ -94,6 +207,14 @@ public final class OrbitSession implements Disposable {
                     audio.play(SoundId.ENEMY_DIED, 0.8f, 0.95f);
                     spawnSparks(e.x, e.y, e.z, 1.0f, 0.55f, 0.25f, 34, 10f, 0.85f);
                     fxBurst(e.x, e.y, e.z, 1.0f, 0.62f, 0.3f, 4.2f, 0.36f);
+                }
+                case SHARED_HIT -> {
+                    audio.play(SoundId.HIT_ENEMY, 0.55f, 0.9f + fxRnd.nextFloat() * 0.15f);
+                    spawnSparks(e.x, e.y, e.z, 1.0f, 0.72f, 0.35f, 14, 6f, 0.45f);
+                    fxBurst(e.x, e.y, e.z, 0.9f, 0.8f, 0.6f, 1.6f, 0.16f);
+                    if (link != null) {
+                        link.onSharedHit(e.a, e.value);
+                    }
                 }
                 case ENEMY_SHOT -> {
                     audio.play(SoundId.ENEMY_ATTACK, 0.35f, 1.05f);
@@ -210,7 +331,11 @@ public final class OrbitSession implements Disposable {
 
     /** Fills the render scene with space, planet, station, asteroids, ship, raiders and FX. */
     public void populateScene(RenderScene scene, float dt) {
-        sceneBuilder.populate(sim, scene);
+        if (link != null) {
+            sceneBuilder.populate(sim, scene, visibleRemote, targetViews);
+        } else {
+            sceneBuilder.populate(sim, scene, null, null);
+        }
         for (Fx p : fx) {
             float f = Math.max(0f, p.life / p.maxLife);
             RenderScene.ParticleBatch batch = scene.particles(p.additive);
@@ -241,6 +366,11 @@ public final class OrbitSession implements Disposable {
     }
 
     private Camera lastCamera;
+
+    /** Binds the orbit touch overlay so the HUD can draw its stick and buttons. */
+    public void setTouchInput(OrbitTouchInput touchInput) {
+        this.touchInput = touchInput;
+    }
 
     /** Refreshes the smoothed camera against the frame's camera object (call once per frame). */
     public void bindCamera(Camera cam) {
@@ -283,7 +413,42 @@ public final class OrbitSession implements Disposable {
         } else if (dockDist <= OrbitSimulation.DOCK_RADIUS * 3f) {
             dockHint = "APPROACH DOCK BEACON - " + Math.round(dockDist) + " m";
         }
-        hud.render(ui, font, boldFont, sim, w, h, s, time, projector, lobbyCode, dockHint);
+        List<OrbitTarget> hudTargets;
+        if (link != null) {
+            hudTargets = targetViews;
+        } else {
+            internalTargets.clear();
+            for (OrbitSimulation.Raider rd : sim.raiders) {
+                OrbitTarget t = new OrbitTarget(rd.id + 1);
+                t.x = rd.position.x;
+                t.y = rd.position.y;
+                t.z = rd.position.z;
+                t.yawDeg = rd.yawDeg;
+                t.hp = rd.hp;
+                t.maxHp = rd.maxHp;
+                t.alive = rd.state != 2;
+                internalTargets.add(t);
+            }
+            hudTargets = internalTargets;
+        }
+        hud.render(ui, font, boldFont, sim, hudTargets, w, h, s, time, projector, lobbyCode, dockHint);
+        // Remote player ship name tags (shared orbit).
+        if (link != null) {
+            float[] pt = new float[2];
+            for (SharedOrbitLink.RemoteShip rs : visibleRemote) {
+                if (!projector.project(rs.x, rs.y + 6f, rs.z, pt)) {
+                    continue;
+                }
+                float tw = boldFont.width(rs.name, 0.28f * s) + 26f * s;
+                ui.rect(pt[0] - tw * 0.5f, pt[1] - 22f * s, tw, 24f * s, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.72f);
+                ui.frame(pt[0] - tw * 0.5f, pt[1] - 22f * s, tw, 24f * s, 1f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.6f);
+                boldFont.drawCentered(ui, rs.name, pt[0], pt[1] - 19f * s, 0.28f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+                ui.line(pt[0], pt[1] + 3f * s, pt[0], pt[1] + 12f * s, 1.5f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.7f);
+            }
+        }
+        if (touchInput != null && touchInput.isVisible()) {
+            OrbitHud.drawTouch(ui, font, boldFont, touchInput, w, h, s);
+        }
     }
 
     public void endUi() {

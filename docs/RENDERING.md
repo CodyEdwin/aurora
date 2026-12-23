@@ -134,3 +134,15 @@ Single deferred HDR pipeline using only GLES-3.0-safe `GL30` calls (runs on Andr
 - Orbit scene stats in the `orbit` smoke capture: ~50 draws, ~128k triangles (vs ~475k for surface gameplay), 1 light
   (sun) — mobile-friendly by construction. Chase camera: near 0.35, far 14000, FOV 66–83 by throttle/boost.
 - FX: additive particles for pulse bolts, impact sparks, explosions, engine trail (capped at 420 particles).
+- **v0.4.0 shared orbit & hangar bay:** `OrbitScene` draws remote player ships (same blueprint module assembly at
+  replicated/smoothed poses) and shared raiders from the host target list; remote ship name tags are projected in
+  `OrbitSession`. Parked ships hover above the outpost pad using a cool underglow point light. The shipyard's right
+  HANGAR VIEW window is a live 3D view: `SurfaceSession` places the camera in a slowly orbiting 3/4 front pose,
+  auto-fits distance from the blueprint bounds, shifts the aim point so the hull lands in the bay rectangle and adds a
+  soft studio fill light before world lights; enemies, FX and the viewmodel are skipped while the bay is active.
+  Orbit touch controls are drawn in `OrbitHud.drawTouch` (texture quads only, no shader changes → 25/25 unchanged).
+- **v0.4.0 ground seam fix:** `TextureGen.paintRegolith` now uses an integer ripple cycle count in both axes
+  (`u*6 + v*5 + warp*1.6`), making the regolith albedo, normal, AO and packed-height maps wrap seamlessly at the V
+  edge. Before the fix the 6 m `GL_REPEAT` tiling showed a world-fixed grid of subtle seams across the sand on
+  device; `TextureGenSeamTest` asserts wrap-edge continuity for all four terrain layers (`regolith`, `alien_grass`,
+  `rock_basalt`, `cobalt_ore`).

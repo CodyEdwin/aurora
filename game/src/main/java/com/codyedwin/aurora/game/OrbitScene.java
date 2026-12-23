@@ -3,11 +3,13 @@ package com.codyedwin.aurora.game;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.codyedwin.aurora.gameplay.orbit.OrbitSimulation;
+import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
 import com.codyedwin.aurora.render.Environment;
 import com.codyedwin.aurora.render.GpuModel;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -66,8 +68,34 @@ public final class OrbitScene {
                 .rotate(Vector3.Z, sim.rollDeg);
     }
 
-    /** Fills the scene with the orbit environment, planet, station, asteroids, ship and raiders. */
-    public void populate(OrbitSimulation sim, RenderScene scene) {
+    /** Pose transform for any ship/object with flight-convention yaw/pitch/roll. */
+    public static void poseTransform(Matrix4 out, float x, float y, float z, float yawDeg, float pitchDeg, float rollDeg) {
+        out.idt().translate(x, y, z)
+                .rotate(Vector3.Y, -yawDeg)
+                .rotate(Vector3.X, pitchDeg)
+                .rotate(Vector3.Z, rollDeg);
+    }
+
+    /** Draws a ship's blueprint modules parented to the given world transform. */
+    private void drawShip(ShipBlueprint bp, Matrix4 parent, RenderScene scene) {
+        if (bp == null) {
+            return;
+        }
+        for (Map.Entry<String, ShipModule> en : bp.cells().entrySet()) {
+            String[] xyz = en.getKey().split(",");
+            int gx = Integer.parseInt(xyz[0]), gy = Integer.parseInt(xyz[1]), gz = Integer.parseInt(xyz[2]);
+            tmpMat.set(parent).translate(gx * MODULE_SPACING, gy * MODULE_SPACING, gz * MODULE_SPACING);
+            scene.draw(moduleModels[en.getValue().ordinal()], tmpMat);
+        }
+    }
+
+    /**
+     * Fills the scene with the orbit environment, planet, station, asteroids, local ship, remote
+     * ships and raiders. {@code remoteShips} may be null/empty; {@code targets} switches raider
+     * rendering to the shared-world target list (null = internal single-player raiders).
+     */
+    public void populate(OrbitSimulation sim, RenderScene scene, List<SharedOrbitLink.RemoteShip> remoteShips,
+                         List<OrbitTarget> targets) {
         configureEnvironment(scene.environment);
         // Planet Vesper: unit sphere GLB scaled to the simulation's planet radius.
         tmpMat.idt().translate(OrbitSimulation.PLANET_CENTER)
@@ -93,20 +121,35 @@ public final class OrbitScene {
         }
         // Player ship assembled from the blueprint grid.
         shipTransform(sim, shipMat);
-        ShipBlueprint bp = sim.blueprint;
-        for (Map.Entry<String, ShipModule> en : bp.cells().entrySet()) {
-            String[] xyz = en.getKey().split(",");
-            int gx = Integer.parseInt(xyz[0]), gy = Integer.parseInt(xyz[1]), gz = Integer.parseInt(xyz[2]);
-            tmpMat.set(shipMat).translate(gx * MODULE_SPACING, gy * MODULE_SPACING, gz * MODULE_SPACING);
-            scene.draw(moduleModels[en.getValue().ordinal()], tmpMat);
-        }
-        // Raider fighters.
-        for (OrbitSimulation.Raider rd : sim.raiders) {
-            if (rd.state == 2) {
-                continue;
+        drawShip(sim.blueprint, shipMat, scene);
+        // Remote players' ships in orbit (assembled from their blueprints at replicated poses).
+        if (remoteShips != null) {
+            for (int i = 0; i < remoteShips.size(); i++) {
+                SharedOrbitLink.RemoteShip rs = remoteShips.get(i);
+                if (rs == null || rs.blueprint == null) {
+                    continue;
+                }
+                poseTransform(shipMat, rs.x, rs.y, rs.z, rs.yawDeg, rs.pitchDeg, rs.rollDeg);
+                drawShip(rs.blueprint, shipMat, scene);
             }
-            tmpMat.idt().translate(rd.position).rotate(Vector3.Y, -rd.yawDeg).rotate(Vector3.Z, 180f).scl(0.9f);
-            scene.draw(raiderModel, tmpMat);
+        }
+        // Raider fighters: shared-world targets when linked, otherwise the standalone simulation wing.
+        if (targets != null) {
+            for (OrbitTarget t : targets) {
+                if (t == null || !t.alive) {
+                    continue;
+                }
+                tmpMat.idt().translate(t.x, t.y, t.z).rotate(Vector3.Y, -t.yawDeg).rotate(Vector3.Z, 180f).scl(0.9f);
+                scene.draw(raiderModel, tmpMat);
+            }
+        } else {
+            for (OrbitSimulation.Raider rd : sim.raiders) {
+                if (rd.state == 2) {
+                    continue;
+                }
+                tmpMat.idt().translate(rd.position).rotate(Vector3.Y, -rd.yawDeg).rotate(Vector3.Z, 180f).scl(0.9f);
+                scene.draw(raiderModel, tmpMat);
+            }
         }
     }
 }

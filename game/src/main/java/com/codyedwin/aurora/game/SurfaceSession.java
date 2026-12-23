@@ -21,6 +21,8 @@ import com.codyedwin.aurora.render.QualitySettings;
 import com.codyedwin.aurora.render.RenderScene;
 import com.codyedwin.aurora.render.Renderer;
 import com.codyedwin.aurora.sandbox.SandboxWorld;
+import com.codyedwin.aurora.sandbox.ShipBlueprint;
+import com.codyedwin.aurora.sandbox.ShipModule;
 import com.codyedwin.aurora.ui.FontAtlas;
 import com.codyedwin.aurora.ui.Hud;
 import com.codyedwin.aurora.ui.UiBatch;
@@ -85,6 +87,21 @@ public final class SurfaceSession implements Disposable {
     private final Vector3 up = new Vector3();
     private final Vector3 tmpV = new Vector3();
     private final Matrix4 tmpM = new Matrix4();
+    private final Matrix4 shipMat = new Matrix4();
+    private final Matrix4 shipPartMat = new Matrix4();
+    // ---- shipyard hangar bay camera (frames the parked ship in the right-side UI window) ----
+    private boolean shipyardBay;
+    private float bayVpW = 1280f, bayVpH = 720f, bayX = 940f, bayY = 84f, bayW = 316f, bayH = 548f;
+    private final Vector3 bayCenter = new Vector3();
+    private final Vector3 bayCamPos = new Vector3();
+    private final Vector3 bayLook = new Vector3();
+    private final Vector3 bayFwd = new Vector3();
+    private final Vector3 bayRight = new Vector3();
+    private final Vector3 bayUp = new Vector3();
+    private final Vector3 bayScratch = new Vector3();
+    private SandboxWorld sandboxWorld;
+    private int localSandboxPlayer = -1;
+    private final GpuModel[] shipModuleModels = new GpuModel[ShipModule.values().length];
     private final float[] projScratch = new float[2];
     private RenderScene lastScene;
     private int uiW = 1280, uiH = 720;
@@ -106,6 +123,9 @@ public final class SurfaceSession implements Disposable {
         this.rifle = content.model("vk7_rifle");
         this.sentinelModel = content.model("sentinel_frame");
         this.wispModel = content.model("wisp_drone");
+        for (com.codyedwin.aurora.sandbox.ShipModule m : ShipModule.values()) {
+            shipModuleModels[m.ordinal()] = content.model("ship_" + m.name().toLowerCase(java.util.Locale.ROOT));
+        }
         // The viewmodel should never be culled for being close to the camera; the renderer has no culling.
         applyQuality(renderer.quality());
     }
@@ -117,6 +137,31 @@ public final class SurfaceSession implements Disposable {
     public void applyQuality(QualitySettings quality) {
         world.applyQuality(quality);
         fxScale = Math.max(0.1f, quality.fxScale);
+    }
+
+    /**
+     * Toggles the sandbox world presentation: hides the layout's static Aurora-7 and lets
+     * {@link #populateSandbox} draw the shared world's player-built ships above the landing pad.
+     */
+    public void setSandboxPresentation(boolean active) {
+        world.hideLandingShip = active;
+    }
+
+    /**
+     * Enables the shipyard hangar-bay camera: the world is rendered from a framed 3/4 view of the
+     * local player's parked ship, positioned so the hull projects into the rectangle
+     * ({@code x, y, w, h}) that {@link ShipyardScreen} leaves open on the right side of the screen.
+     */
+    public void setShipyardBay(boolean active, float viewportW, float viewportH, float x, float y, float w, float h) {
+        this.shipyardBay = active;
+        if (active) {
+            this.bayVpW = Math.max(1f, viewportW);
+            this.bayVpH = Math.max(1f, viewportH);
+            this.bayX = x;
+            this.bayY = y;
+            this.bayW = Math.max(1f, w);
+            this.bayH = Math.max(1f, h);
+        }
     }
 
     /** Scales a particle count by the active FX budget (never drops a visible effect to zero). */
@@ -560,11 +605,136 @@ public final class SurfaceSession implements Disposable {
      */
     public void populateScene(RenderScene scene, float dt) {
         lastScene = scene;
-        updateCamera(scene);
+        if (shipyardBay) {
+            updateShipyardBayCamera(scene, dt);
+        } else {
+            updateCamera(scene);
+        }
+        if (shipyardBay) {
+            // Soft studio fill from the camera side so the hull reads clearly in the hangar window.
+            float dist = bayCamPos.dst(bayCenter);
+            bayScratch.set(bayCamPos).lerp(bayCenter, 0.42f);
+            scene.pointLights.add(new RenderScene.PointLight().set(bayScratch.x, bayScratch.y + 2.5f, bayScratch.z,
+                    0.78f, 0.86f, 1.0f, 2.4f, Math.max(35f, dist * 1.9f)));
+        }
         world.populate(content, scene, dt);
-        addEnemies(scene);
-        addFxParticles(scene);
-        addViewmodel(scene);
+        if (!shipyardBay) {
+            // The bay is a clean product shot of the parked ship: no enemies, weapon FX or viewmodel.
+            addEnemies(scene);
+            addFxParticles(scene);
+            addViewmodel(scene);
+        }
+    }
+
+    /**
+     * Frames the local player's parked ship inside the shipyard's right-hand bay window. The camera
+     * slowly orbits a 3/4 front view, auto-fits the current blueprint bounds, and offsets the aim so
+     * the ship lands in the bay rectangle even though the renderer draws full-screen. Because the
+     * blueprint is read live, every placed or removed module is reflected the next frame.
+     */
+    private void updateShipyardBayCamera(RenderScene scene, float dt) {
+        Camera cam = scene.camera;
+        float t = world.elapsed();
+        float padX = world.layout.padX;
+        float padY = world.layout.padTopY;
+        float padZ = world.layout.padZ;
+        SandboxWorld.Ship ship = null;
+        if (sandboxWorld != null) {
+            ship = sandboxWorld.playerShip(localSandboxPlayer);
+            if (ship == null || ship.inOrbit || ship.blueprint.moduleCount() == 0) {
+                for (SandboxWorld.Ship other : sandboxWorld.ships().values()) {
+                    if (!other.inOrbit && other.blueprint.moduleCount() > 0 && other.blueprint.isValid()
+                            && sandboxWorld.players().containsKey(other.ownerId)) {
+                        ship = other;
+                        break;
+                    }
+                }
+            }
+        }
+        float radius;
+        int shipId = 1;
+        float yaw, pitch, roll, hover;
+        if (ship != null && ship.blueprint.moduleCount() > 0) {
+            shipId = ship.id;
+            ShipBlueprint bp = ship.blueprint;
+            float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+            float minZ = Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
+            for (String key : bp.cells().keySet()) {
+                String[] xyz = key.split(",");
+                float mx = Integer.parseInt(xyz[0]) * OrbitScene.MODULE_SPACING;
+                float my = Integer.parseInt(xyz[1]) * OrbitScene.MODULE_SPACING;
+                float mz = Integer.parseInt(xyz[2]) * OrbitScene.MODULE_SPACING;
+                minX = Math.min(minX, mx);
+                maxX = Math.max(maxX, mx);
+                minY = Math.min(minY, my);
+                maxY = Math.max(maxY, my);
+                minZ = Math.min(minZ, mz);
+                maxZ = Math.max(maxZ, mz);
+            }
+            // Module bodies extend beyond their grid anchors; pad 1.4 m per side.
+            float ex = (maxX - minX) * 0.92f + 2.8f;
+            float ey = (maxY - minY) * 0.92f + 2.8f;
+            float ez = (maxZ - minZ) * 0.92f + 2.8f;
+            radius = 0.5f * (float) Math.sqrt(ex * ex + ey * ey + ez * ez);
+            radius = Math.max(5.2f, radius);
+            yaw = parkedYaw(t, shipId);
+            pitch = 2.0f + (float) Math.sin(t * 0.9f + shipId) * 1.4f;
+            roll = (float) Math.sin(t * 0.7f + shipId * 0.6f) * 2.0f;
+            hover = parkedHover(t, shipId);
+            float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f, cz = (minZ + maxZ) * 0.5f;
+            // Rotate the blueprint centre by the parked pose (yaw, then pitch, then roll) and scale.
+            float yawRad = (float) Math.toRadians(yaw);
+            float pitchRad = (float) Math.toRadians(pitch);
+            float rollRad = (float) Math.toRadians(roll);
+            float cy1 = cy * (float) Math.cos(pitchRad) - cz * (float) Math.sin(pitchRad);
+            float cz1 = cy * (float) Math.sin(pitchRad) + cz * (float) Math.cos(pitchRad);
+            float cx2 = cx * (float) Math.cos(yawRad) + cz1 * (float) Math.sin(yawRad);
+            float cz2 = -cx * (float) Math.sin(yawRad) + cz1 * (float) Math.cos(yawRad);
+            // Roll around Z happens last in the ship transform: approximate with small-angle blend.
+            float cx3 = cx2 * (float) Math.cos(rollRad) - cy1 * (float) Math.sin(rollRad);
+            float cy3 = cx2 * (float) Math.sin(rollRad) + cy1 * (float) Math.cos(rollRad);
+            bayCenter.set(padX + cx3 * 0.92f, padY + hover + cy3 * 0.92f, padZ + cz2 * 0.92f);
+        } else {
+            // No hull yet: frame the pad centre so the outpost fills the bay while the first module is placed.
+            radius = 6.0f;
+            hover = 2.9f;
+            bayCenter.set(padX, padY + hover + 0.4f, padZ);
+        }
+        float aspect = bayVpW / bayVpH;
+        float tanHalf = (float) Math.tan(Math.toRadians(48f * 0.5f));
+        float fracW = bayW / bayVpW;
+        float fracH = bayH / bayVpH;
+        float cover = Math.max(0.08f, Math.min(fracH, fracW * aspect));
+        float dist = radius * 1.16f / (tanHalf * cover);
+        float az = (float) Math.toRadians(36f + 14f * (float) Math.sin(t * 0.13f));
+        float el = (float) Math.toRadians(17f + 2.5f * (float) Math.sin(t * 0.09f + 1.2f));
+        float ce = (float) Math.cos(el);
+        // Camera sits in front-right of the ship (ship forward is -Z, so the camera is on the -Z side).
+        bayCamPos.set(bayCenter.x + (float) (Math.sin(az) * ce * dist),
+                bayCenter.y + (float) Math.sin(el) * dist,
+                bayCenter.z - (float) (Math.cos(az) * ce * dist));
+        bayFwd.set(bayCenter).sub(bayCamPos).nor();
+        bayRight.set(-bayFwd.z, 0f, bayFwd.x).nor();
+        bayUp.set(bayRight).crs(bayFwd).nor();
+        // Offset the look-at point so the hull projects to the bay window's centre instead of screen centre.
+        float nx = ((bayX + bayW * 0.5f) / bayVpW) * 2f - 1f;
+        float ny = 1f - ((bayY + bayH * 0.5f) / bayVpH) * 2f;
+        bayLook.set(bayCenter)
+                .mulAdd(bayRight, -nx * tanHalf * aspect * dist)
+                .mulAdd(bayUp, -ny * tanHalf * dist);
+        cam.lookAt(bayCamPos, bayLook, bayUp);
+        cam.fovDeg = 48f;
+        cam.near = 0.25f;
+        cam.far = 900f;
+        cam.update();
+    }
+
+    private static float parkedHover(float t, int shipId) {
+        return 2.9f + (float) Math.sin(t * 1.25f + shipId * 1.7f) * 0.28f;
+    }
+
+    private static float parkedYaw(float t, int shipId) {
+        return 26f + (float) Math.sin(t * 0.22f + shipId) * 14f + (float) Math.sin(t * 0.07f + shipId * 2.1f) * 10f;
     }
 
     /**
@@ -575,6 +745,8 @@ public final class SurfaceSession implements Disposable {
         if (world == null) {
             return;
         }
+        this.sandboxWorld = world;
+        this.localSandboxPlayer = localPlayerId;
         GpuModel avatar = content.model("pathfinder");
         for (SandboxWorld.Player p : world.players().values()) {
             if (p.id == localPlayerId) {
@@ -586,6 +758,70 @@ public final class SurfaceSession implements Disposable {
         for (SandboxWorld.Prop prop : world.props().values()) {
             tmpM.idt().translate(prop.x, prop.y, prop.z).rotate(Vector3.Y, prop.yawDeg).scl(prop.scale);
             scene.draw(content.model(prop.model), tmpM);
+        }
+        drawParkedShips(scene, world, localPlayerId);
+    }
+
+    /**
+     * Built ships that are not in orbit hover above Helios Outpost's landing pad: the local
+     * player's ship at the pad centre, other players' ships on flanking pads. The hull bobs and
+     * turns slowly so the live blueprint reads as a three-dimensional ship from the ground and
+     * behind the transparent shipyard grid; edits replicate through the world and appear at once.
+     */
+    private void drawParkedShips(RenderScene scene, SandboxWorld world, int localPlayerId) {
+        if (world == null) {
+            return;
+        }
+        float padX = this.world.layout.padX;
+        float padY = this.world.layout.padTopY;
+        float padZ = this.world.layout.padZ;
+        float t = this.world.elapsed();
+        boolean any = false;
+        for (SandboxWorld.Ship ship : world.ships().values()) {
+            if (ship.inOrbit || ship.blueprint.moduleCount() == 0 || !ship.blueprint.isValid()) {
+                continue;
+            }
+            // Only ships owned by the local crew are shown (remote snapshots from offline players are kept).
+            if (!world.players().containsKey(ship.ownerId)) {
+                continue;
+            }
+            float bx = padX, bz = padZ;
+            if (ship.ownerId != localPlayerId) {
+                int slot = Math.floorMod(ship.ownerId, 4);
+                if (slot == 1) {
+                    bx += 9.5f;
+                    bz -= 7.0f;
+                } else if (slot == 2) {
+                    bx -= 9.5f;
+                    bz -= 7.0f;
+                } else if (slot == 3) {
+                    bx += 9.5f;
+                    bz += 7.0f;
+                } else {
+                    bx -= 9.5f;
+                    bz += 7.0f;
+                }
+            }
+            float hover = parkedHover(t, ship.id);
+            float yaw = parkedYaw(t, ship.id);
+            float pitch = 2.0f + (float) Math.sin(t * 0.9f + ship.id) * 1.4f;
+            float roll = (float) Math.sin(t * 0.7f + ship.id * 0.6f) * 2.0f;
+            shipMat.idt().translate(bx, padY + hover, bz)
+                    .rotate(Vector3.Y, yaw)
+                    .rotate(Vector3.X, pitch)
+                    .rotate(Vector3.Z, roll)
+                    .scl(0.92f);
+            for (Map.Entry<String, ShipModule> en : ship.blueprint.cells().entrySet()) {
+                String[] xyz = en.getKey().split(",");
+                int gx = Integer.parseInt(xyz[0]), gy = Integer.parseInt(xyz[1]), gz = Integer.parseInt(xyz[2]);
+                shipPartMat.set(shipMat).translate(gx * OrbitScene.MODULE_SPACING, gy * OrbitScene.MODULE_SPACING, gz * OrbitScene.MODULE_SPACING);
+                scene.draw(shipModuleModels[en.getValue().ordinal()], shipPartMat);
+            }
+            any = true;
+        }
+        if (any) {
+            // Cool anti-grav underglow spilling from the pad on the hovering hulls.
+            scene.pointLights.add(new RenderScene.PointLight().set(padX, padY + 2.4f, padZ, 0.3f, 0.72f, 1.0f, 1.35f, 22f));
         }
     }
 

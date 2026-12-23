@@ -1,6 +1,7 @@
 package com.codyedwin.aurora.game;
 
 import com.codyedwin.aurora.gameplay.input.InputState;
+import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
 import com.codyedwin.aurora.gameplay.sim.SurfaceSimulation;
 import com.codyedwin.aurora.net.LanDiscovery;
 import com.codyedwin.aurora.net.LobbyCode;
@@ -33,7 +34,7 @@ import java.util.function.Consumer;
  * 10 Hz while dirty (commands/movement) and to every newly joined player; clients send their own
  * pose ~15 Hz plus commands, then replace their world view with the latest host snapshot.
  */
-public final class SandboxSession {
+public final class SandboxSession implements SharedOrbitLink {
     private static final float HOST_BROADCAST_INTERVAL = 0.10f;
     private static final float CLIENT_MOVE_INTERVAL = 0.066f;
 
@@ -68,7 +69,9 @@ public final class SandboxSession {
     private volatile boolean disconnected;
     private float hostStateTimer;
     private float hostPhysicsAccum;
+    private float hostOrbitSyncTimer;
     private float clientMoveTimer;
+    private final List<SharedOrbitLink.RemoteShip> orbitRemoteShips = new ArrayList<>();
     private boolean hostDirty;
     // LAN browser results (filled on background thread).
     public volatile List<LanDiscovery.LobbyInfo> lanLobbies = List.of();
@@ -402,6 +405,22 @@ public final class SandboxSession {
                 world.step(0.05f, ground);
                 hostPhysicsAccum -= 0.05f;
             }
+            // Shared orbit: advance patrol clock / respawns and keep orbit clock synced while anyone flies.
+            world.stepOrbit(dt);
+            boolean orbitActive = false;
+            for (SandboxWorld.Ship ship : world.ships().values()) {
+                if (ship.inOrbit) {
+                    orbitActive = true;
+                    break;
+                }
+            }
+            if (orbitActive) {
+                hostOrbitSyncTimer += dt;
+                if (hostOrbitSyncTimer >= 0.25f) {
+                    hostOrbitSyncTimer = 0f;
+                    hostDirty = true;
+                }
+            }
             if (hostStateTimer >= HOST_BROADCAST_INTERVAL) {
                 hostStateTimer = 0f;
                 if (hostDirty) {
@@ -413,6 +432,10 @@ public final class SandboxSession {
             }
         } else {
             drainEvents();
+            // Client-side orbit clock prediction; host snapshots periodically correct drift.
+            if (world != null) {
+                world.orbitTime += dt;
+            }
             clientMoveTimer += dt;
             if (clientMoveTimer >= CLIENT_MOVE_INTERVAL && localSim != null && client != null) {
                 clientMoveTimer = 0f;
@@ -518,6 +541,104 @@ public final class SandboxSession {
             return s.blueprint;
         }
         return ShipBlueprint.starterShip();
+    }
+
+    // ------------------------------------------------------------------ SharedOrbitLink (Vesper Orbit)
+
+    @Override
+    public void refreshTargets(List<OrbitTarget> out) {
+        out.clear();
+        if (world == null) {
+            return;
+        }
+        float[] pose = new float[4];
+        for (SandboxWorld.OrbitRaider r : world.orbitRaiders().values()) {
+            SandboxWorld.orbitRaiderPose(r, world.orbitTime, pose);
+            OrbitTarget t = new OrbitTarget(r.id);
+            t.x = pose[0];
+            t.y = pose[1];
+            t.z = pose[2];
+            t.yawDeg = pose[3];
+            t.hp = r.hp;
+            t.maxHp = r.maxHp;
+            t.alive = r.alive;
+            out.add(t);
+        }
+    }
+
+    @Override
+    public List<SharedOrbitLink.RemoteShip> remoteShips() {
+        orbitRemoteShips.clear();
+        if (world == null) {
+            return orbitRemoteShips;
+        }
+        for (SandboxWorld.Ship ship : world.ships().values()) {
+            if (!ship.inOrbit || ship.ownerId == localPlayerId) {
+                continue;
+            }
+            SharedOrbitLink.RemoteShip rs = new SharedOrbitLink.RemoteShip();
+            rs.ownerId = ship.ownerId;
+            SandboxWorld.Player owner = world.players().get(ship.ownerId);
+            rs.name = owner != null ? owner.name : "Ship " + ship.id;
+            rs.x = ship.x;
+            rs.y = ship.y;
+            rs.z = ship.z;
+            rs.yawDeg = ship.yawDeg;
+            rs.pitchDeg = ship.pitchDeg;
+            rs.rollDeg = ship.rollDeg;
+            rs.throttle = ship.throttle;
+            rs.blueprint = ship.blueprint;
+            orbitRemoteShips.add(rs);
+        }
+        return orbitRemoteShips;
+    }
+
+    @Override
+    public void onSharedHit(int targetId, float damage) {
+        if (world == null) {
+            return;
+        }
+        if (isHost) {
+            if (world.applyOrbitHit(localPlayerId, targetId, damage)) {
+                hostDirty = true;
+                if (host != null) {
+                    host.broadcastState(world.save().getBytes(StandardCharsets.UTF_8));
+                    hostDirty = false;
+                }
+            }
+        } else if (client != null) {
+            client.sendCommand("orbithit:" + targetId + "," + damage);
+        }
+    }
+
+    @Override
+    public void publishOrbitPose(float x, float y, float z, float yaw, float pitch, float roll, float throttle) {
+        submitCommand(String.format(Locale.ROOT, "orbit:%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.3f", x, y, z, yaw, pitch, roll, throttle));
+    }
+
+    @Override
+    public void setInOrbit(boolean inOrbit) {
+        if (inOrbit) {
+            ensureOrbitShip();
+        } else {
+            submitCommand("orbitdock");
+        }
+    }
+
+    @Override
+    public int sharedKills() {
+        return world != null ? world.orbitKills : 0;
+    }
+
+    @Override
+    public void ensureOrbitShip() {
+        if (world == null) {
+            return;
+        }
+        SandboxWorld.Ship ship = world.playerShip(localPlayerId);
+        if (ship == null || !ship.blueprint.isValid()) {
+            submitCommand("shipstarter");
+        }
     }
 
     public void close() {

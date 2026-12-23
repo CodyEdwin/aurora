@@ -60,6 +60,33 @@ class UiLogicTest {
             assertEquals(i, SandboxScreens.mainItemAt(cx, cy, w, h, s));
         }
         assertEquals(-1, SandboxScreens.mainItemAt(5f, 5f, w, h, s));
+        // CONTINUE SANDBOX is the first row and only enabled when a save exists.
+        assertEquals(6, SandboxScreens.MAIN_ITEMS.length);
+        assertEquals("CONTINUE SANDBOX", SandboxScreens.MAIN_ITEMS[SandboxScreens.MAIN_CONTINUE]);
+        assertEquals(0, SandboxScreens.MAIN_CONTINUE);
+        assertEquals(1, SandboxScreens.MAIN_SINGLE);
+        assertEquals(2, SandboxScreens.MAIN_HOST);
+        assertEquals(3, SandboxScreens.MAIN_JOIN);
+        assertEquals(4, SandboxScreens.MAIN_DIRECT);
+        assertEquals(5, SandboxScreens.MAIN_QUIT);
+        assertFalse(SandboxScreens.mainItemEnabled(SandboxScreens.MAIN_CONTINUE, false));
+        assertTrue(SandboxScreens.mainItemEnabled(SandboxScreens.MAIN_CONTINUE, true));
+        for (int i = 1; i < SandboxScreens.MAIN_ITEMS.length; i++) {
+            assertTrue(SandboxScreens.mainItemEnabled(i, false), "item " + i + " is always enabled");
+        }
+        assertFalse(SandboxScreens.mainItemEnabled(-1, true));
+        assertFalse(SandboxScreens.mainItemEnabled(SandboxScreens.MAIN_ITEMS.length, true));
+        // Six rows must fit above the footer at 720p and at phone scale (scaled 1080p / 720p = 1.5).
+        for (float scale : new float[] {1f, 1080f / 720f}) {
+            float hh = 720f * scale;
+            float lastBottom = SandboxScreens.menuItemY(SandboxScreens.MAIN_ITEMS.length - 1, SandboxScreens.MAIN_ITEMS.length,
+                    hh, scale, SandboxScreens.MAIN_MENU_CENTER_Y) + SandboxScreens.MAIN_MENU_ITEM_H * scale;
+            assertTrue(lastBottom <= hh - 26f * scale, "last menu row overlaps the footer at scale " + scale);
+            float firstY = SandboxScreens.menuItemY(0, SandboxScreens.MAIN_ITEMS.length, hh, scale, SandboxScreens.MAIN_MENU_CENTER_Y);
+            assertTrue(firstY > 0f);
+            float gap = SandboxScreens.menuItemY(1, SandboxScreens.MAIN_ITEMS.length, hh, scale, SandboxScreens.MAIN_MENU_CENTER_Y) - firstY;
+            assertTrue(gap >= SandboxScreens.MAIN_MENU_ITEM_H * scale, "rows must not overlap");
+        }
         // Shipyard grid: every cell centre maps back to its blueprint coordinates and outside is null.
         float cell = ShipyardScreen.cellPx(s);
         float gx = ShipyardScreen.gridX(w, s), gy = ShipyardScreen.gridY(h, s);

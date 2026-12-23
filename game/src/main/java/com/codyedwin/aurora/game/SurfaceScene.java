@@ -35,6 +35,15 @@ public final class SurfaceScene {
     public int ambientParticles = 48;
     /** Static props farther than this from the camera are not submitted (meters). */
     public float propDrawDistance = 1000f;
+    /**
+     * Sandbox presentation: the layout's static Aurora-7 on the pad is hidden because the world's
+     * player-built ships are parked there instead (see SurfaceSession#populateSandbox).
+     */
+    public boolean hideLandingShip;
+    /** Elapsed presentation time (seconds), drives gentle hover bob for parked ships. */
+    public float elapsed() {
+        return time;
+    }
     // Instrumentation: last populate() CPU split (nanoseconds) for on-device telemetry.
     public long lastPopulateNanos;
     public long lastStreamerNanos;
@@ -75,6 +84,9 @@ public final class SurfaceScene {
         // Props (distance-culled so models with no nearby instance drop out of every pass).
         float propLimitSq = propDrawDistance * propDrawDistance;
         for (WorldLayout.Prop p : layout.props) {
+            if (hideLandingShip && "starship_aurora".equals(p.model)) {
+                continue;
+            }
             if (onlyModel != null && !p.model.equals(onlyModel)) {
                 continue;
             }

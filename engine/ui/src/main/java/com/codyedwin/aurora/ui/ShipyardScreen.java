@@ -26,8 +26,32 @@ public final class ShipyardScreen {
         return CELL_BASE * s;
     }
 
+    // ---- left-anchored three-column layout + live 3D hangar bay on the right ----
+
+    /** Grid origin: left column palette (38..276), grid (294..668), stats (690..918), bay (940..w-24). */
     public static float gridX(float w, float s) {
-        return w * 0.5f - COLS * cellPx(s) * 0.5f;
+        return 294f * s;
+    }
+
+    /** Horizontal centre of the blueprint grid (labels + footer are centred on the working panel). */
+    public static float panelCenterX(float s) {
+        return 476f * s;
+    }
+
+    public static float bayX(float s) {
+        return 940f * s;
+    }
+
+    public static float bayY(float h, float s) {
+        return 84f * s;
+    }
+
+    public static float bayW(float w, float s) {
+        return Math.max(120f * s, w - bayX(s) - 24f * s);
+    }
+
+    public static float bayH(float h, float s) {
+        return Math.max(140f * s, h - bayY(h, s) - 88f * s);
     }
 
     public static float gridY(float h, float s) {
@@ -90,20 +114,36 @@ public final class ShipyardScreen {
     public static void draw(UiBatch b, FontAtlas bold, FontAtlas font, float w, float h, float s, ShipBlueprint bp,
                             Resource.Pool pool, boolean creative, int layer, ShipModule selected, List<String> issues,
                             String status, float mx, float my, boolean hasPointer) {
-        b.rect(0f, 0f, w, h, 0.01f, 0.02f, 0.035f, 0.72f);
-        float pw = w - 48f * s;
+        // Light dim on the whole frame; the left working panel is opaque enough for readability while
+        // the right bay window stays clear so the live 3D parked ship is framed there.
+        b.rect(0f, 0f, w, h, 0.01f, 0.02f, 0.035f, 0.24f);
         float ph = h - 40f * s;
         float px = 24f * s, py = 20f * s;
-        b.rect(px, py, pw, ph, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.82f);
+        float bayPx = bayX(s), bayPy = bayY(h, s), bayPw = bayW(w, s), bayPh = bayH(h, s);
+        float pw = Math.max(320f * s, bayPx - 12f * s - px);
+        b.rect(px, py, pw, ph, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.80f);
         b.frame(px, py, pw, ph, 1.5f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.4f);
+        // Hangar bay window: framed opening over the 3D scene, caption strip at the bottom.
+        b.frame(bayPx, bayPy, bayPw, bayPh, 1.5f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.6f);
+        b.rect(bayPx, bayPy + bayPh - 30f * s, bayPw, 30f * s, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.62f);
+        float tl = 12f * s;
+        b.line(bayPx, bayPy, bayPx + tl, bayPy, 2f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        b.line(bayPx, bayPy + bayPh, bayPx + tl, bayPy + bayPh, 2f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        b.line(bayPx + bayPw, bayPy, bayPx + bayPw - tl, bayPy, 2f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        b.line(bayPx + bayPw, bayPy + bayPh, bayPx + bayPw - tl, bayPy + bayPh, 2f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        bold.draw(b, "HANGAR VIEW", bayPx + 2f * s, bayPy - 26f * s, 0.3f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.95f);
+        font.drawRight(b, bp.moduleCount() > 0 ? "LIVE - EDITS SHOWN AT ONCE" : "PLACE MODULES TO ASSEMBLE", bayPx + bayPw - 2f * s, bayPy - 24f * s, 0.24f * s,
+                Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawCentered(b, "PARKED ABOVE HELIOS OUTPOST PAD", bayPx + bayPw * 0.5f, bayPy + bayPh - 22f * s, 0.23f * s,
+                Palette.GREEN[0], Palette.GREEN[1], Palette.GREEN[2], 0.9f);
         bold.draw(b, "SHIPYARD  |  " + bp.name.toUpperCase(Locale.ROOT), px + 22f * s, py + 14f * s, 0.48f * s,
                 Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 1f);
-        String mode = creative ? "CREATIVE - free build" : "SURVIVAL - modules cost mined resources";
-        font.drawRight(b, mode, px + pw - 22f * s, py + 22f * s, 0.28f * s,
+        String mode = creative ? "CREATIVE - free build" : "SURVIVAL - costs resources";
+        font.drawRight(b, mode, px + pw - 14f * s, py + 20f * s, 0.25f * s,
                 creative ? Palette.GREEN[0] : Palette.GOLD[0], creative ? Palette.GREEN[1] : Palette.GOLD[1], creative ? Palette.GREEN[2] : Palette.GOLD[2], 0.95f);
 
         // ---- module palette (left column) ----
-        float lx = px + 22f * s;
+        float lx = px + 14f * s;
         float ly = py + 76f * s;
         font.draw(b, "MODULES  (1-9 select)", lx, ly, 0.26f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.95f);
         ly += 26f * s;
@@ -172,14 +212,15 @@ public final class ShipyardScreen {
             }
         }
         // Layer + axis labels.
-        bold.drawCentered(b, String.format(Locale.ROOT, "LAYER Y = %d   (Q lower / E raise)", layer), w * 0.5f, gy + ROWS * cell + 16f * s, 0.3f * s,
+        float gridCx = gx + COLS * cell * 0.5f;
+        bold.drawCentered(b, String.format(Locale.ROOT, "LAYER Y = %d   (Q lower / E raise)", layer), gridCx, gy + ROWS * cell + 16f * s, 0.3f * s,
                 Palette.GOLD[0], Palette.GOLD[1], Palette.GOLD[2], 0.95f);
-        font.drawCentered(b, "FORWARD", w * 0.5f, gy - 24f * s, 0.24f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
-        font.draw(b, "X " + GRID_X0, gx - 34f * s, gy + ROWS * cell * 0.5f, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
-        font.draw(b, "X +" + (GRID_X0 + COLS - 1), gx + COLS * cell + 6f * s, gy + ROWS * cell * 0.5f, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawCentered(b, "FORWARD", gridCx, gy - 26f * s, 0.24f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.85f);
+        font.draw(b, "X " + GRID_X0, gx + 2f * s, gy - 24f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
+        font.drawRight(b, "X +" + (GRID_X0 + COLS - 1), gx + COLS * cell - 2f * s, gy - 24f * s, 0.22f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.8f);
 
-        // ---- stats panel (right column) ----
-        float rx = px + pw - 252f * s;
+        // ---- stats panel (third column, left of the hangar bay) ----
+        float rx = 690f * s;
         float ry = py + 76f * s;
         font.draw(b, "PERFORMANCE", rx, ry, 0.26f * s, Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.95f);
         ry += 28f * s;
@@ -232,8 +273,8 @@ public final class ShipyardScreen {
         if (status != null && !status.isEmpty()) {
             font.drawCentered(b, status, w * 0.5f, py + ph - 28f * s, 0.27f * s, Palette.AMBER[0], Palette.AMBER[1], Palette.AMBER[2], 0.95f);
         } else {
-            font.drawCentered(b, "LMB place module  |  RMB remove (refund)  |  1-9 select  |  Q/E layer  |  B or ESC close shipyard",
-                    w * 0.5f, py + ph - 28f * s, 0.27f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.88f);
+            font.drawCentered(b, "LMB place module  |  RMB click remove (refund)  |  1-9 select  |  Q/E layer  |  B or ESC close",
+                    w * 0.5f, py + ph - 28f * s, 0.25f * s, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.88f);
         }
     }
 

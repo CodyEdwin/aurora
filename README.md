@@ -4,23 +4,24 @@
 **Starfall: Helios Reach** — a Starfield-inspired **multiplayer sandbox** set on the alien frontier world *Vesper*.
 Host a shared world, invite friends with a join code, mine resources, build modular ships and fly them into orbit.
 
-> **v0.3.0 — Sandbox Protocol (multiplayer foundation + shipyard + Vesper Orbit).**
-> - **100% multiplayer sandbox:** Host Game (join code `SF-XXXX-XXXX`, direct TCP + optional relay registration),
->   Join Lobby (passphrase entry + LAN discovery), Direct Connect, or instant Single-Player Sandbox. The host is
->   authoritative for players, physics props, ship blueprints, toolgun actions and chat; clients converge via
->   deterministic snapshots through Netty 4.1. A self-hostable relay (`tools:relay`) lets hosts and clients connect
->   with outbound connections only — **no port forwarding**.
-> - **Shipyard from mined resources:** 9 module types (cockpit, hull, engine, thruster, cannon, shield, cargo, miner,
->   reactor) placed on a grid, paid for with Cobalt, Crystal Cores, Cells and Plating. Costs, connectivity, power and
->   derived stats (mass, speed, boost, turn rate, hull, shield, DPS, cargo) are validated and replicated.
-> - **Vesper Orbit:** launch from the Aurora-7 pad with your built ship — third-person chase flight and combat against
->   raider fighters, relay station, asteroid field, planet Vesper horizon and a full orbit HUD; dock or `Esc` to land.
-> - **Garry's Mod-style tools:** toolgun spawn/remove/explode with prop gravity and bounce, chat, roster, live HUD.
-> - **Android-first & verified on device:** Mali-G57 phone profile from v0.2.2 (MOBILE 44–54 fps, ULTRA adaptive),
->   display-cutout edge-to-edge, captured mouse look/buttons and `AuroraPerf` telemetry remain in place.
+> **v0.4.0 — Shared Orbit & Shipyard Polish.**
+> - **Shared Vesper Orbit:** every player flying in a lobby shares one orbit instance — remote ships are drawn from
+>   their live blueprints and replicated poses, and the four relay-station raiders are host-authoritative co-op targets
+>   (patrol clock, HP, respawn after 14 s, shared kill counter). Firing reports aim-cone hits through the `orbithit:`
+>   command channel; launch/dock flags replicate as `orbit:` / `orbitdock`; snapshots carry the orbit clock and raiders.
+> - **Live parked ship & hangar bay:** built ships hover and slowly turn above Helios Outpost's landing pad, visible
+>   in the world and framed live in a new right-side **HANGAR VIEW** window in the shipyard as you edit modules.
+> - **Persistence polish:** main-menu **CONTINUE SANDBOX** resumes `saves/sandbox_slot1.txt` (dimmed when no save
+>   exists) and host-lobby **`L`** loads that snapshot as the lobby's starting world; both restore crew/ships/assets,
+>   keep player 0 as host and land ships back at the pad.
+> - **Android orbit touch controls:** floating left stick steers yaw/pitch; right-side FIRE / BOOST / DOCK / THR ± /
+>   ROLL L/R buttons with a HUD overlay drawn from the same pure-logic geometry.
+> - **Still here from v0.3:** 100% multiplayer sandbox (join codes `SF-XXXX-XXXX`, relay without port forwarding, LAN
+>   discovery, direct connect), shipyard from mined resources, toolgun with prop physics, chat/roster, and the v0.2.2
+>   Mali-G57 mobile profile & on-device telemetry.
 >
-> See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/SANDBOX.md](docs/SANDBOX.md). Next milestones
-> (v0.4+) are in [docs/ROADMAP.md](docs/ROADMAP.md).
+> See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/SANDBOX.md](docs/SANDBOX.md). Next milestone
+> (v0.5) is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Starfall: Helios Reach — Helios Outpost sandbox with crew HUD](docs/screenshots/game_sandbox.png)
 
@@ -63,11 +64,12 @@ lists hosts automatically via UDP LAN discovery; direct `ip:port` remains availa
 | On foot (sandbox) | `WASD` move · mouse look · `LMB` fire · `RMB` ADS · `R` reload · `F` charged shot · `E` interact/board Aurora-7 · `Space` jump · `X` dash · `Shift` sprint · `Q` scanner · `Tab` inventory |
 | Sandbox tools | `B` shipyard · `G` cycle toolgun (OFF/SPAWN/REMOVE/EXPLODE) · `R` cycle spawn prop · `LMB` apply tool · `Enter` chat · `Esc` pause menu |
 | Shipyard | `LMB` place · `RMB` remove/refund · `1-9` / wheel select module · `Q/E` lower/raise layer · `B`/`Esc` close |
-| Vesper Orbit | mouse steer · `W/S` throttle · `A/D` roll · `Shift` boost · `LMB` pulse cannons · `E` dock at beacon · `Esc` return to surface |
+| Vesper Orbit | mouse steer · `W/S` throttle · `A/D` roll · `Shift` boost · `LMB` pulse cannons · `E` dock at beacon · `Esc` return to surface (Android: left stick steer + FIRE/BOOST/DOCK/THR ±/ROLL buttons) |
 | Pause menu | Resume / `GRAPHICS: <preset>` live cycle (`Enter`/click, `Left/Right`) / Save snapshot / Quit to title |
-| Lobbies | Host: `C` creative↔survival · `R` new code · `Enter` start · `Esc` back. Join: type code, `W/S` LAN list, `Enter` join. Direct: `Tab` field, `Enter` connect |
+| Lobbies | Host: `C` creative↔survival · `R` new code · `L` load `saves/sandbox_slot1.txt` · `Enter` start · `Esc` back. Join: type code, `W/S` LAN list, `Enter` join. Direct: `Tab` field, `Enter` connect |
 
-Android touch: the on-screen stick/buttons auto-appear for fingers on foot; hardware keyboard + mouse remain primary.
+Android touch: the on-foot stick/buttons auto-appear for fingers; in orbit the flight overlay (left stick + FIRE, BOOST,
+DOCK, THR ±, ROLL L/R) is shown by default. Hardware keyboard + mouse remain primary.
 
 ## What is implemented
 
@@ -76,22 +78,23 @@ Android touch: the on-screen stick/buttons auto-appear for fingers on foot; hard
 | **Renderer** | Deferred HDR PBR pipeline (RGBA16F G-buffer + depth, CSM shadows with cascade-count support, GGX PBR with sun + point/spot lights, IBL baked from the analytic sky, SSAO + blur, bloom, GPU auto-exposure or fixed space exposure, sun shafts, ACES + grade, FXAA), analytic sky with clouds/stars/ringed gas giant, water, soft particles, GPU skinning, instanced wind grass, forward viewmodel; 25/25 shaders compile for GLES 3.0 (`tools/glslcheck`); `OrbitScene` deep-space palette, planet Vesper, 9 ship module GLBs |
 | **Performance** | `MOBILE/LOW/MEDIUM/HIGH/ULTRA` presets, `PerformanceGovernor` adaptive resolution, material-merged model primitives (Sentinel 51→7), distance-gated enemy LOS, frustum/shadow caster culling, nearest-first fast terrain chunk builds; on-device MOBILE 44–54 fps / ULTRA adaptive (~24–30 fps) on a Mali-G57 moto g play 2026; `AuroraPerf` logcat telemetry |
 | **On foot (legacy + sandbox)** | `PlayerController`, VK-7 rifle, Sentinels/Wisps, mining cutter, interactions, RPG stats/inventory/quests/save (legacy quest scripts), procedural audio (27 SFX), HUD/menus from v0.2.x; in sandbox the HUD switches to `SandboxHud` |
-| **Multiplayer (`engine:net`, `tools:relay`)** | Netty 4.1 packet framing, `SF-XXXX-XXXX` lobby codes, `NetHost`/`NetClient` (direct TCP + relay), `RelayServer` rendezvous forwarding (no port forwarding), UDP LAN discovery, roster/snapshot/state/commands/chat, capacity & wrong-code rejection; real-socket loopback tests |
-| **Sandbox (`engine:sandbox`)** | `SandboxWorld` (players, permissions/lock, commands, physics props with gravity/bounce/settle, ships, starter resource pools, deterministic `save()`/`load()`), `ShipModule` catalog (9 modules), `ShipBlueprint` (grid, costs/refunds, creative, stats, validation, serialization, starter Aurora-7) |
-| **Shipyard & Orbit (`game`)** | `ShipyardScreen` grid editor with live stats/wallet/validation; `OrbitScene` (space env, planet Vesper, relay station, asteroids, raider fighters, assembled player ship), `OrbitSession` (chase camera, FX bolts/sparks/explosions/engine trail, audio routing), `OrbitHud` (hull/shield/boost/throttle/speed, raider brackets/lock, dock beacon/prompt), `OrbitSimulation` (blueprint-driven flight, boost, cannons, raider AI, asteroids, docking, shield regen) |
-| **UI (`engine:ui`)** | `SandboxScreens` (main menu, host/join/direct lobbies), `ShipyardScreen`, `SandboxHud` (roster, code, chat, wallet, toolgun, remote tags), `OrbitHud`, plus v0.2 HUD/screens (title, pause, inventory, death, victory) and touch overlay |
-| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, touch overlay; APK `versionName 0.3.0` `versionCode 4` |
-| **Assets** | 100% procedural via `tools:assetgen`: 15 PBR material sets, 32 GLB models (22 world/ship + 9 shipyard modules + planet_vesper), grass card, font atlases |
-| **Verification** | 94 JUnit tests (core 17, assets 5, render 16, physics 5, world 6, gameplay 25 incl. 9 orbit, ui 4, audio 2, sandbox 7, net 5, game 3), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + gallery QC 24/24), MOBILE smoke QC, APK verify, real-device ADB/AuroraPerf verification |
+| **Multiplayer (`engine:net`, `tools:relay`)** | Netty 4.1 packet framing, `SF-XXXX-XXXX` lobby codes, `NetHost`/`NetClient` (direct TCP + relay), `RelayServer` rendezvous forwarding (no port forwarding), UDP LAN discovery, roster/snapshot/state/commands/chat, host-authoritative shared orbit (raider sync + remote ships), capacity & wrong-code rejection; real-socket loopback + relay e2e tests |
+| **Sandbox (`engine:sandbox`)** | `SandboxWorld` (players, permissions/lock, commands incl. `orbit:`/`orbitdock`/`orbithit:`/`shipstarter`, physics props, ships with parked/orbit poses, shared `OrbitRaider` wing + host `stepOrbit`, starter resource pools, deterministic `save()`/`load()` incl. orbit state, `prepareForHost` for CONTINUE/lobby loads), `ShipModule` catalog (9 modules), `ShipBlueprint` (grid, costs/refunds, creative, stats, validation, serialization, starter Aurora-7) |
+| **Shipyard & Orbit (`game`)** | `ShipyardScreen` grid editor + live **HANGAR VIEW** bay (left-anchored palette/grid/stats, right bay framed by a presentation camera on the parked ship); `OrbitScene` (space env, planet Vesper, relay station, asteroids, shared raider targets, assembled local + remote ships), `OrbitSession` (chase camera, pose smoothing, 12.5 Hz orbit pose upload, shared-hit routing, FX, audio), `OrbitHud` (hull/shield/boost/throttle/speed, shared target brackets/lock/HP, remote ship name tags, dock prompt, touch overlay), `OrbitSimulation` (blueprint flight, shared-target mode, raider AI, asteroids, docking); parked player ships hover above the outpost pad (`SurfaceSession.populateSandbox`) |
+| **UI (`engine:ui`)** | `SandboxScreens` (main menu with CONTINUE SANDBOX, host/join/direct lobbies with host `L` load), `ShipyardScreen` (+ bay geometry helpers), `SandboxHud` (roster, code, chat, wallet, toolgun, remote tags), `OrbitHud` (+ remote name tags, `drawTouch`), plus v0.2 HUD/screens and on-foot touch overlay |
+| **Android** | GLES 3.0, 60 fps cap, MOBILE default, edge-to-edge cutout on Android 16, captured mouse look/buttons + absolute-hover fallback, Back handling, wakelock, audio, on-foot + orbit touch overlays; APK `versionName 0.4.0` `versionCode 5` |
+| **Assets** | 100% procedural via `tools:assetgen`: 15 seamless PBR material sets (regolith tile V-seam fixed in v0.4.0, guarded by `TextureGenSeamTest`), 32 GLB models (22 world/ship + 9 shipyard modules + planet_vesper), grass card, font atlases |
+| **Verification** | 103 JUnit tests (core 17, assets 5, assetgen 1, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5, physics 5, render 16, sandbox 9, ui 4, world 5, game 4), glslcheck 25/25, `verify-headless.sh` (HIGH smoke + gallery QC 29/29), MOBILE smoke QC, APK verify, real-device ADB/AuroraPerf verification |
 
 ## Honest scope
 
-v0.3.0 is a **multiplayer sandbox vertical slice**: one shared Vesper world, host-authoritative sync, ship building
-from mined resources, solo orbit flight/combat and a functional toolgun. Not yet: shared orbit instances (other
-players' ships in orbit), encrypted/authenticated public relays, a public community server browser, welded contraptions
-or a full physics engine, and authored art/audio. Relay join works across networks once `relay.txt` points at a
-reachable `tools:relay` instance; LAN and direct play work without one. Desktop screenshots come from software
-rendering (llvmpipe); performance numbers come from the Mali-G57 phone. See [docs/ROADMAP.md](docs/ROADMAP.md).
+v0.4.0 is a **shared-orbit multiplayer sandbox**: one shared Vesper world + one shared Vesper Orbit per lobby,
+host-authoritative sync for players, props, ships, raiders and orbit kills, ship building from mined resources,
+live parked-ship previews, continue/load snapshots and Android orbit touch controls. Not yet: encrypted/authenticated
+public relays, a public community server browser, in-orbit station docking interiors, welded contraptions or a full
+physics engine, and authored art/audio. Relay join works across networks once `relay.txt` points at a reachable
+`tools:relay` instance; LAN and direct play work without one. Desktop screenshots come from software rendering
+(llvmpipe); performance numbers come from the Mali-G57 phone. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Documentation
 - [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) · [docs/SANDBOX.md](docs/SANDBOX.md)

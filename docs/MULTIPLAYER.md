@@ -1,13 +1,13 @@
-# Multiplayer — Sandbox Protocol (v0.3.0)
+# Multiplayer — Sandbox Protocol (v0.4.0)
 
-Starfall's v0.3.0 milestone turns the game into a **multiplayer sandbox**: host a shared Vesper world and let
-friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via LAN
-discovery, or by direct IP. The host is authoritative for the world; clients receive snapshots and send commands.
+Starfall turns the game into a **multiplayer sandbox**: host a shared Vesper world (and now a shared Vesper Orbit)
+and let friends join by passphrase — over the internet through a relay (no port forwarding), on the same Wi-Fi via
+LAN discovery, or by direct IP. The host is authoritative for the world; clients receive snapshots and send commands.
 
-> **Status:** the transport, lobby, relay, LAN discovery, authoritative world state, remote players, props, chat and
-> shipyard builds are implemented and covered by real-socket loopback tests. Orbit flight is currently instanced per
-> player (ships are stored in the shared world and launched from the surface pad, but two players do not see each
-> other's orbit instance yet). Passphrases gate lobby entry; traffic is **not encrypted** yet.
+> **Status:** the transport, lobby, relay, LAN discovery, authoritative world state, remote players, props, chat,
+> shipyard builds and **shared orbit** (remote ships, co-op raiders, pose uploads, shared hits/kills, dock flags) are
+> implemented and covered by real-socket loopback tests (including a full relay shared-orbit scenario). Passphrases
+> gate lobby entry; traffic is **not encrypted** yet.
 
 ## Modules
 
@@ -16,14 +16,15 @@ discovery, or by direct IP. The host is authoritative for the world; clients rec
 | `engine:net` | Netty 4.1 transport: `Packet`/`PacketCodec` (length-prefixed frames), `LobbyCode` (`SF-XXXX-XXXX`), `NetHost` (direct TCP server + relay-host registration, join validation, roster, snapshot/state broadcast, commands, chat), `NetClient` (direct + relay), `RelayServer` (passphrase rendezvous relay), `LanDiscovery` (UDP beacons). |
 | `tools:relay` | Standalone relay server entry point (`RelayMain`): `./gradlew :tools:relay:run --args="7777"`. |
 | `engine:sandbox` | Pure-logic shared world: `SandboxWorld` (players, props with gravity/bounce, ships, permissions, commands, `save()`/`load()` snapshots), `ShipBlueprint`/`ShipModule`/`Resource`. |
-| `game/SandboxSession` | Multiplayer coordinator: owns `NetHost`/`NetClient`, marshals Netty callbacks onto the game thread, runs host replication (~10 Hz when dirty) and client pose uploads (~15 Hz), chat, commands, LAN refresh. |
+| `game/SandboxSession` | Multiplayer coordinator (also implements `SharedOrbitLink`): owns `NetHost`/`NetClient`, marshals Netty callbacks onto the game thread, runs host replication (~10 Hz when dirty), host orbit tick (`world.stepOrbit`), client pose uploads (~15 Hz), chat, commands, LAN refresh, shared raider/ship bridge. |
 | `engine:ui/SandboxScreens` | Main menu, host lobby (join code, relay/direct status, roster, creative toggle), join lobby (passphrase entry + LAN list), direct connect. |
 
 ## Joining a world
 
 1. **Host Game (Multiplayer)** on the main menu → the host lobby shows a generated code like `SF-K7X2-9Q4M`, the
    relay status and the direct TCP port (default 7778). `C` toggles creative/survival, `R` generates a new lobby,
-   `Enter` starts the world.
+   **`L` loads `saves/sandbox_slot1.txt` as the lobby world** (crew, ships, assets, creative flag; host becomes player
+   0 and ships are landed at the pad), `Enter` starts the world.
 2. **Join Lobby** → type the host's `SF-XXXX-XXXX` code and press `Enter`, or select a LAN-discovered lobby with
    `W/S` and press `Enter`. If the typed code matches a LAN lobby, the client connects directly over LAN; otherwise
    it joins through the relay.
@@ -66,19 +67,29 @@ background and lists `host  port  world  players/capacity  code`.
 
 - **Authoritative host:** `SandboxWorld` lives on the host. Clients never mutate it directly. Commands are plain
   text strings (`move:x,y,z,yaw,pitch`, `spawn:model,x,y,z,yaw`, `remove:id`, `explode:x,y,z,radius`,
-  `build:x,y,z,MODULE`, `unbuild:x,y,z`) sent over the `COMMAND` packet.
+  `build:x,y,z,MODULE`, `unbuild:x,y,z`, `orbit:x,y,z,yaw,pitch,roll,throttle`, `orbitdock`, `orbithit:raiderId,damage`,
+  `shipstarter`) sent over the `COMMAND` packet. `orbithit` validates player/raider/damage host-side (0 < damage ≤ 200,
+  dead raiders ignored); `orbit:` auto-grants the starter blueprint on a player's first launch.
 - **Lobby handshake:** `JOIN_REQUEST {name, code}` → `JOIN_ACCEPT {playerId, worldName, seed, capacity, creative}`
   + `SNAPSHOT` (full deterministic `SandboxWorld.save()` text), or `JOIN_REJECT {reason}` for a wrong code or a full
   lobby. `NetHost` drops rejected relay slots without closing the shared relay link.
 - **State snapshots:** `SandboxWorld.save()` is a deterministic text snapshot (`SANDBOX1` header, players with
-  resources, props with physics state, ships with serialized blueprints). The host broadcasts a fresh snapshot at
-  10 Hz whenever the world is dirty (commands, joins, host movement) and immediately after each accepted command.
-  Clients replace their world view with the latest snapshot.
+  resources, props with physics state, ships with pose/throttle/blueprint, orbit clock/kills and `O|` raider rows). The
+  host broadcasts a fresh snapshot at 10 Hz whenever the world is dirty (commands, joins, host movement, orbit hits)
+  and immediately after each accepted command; while any ship is in orbit it also marks the world dirty every 0.25 s so
+  raider HP/respawn/pose and remote ships stay current. Clients replace their world view with the latest snapshot and
+  predict `orbitTime` locally between snapshots.
 - **Movement:** clients send `move:` commands at ~15 Hz from their local `SurfaceSimulation` player pose; the host
   applies them to its world. The host's own pose is written directly before each replication tick.
 - **Remote rendering:** the host and clients draw other players as Pathfinder avatars (feet origin, facing -yaw)
-  with projected name tags; props are drawn from replicated `SandboxWorld.Props`; the local player's built ship is
-  assembled from module GLBs in orbit.
+  with projected name tags; props are drawn from replicated `SandboxWorld.Props`; parked built ships hover above the
+  outpost pad (local at centre, crew on flanking pads); in orbit remote ships are assembled from their replicated
+  blueprints at smoothed poses with projected name tags, and shared raiders come from `OrbitTarget` views.
+- **Shared orbit bridge:** `SharedOrbitLink` (implemented by `SandboxSession`) exposes `refreshTargets`,
+  `remoteShips`, `onSharedHit`, `publishOrbitPose`, `setInOrbit`, `sharedKills` and `ensureOrbitShip`.
+  `OrbitSimulation` runs in external-target mode: it freezes local raider AI and emits `SHARED_HIT` for aim-cone hits;
+  the host applies damage and snapshots replicate HP/kills. `OrbitSession` uploads the local pose at 12.5 Hz and
+  `SandboxSession.tick` runs the fixed-step prop physics plus `world.stepOrbit(dt)` on the host.
 - **Chat:** `CHAT` frames carry `playerId + text`; the host attributes names from its roster and broadcasts to
   everyone (the sender sees the line once from the host echo; host lines are added locally and broadcast).
 - **Threading:** all Netty callbacks enqueue `Runnable`s into a `ConcurrentLinkedQueue`, drained on the game/render
@@ -90,27 +101,42 @@ background and lists `host  port  world  players/capacity  code`.
 - `G` cycles the toolgun (`OFF → SPAWN → REMOVE → EXPLODE`), `R` cycles the spawn prop, `LMB` applies the tool
   (aim point = terrain ray-march up to 26 m). Toolgun mode holsters the VK-7 so firing doesn't conflict.
 - `Enter` opens chat (`Enter` sends, `Esc` cancels; hardware input is disabled while typing so WASD doesn't move).
-- `E` uses the Aurora-7 pad to launch into orbit with your built ship (or the starter Aurora-7 if your blueprint is
-  incomplete); in orbit `E` at the dock beacon or `Esc` returns to the outpost.
-- `Esc → Save` writes `saves/sandbox_slot1.txt` (deterministic `SandboxWorld.save()` snapshot).
+- `E` at the outpost pad launches into the shared orbit with your built ship (starter auto-granted if none); launch
+  sets `inOrbit` and the pose via `orbit:`, docks clears it via `orbitdock`; in orbit `E` at the dock beacon or `Esc`
+  returns to the outpost. Raider kills are shared (`RAIDERS n` is the host counter) and raiders respawn after 14 s.
+- `Esc → Save` writes `saves/sandbox_slot1.txt` (deterministic `SandboxWorld.save()` snapshot); main menu **CONTINUE
+  SANDBOX** and host lobby `L` load it (see docs/SANDBOX.md).
+- Android: in orbit `OrbitTouchInput` provides a floating steering stick + FIRE/BOOST/DOCK/THR ±/ROLL L/R buttons;
+  the HUD overlay is drawn from the same geometry and touch events are routed by `GameInputProcessor` in `ORBIT`.
 
 ## Tests & verification
 
 - `engine:net/NetSessionTest` (5 tests, real TCP loopback): lobby code format/normalization; direct host + 2 clients
   with roster/snapshot/state/chat/commands; wrong-code and full-lobby rejection; relay host + 2 clients through
   `RelayServer`; LAN beacon round-trip.
-- `game/SandboxSessionTest` (3 tests): parses addresses; verifies host prop physics runs at real time via fixed 0.05 s substeps; starts a real `RelayServer`, hosts with `SandboxSession`,
-  joins with a second `SandboxSession`, verifies roster/snapshot convergence, guest spawn + build commands applied on
-  the host and replicated back, host commands, chat both ways, movement replication and wrong-code rejection without
-  disturbing the lobby.
+- `game/SandboxSessionTest` (4 tests): parses addresses; verifies host prop physics runs at real time via fixed 0.05 s
+  substeps; starts a real `RelayServer`, hosts with `SandboxSession`, joins with a second `SandboxSession`, verifies
+  roster/snapshot convergence, guest spawn + build commands applied on the host and replicated back, host commands,
+  chat both ways, movement replication and wrong-code rejection without disturbing the lobby; **shared orbit end-to-end**
+  (`ensureOrbitShip` on both sides, guest `orbit:` pose applied on host, host pose replicated, symmetric remote ship
+  lists, 4 shared raider targets, guest `orbithit` HP/kill replication, `orbitdock` clearing `inOrbit`).
+- `engine:sandbox/SandboxTest` (9 tests) cover shared orbit stepping/respawn/hit validation/commands/save-load
+  determinism, `prepareForHost` and legacy v0.3.0 snapshot loading; `OrbitSimulationTest` (10 tests) covers shared-target
+  mode; `OrbitTouchInputTest` (4 tests) covers orbit touch geometry/steering/buttons/multi-touch.
 - Real device: APK installs and runs on the rooted moto g play 2026 (Mali-G57 MC2); host/join paths share the same
   Netty code tested on desktop loopback. On-device two-phone play is not reproducible from this single-device
   environment — run `tools:relay` on a reachable host and use Join Lobby from a second device to play.
 
-## Known limitations / next steps (v0.4+)
+## Known limitations / next steps (v0.5+)
 
-- Orbit instances are per-player; shared orbit entities (other ships, co-op raiders) come with the v0.4 flight pass.
+- Passphrases gate lobby entry but traffic is not encrypted; there is no hosted public relay or community server
+  browser yet (self-host `tools:relay` + `relay.txt`).
+- Orbit positions are replicated in 10 Hz snapshots and smoothed on receivers; there is no client-side prediction of
+  your own ship (local flight is simulated locally and only its pose is published). Raider AI does not attack players
+  in shared mode yet (co-op target practice with patrol/respawn/kill counter).
 - Commands and chat are trusted from the host's perspective; add per-player permissions/rate limits and optional
   password-authenticated TLS for public relays.
 - Full snapshots at 10 Hz are fine for small sandbox worlds; switch to entity deltas/dirty sets when prop/ship counts
   grow.
+- Two-device cross-network play is not reproducible from this single-device environment; relay/LAN/direct paths are
+  covered by desktop loopback tests and the on-device smoke install.

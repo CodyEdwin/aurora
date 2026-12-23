@@ -10,6 +10,8 @@ import com.codyedwin.aurora.gameplay.input.GameAction;
 import com.codyedwin.aurora.gameplay.input.InputState;
 import com.codyedwin.aurora.sandbox.ShipBlueprint;
 import com.codyedwin.aurora.sandbox.ShipModule;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class OrbitSimulationTest {
@@ -267,6 +269,73 @@ class OrbitSimulationTest {
         assertTrue(regen.shield <= afterHit + 0.01f, "no regen inside the 4 s delay");
         step(regen, new InputState(), 1.5f);
         assertTrue(regen.shield > afterHit, "shield regen after delay");
+    }
+
+    @Test
+    void sharedTargetModeReportsHitsWithoutLocalDamageOrRaiderAttacks() {
+        OrbitSimulation sim = new OrbitSimulation(21);
+        List<OrbitTarget> targets = new ArrayList<>();
+        OrbitTarget near = new OrbitTarget(7);
+        near.x = sim.position.x;
+        near.y = sim.position.y;
+        near.z = sim.position.z - 100f;
+        near.hp = 42f;
+        near.maxHp = 42f;
+        targets.add(near);
+        OrbitTarget behind = new OrbitTarget(8);
+        behind.x = sim.position.x;
+        behind.y = sim.position.y;
+        behind.z = sim.position.z + 150f;
+        targets.add(behind);
+        sim.setExternalTargets(targets);
+        assertTrue(sim.usesExternalTargets());
+        // One volley reports a host-authoritative SHARED_HIT with the blueprint damage split.
+        InputState in = new InputState();
+        in.press(GameAction.FIRE);
+        in.hold(GameAction.FIRE);
+        boolean sawShared = false;
+        int hitId = -1;
+        float hitDamage = 0f;
+        for (int i = 0; i < 6; i++) {
+            sim.update(1f / 60f, in);
+            in.endFrame();
+            for (OrbitEvent ev : sim.events()) {
+                assertFalse(ev.type == OrbitEvent.Type.HIT_RAIDER || ev.type == OrbitEvent.Type.KILL
+                        || ev.type == OrbitEvent.Type.ENEMY_SHOT || ev.type == OrbitEvent.Type.PLAYER_HIT,
+                        "standalone raider events must not fire in shared mode: " + ev.type);
+                if (ev.type == OrbitEvent.Type.SHARED_HIT) {
+                    sawShared = true;
+                    hitId = ev.a;
+                    hitDamage = ev.value;
+                }
+            }
+        }
+        assertTrue(sawShared);
+        assertEquals(7, hitId, "nearest target in the aim cone is reported");
+        assertEquals(sim.shotDamage / Math.max(1, sim.cannons), hitDamage, 1e-4f);
+        assertEquals(42f, near.hp, 1e-4f, "simulation never mutates authoritative target hp");
+        assertEquals(0, sim.kills, "kills are tracked by the host world");
+        // Internal raiders are frozen in shared mode, so nobody takes damage while idle.
+        for (int i = 0; i < 300; i++) {
+            sim.update(1f / 60f, new InputState());
+        }
+        assertEquals(sim.maxShield, sim.shield, 1e-4f);
+        assertEquals(sim.maxHull, sim.hull, 1e-4f);
+        // No targets in the cone -> no shared hit.
+        sim.setExternalTargets(new ArrayList<>());
+        InputState again = new InputState();
+        again.press(GameAction.FIRE);
+        again.hold(GameAction.FIRE);
+        for (int i = 0; i < 12; i++) {
+            sim.update(1f / 60f, again);
+            again.endFrame();
+            for (OrbitEvent ev : sim.events()) {
+                assertFalse(ev.type == OrbitEvent.Type.SHARED_HIT);
+            }
+        }
+        // Leaving shared mode restores the standalone raider simulation.
+        sim.setExternalTargets(null);
+        assertFalse(sim.usesExternalTargets());
     }
 
     @Test

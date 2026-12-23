@@ -19,7 +19,7 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `gradle.properties`. Keep memory settings low (build host has ~3 GB RAM).
 - Do not commit `assets/generated/`, `local.properties`, build outputs or screenshots under `desktop/`.
 
-## Current status (v0.3.0)
+## Current status (v0.4.0)
 - Implemented: engine-core, engine-assets, engine-render, engine-physics, engine-world, engine-gameplay (input,
   player controller, VK-7 weapon, enemy AI, interactions/mining, RPG/quests/save, SurfaceSimulation), engine-ui
   (UiBatch, FontAtlas, Hud, Screens), engine-audio (Synth/SoundBank/AudioSystem), game (SurfaceSession + StarfallGame
@@ -35,12 +35,23 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   `tools:relay` relay server, `engine:sandbox` (ShipModule/ShipBlueprint/SandboxWorld), blueprint-driven
   `engine:gameplay/orbit/OrbitSimulation`, `OrbitScene`/`OrbitSession`/`OrbitHud`, `SandboxScreens`/`ShipyardScreen`/
   `SandboxHud`, `SandboxSession` + `StarfallGame` sandbox/multiplayer/orbit states. See docs/MULTIPLAYER.md,
-  docs/SANDBOX.md. Next: v0.4 shared orbit & shipyard polish, v0.5 sandbox tools/community (docs/ROADMAP.md).
+  docs/SANDBOX.md.
+- v0.4.0 Shared Orbit & Shipyard Polish: `SandboxWorld` ship orbit pose/throttle + shared `OrbitRaider` wing (4 raiders,
+  `stepOrbit`, `applyOrbitHit`, `orbit:`/`orbitdock`/`orbithit:`/`shipstarter`, snapshot `orbit=`/`O|` + throttle
+  column, `prepareForHost`), `OrbitTarget` + `OrbitSimulation.setExternalTargets` (`SHARED_HIT` events, no local
+  raider AI), `SharedOrbitLink` implemented by `SandboxSession` (host orbit tick + dirty timer, pose uploads at
+  12.5 Hz, remote ships, shared hits/kills/dock), `OrbitScene` remote ships + shared raiders, `OrbitSession` remote
+  pose smoothing/name tags, parked 3D ships hovering above the outpost pad (`SurfaceSession.populateSandbox`), shipyard
+  left panel + right **HANGAR VIEW** bay (framed bay camera `setShipyardBay`, `ShipyardScreen.bayX/Y/W/H`), main-menu
+  CONTINUE SANDBOX + host-lobby `L` snapshot load, `OrbitTouchInput` + `OrbitHud.drawTouch` + `GameInputProcessor`
+  routing in `ORBIT`. Next: v0.5 sandbox tools/community (docs/ROADMAP.md).
 - Harness scripts: `--script title|menu|hud|combat|scanner|inventory|pause|victory|death|host|join|direct|sandbox|
   shipyard|orbit|orbit_combat --shot out.png`; vistas via `--view`. Relay: `./gradlew :tools:relay:run --args="7777"`.
   `--quality MOBILE|LOW|MEDIUM|HIGH|ULTRA` overrides the preset (desktop/harness default HIGH, Android default MOBILE).
-- Unit tests: 94 (core 17, assets 5, render 16, physics 5, world 6, gameplay 25 incl. 9 orbit, ui 4, audio 2,
-  sandbox 7, net 5, game 3). Run `./gradlew test` (includes real TCP loopback Netty tests in engine:net + game).
+- Unit tests: 103 (core 17, assets 5, assetgen 1, audio 2, gameplay 30 incl. 10 orbit + 4 orbit touch, net 5,
+  physics 5, render 16, sandbox 9, ui 4, world 5, game 4). Run `./gradlew test` (includes real TCP loopback Netty
+  tests in engine:net + game, the relay shared-orbit e2e test and `TextureGenSeamTest` which regenerates the four
+  terrain PBR materials into a temp dir and asserts seamless wrap edges).
 - Real device available over ADB: `adb -s 127.0.0.1:5555` (moto g play 2026, MT6835, Mali-G57 MC2, Android 16,
   1604×720). Root on-device commands: `adb shell su -c ...` or `sudo chroot /proc/1/root /system/bin/...` from the
   Arch userspace (KernelSU). adbd TCP can be re-enabled with `setprop service.adb.tcp.port 5555` + restart adbd; the
@@ -52,6 +63,21 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
   player id is 0 (NetHost client ids start at 1); Netty callbacks must be marshalled to the render thread via
   `SandboxSession`'s event queue; joining client snapshots can arrive before the join completion event (use
   `pendingWorld`); relay host rejection must not close the shared relay channel.
+- v0.4.0 gotchas: snapshots load both formats — `S|` has 12 columns with throttle since v0.4.0, 11 columns in v0.3.0
+  (detect by column count); missing `orbit=`/`O|` rows default to orbit time 0 and the standard raider wing.
+  `OrbitSimulation.setExternalTargets(nonNull)` switches to shared mode: never call it with an empty-but-non-null
+  list unless you mean "no targets" (standalone raiders stay frozen). `OrbitSession` refreshes targets before
+  `sim.update` and uploads poses every 0.08 s; host `SandboxSession.tick` must run every frame while in `ORBIT` and
+  `SHIPYARD` so shared orbit clock/raider respawns advance (host only). `SandboxWorld.prepareForHost` clears
+  `inOrbit`/throttle. Shipyard layout is left-anchored: use `ShipyardScreen.gridX/gridY/bayX/bayY/bayW/bayH` in both
+  drawing and hit-testing; `SurfaceSession.setShipyardBay(active, vpW, vpH, x, y, w, h)` must be set before
+  `populateScene` every SHIPYARD frame (the bay camera skips enemies/FX/viewmodel). `sandbox` / `shipyard` harness
+  scripts build Alex's Dart; desktop harness hides `OrbitTouchInput` (visible by default on Android). Terrain
+  textures are `GL_REPEAT` tiled at 6 m (regolith/basalt), 3.5 m (grass) and 2 m (cobalt); every painter in
+  `TextureGen` must use integer wave/noise periods so maps wrap seamlessly — the regolith ripple's `v*1.5` caused the
+  v0.4.0 user-reported ground grid seams and is now `v*5`, guarded by `tools/assetgen/TextureGenSeamTest`. Procedural
+  textures in `assets/generated/` are git-ignored: if you change a painter, delete the affected `*_albedo/_normal/
+  _mask.png` (or run with `--force`) before regenerating so the APK picks up the new maps.
 - v0.2.2 device fixes: `Launcher` applies edge-to-edge cutout mode on Android 15+, registers
   `setOnCapturedPointerListener` for captured mouse look/buttons (`AndroidMouseDelta` implements `MouseDeltaProvider`
   + `MouseButtons`), `GdxInputSource` inverts Y, always writes movement axes and drains look deltas. Engine perf:
@@ -61,5 +87,6 @@ Binding instructions for humans and AI agents working on Aurora Engine / Starfal
 ## Verification
 - `./gradlew test` — unit + simulation tests.
 - `./gradlew :tools:glslcheck:run` — real EGL/GLES 3.0 shader compilation of every shader pair.
-- `scripts/verify-headless.sh` — deterministic screenshots + image QC + benchmark (uses weston/Xwayland).
+- `scripts/render-gallery.sh` — regenerates `docs/screenshots` (23 images) via the deterministic harness.
+- `scripts/verify-headless.sh` — deterministic screenshots + image QC (gallery + smoke) + tests (uses weston/Xwayland).
 - `./gradlew :android:assembleDebug && scripts/verify-apk.sh` — APK build + badging/asset inspection.

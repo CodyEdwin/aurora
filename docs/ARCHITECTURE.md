@@ -88,3 +88,27 @@ See docs/WORLD.md.
 - **`tools:assetgen`**: 9 `ship_*` module GLBs + `planet_vesper` sphere.
 - Module dependency graph: `engine:net → engine:core`; `engine:sandbox → engine:core`; `engine:gameplay → engine:sandbox`;
   `game → engine:net, engine:ui, ...`; `tools:relay → engine:net`.
+
+## v0.4.0 additions — shared orbit, hangar bay & persistence
+- **`engine:sandbox/SandboxWorld`**: ship orbit pose (`inOrbit`, x/y/z, yaw/pitch/roll, `throttle`), shared
+  `OrbitRaider` wing (`ORBIT_RAIDER_COUNT = 4`, 42 HP, 14 s respawn), deterministic `orbitRaiderPose` patrol, host
+  `stepOrbit(dt)` (clamped 0.25 s steps), `applyOrbitHit` validation/clamping, `orbitTime`/`orbitKills`, commands
+  `orbit:`/`orbitdock`/`orbithit:`/`shipstarter`, snapshot sections `orbit=` and `O|` plus throttle column in `S|`
+  (backward compatible with v0.3.0), and `prepareForHost(name)` for CONTINUE/lobby snapshot import.
+- **`engine:gameplay/orbit`**: new `OrbitTarget` view; `OrbitSimulation.setExternalTargets(list)` enables shared mode
+  (internal raiders frozen, aim-cone firing emits `OrbitEvent.Type.SHARED_HIT` with id + per-shot damage, no local HP
+  mutation); `OrbitEvent.Type.SHARED_HIT`.
+- **`engine:gameplay/input/OrbitTouchInput`**: pure `InputSource` touch flight controller (floating left stick steering
+  via look deltas, seven buttons FIRE/BOOST/DOCK/THR_UP/THR_DOWN/ROLL_L/ROLL_R, multi-touch pointer map, layout
+  geometry for the HUD; 4 JUnit tests).
+- **`game`**: `SharedOrbitLink` bridge interface; `SandboxSession` implements it plus host `stepOrbit`/dirty timer and
+  client orbit clock prediction; `OrbitScene.populate(sim, scene, remoteShips, targets)` and shared `poseTransform`/
+  `drawShip`; `OrbitSession` target refresh, 12.5 Hz pose upload, remote pose smoothing, SHARED_HIT routing, remote
+  name tags, touch binding; `SurfaceSession.setSandboxPresentation` hides the static Aurora-7 and draws parked ships
+  (local centre + crew flank pads) hovering above the pad; `SurfaceSession.setShipyardBay` drives the framed 3/4 bay
+  presentation camera with auto-fit from live blueprint bounds, bay-rectangle projection offset and fill light;
+  `StarfallGame` CONTINUE SANDBOX, host lobby `L`, orbit touch routing in `GameInputProcessor`.
+- **`engine:ui`**: `SandboxScreens` six-row menu (CONTINUE + `mainItemEnabled`, fit-tested geometry) and host lobby
+  footer `L - load save`; `ShipyardScreen` left-anchored working panel + right HANGAR VIEW bay (`bayX/Y/W/H`,
+  `panelCenterX`, grid `gridX = 294*s`); `OrbitHud` shared target list + static `drawTouch` overlay drawing.
+- Module dependencies unchanged; all orbit/world logic remains GL-free and covered by unit tests.

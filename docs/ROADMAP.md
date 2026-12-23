@@ -1,5 +1,18 @@
 # Roadmap & Gap Analysis — Aurora Engine / Starfall: Helios Reach
 
+## What v0.4.0 is
+**Shared Orbit & Shipyard Polish** — the multiplayer sandbox becomes a shared space sim: `SandboxWorld` stores ship
+orbit poses and a shared wing of 4 co-op `OrbitRaider`s with a host `stepOrbit` (patrol clock, 14 s respawn, hit
+validation/clamping, shared kills) and new `orbit:`/`orbitdock`/`orbithit:`/`shipstarter` commands; `OrbitSimulation`
+gains an external-target mode that emits `SHARED_HIT` for aim-cone hits (no local raider AI); `SharedOrbitLink` /
+`SandboxSession` bridge replicates remote ships, pose uploads (12.5 Hz), hits and dock flags end-to-end (relay test);
+`OrbitScene`/`OrbitSession`/`OrbitHud` draw remote ships, shared target brackets/HP, name tags and a pure-logic
+`OrbitTouchInput` overlay (floating left stick + FIRE/BOOST/DOCK/THR ±/ROLL L/R) wired through `GameInputProcessor`.
+Built ships hover live above the outpost pad; the shipyard gains a right-side **HANGAR VIEW** bay with a framed
+presentation camera; the main menu adds **CONTINUE SANDBOX** and host lobby **`L`** loads `saves/sandbox_slot1.txt`
+(`prepareForHost`, legacy v0.3 snapshot compatible), regolith tile-seam fix (seamless ground; `TextureGenSeamTest`). 103 tests, glslcheck 25/25, gallery 23 images + QC, MOBILE QC,
+APK v0.4.0 (versionCode 5).
+
 ## What v0.3.0 is
 **Sandbox Protocol** — the multiplayer sandbox pivot: `engine:net` + `tools:relay` (passphrase lobby `SF-XXXX-XXXX`,
 relay join without port forwarding, LAN discovery, direct connect), host-authoritative `SandboxWorld` replication
@@ -57,15 +70,17 @@ harness and a packaged APK. It is a **foundation**, not a finished game.
 - **v0.2.2 (this release) — Real-device verification, input fixes & CPU optimization**: ADB/root profiling on Mali-G57,
   pointer-capture mouse look + buttons, Y-axis and WASD-release fixes, Android 16 cutout edge-to-edge, AuroraPerf
   telemetry, enemy LOS gating, material-merged primitives, shadow/frustum culling, fast nearest-first terrain builds.
-- **v0.3.0 (this release) — Sandbox Protocol**: multiplayer foundation (`engine:net` + `tools:relay` + `SandboxSession`),
+- **v0.3.0 — Sandbox Protocol**: multiplayer foundation (`engine:net` + `tools:relay` + `SandboxSession`),
   shipyard from resources (`engine:sandbox`), blueprint-driven Vesper Orbit flight/combat, toolgun props/physics,
   menus/lobby/shipyard/sandbox HUD, real-socket loopback + relay e2e tests, 23-image gallery.
-- **v0.4.0 — Shared Orbit & Shipyard Polish**: shared orbit instances (see other players' ships, co-op raiders/targets),
-  more modules/weapons, ship visual preview on the pad, blueprint sharing/duplication, orbit HUD touch controls,
-  blueprint persistence per player, world loading from saved snapshots.
+- **v0.4.0 (this release) — Shared Orbit & Shipyard Polish**: shared Vesper Orbit (remote ships, host-authoritative
+  co-op raiders, pose uploads, shared hits/kills, dock flags), live parked ship preview above the pad + shipyard
+  HANGAR VIEW bay camera, CONTINUE SANDBOX + host lobby `L` snapshot loading (legacy-compatible), Android orbit touch
+  controls + HUD overlay, snapshot/API tests, docs, gallery & APK refresh.
 - **v0.5.0 — Sandbox Tools & Community**: toolgun constraints/weld/dup, entity picker/permissions/creative rules UI,
-  community server list through the relay, optional TLS/account-less room passwords, authored/CC0 PBR assets, TAA,
-  clustered lights, mobile texture compression, device benchmarks.
+  raider AI attacking players in shared orbit + more modules/weapons, blueprint sharing/duplication, community server
+  list through the relay, optional TLS/account-less room passwords, authored/CC0 PBR assets, TAA, clustered lights,
+  mobile texture compression, device benchmarks.
 
 ## Known limitations of v0.1.0
 - Screenshots on this machine come from Mesa **llvmpipe software rendering** (no GPU); frame time ~1.6 s at 1280×720 is

@@ -45,9 +45,26 @@ public final class SandboxWorld {
         public int id;
         public int ownerId;
         public final ShipBlueprint blueprint = new ShipBlueprint();
+        /** When {@link #inOrbit} is true these hold the orbital pose; otherwise the parked/landed pose. */
         public float x, y, z, yawDeg, pitchDeg, rollDeg;
+        public float throttle;
         public boolean inOrbit;
     }
+
+    /** Shared co-op raider target orbiting the relay station in Vesper Orbit. */
+    public static final class OrbitRaider {
+        public int id;
+        public float hp, maxHp = 42f;
+        public float phase;
+        public boolean alive = true;
+        public float respawnTimer;
+    }
+
+    /** Shared orbit constants (kept in sync with OrbitSimulation's station/planet geometry). */
+    public static final float ORBIT_STATION_X = 0f, ORBIT_STATION_Y = 40f, ORBIT_STATION_Z = -420f;
+    public static final int ORBIT_RAIDER_COUNT = 4;
+    public static final float ORBIT_RAIDER_RESPAWN = 14f;
+    public static final float ORBIT_RAIDER_MAX_HIT = 200f;
 
     public String worldName = "Vesper Yard";
     public long seed = 1867L;
@@ -58,7 +75,11 @@ public final class SandboxWorld {
     private final Map<Integer, Player> players = new LinkedHashMap<>();
     private final Map<Integer, Prop> props = new LinkedHashMap<>();
     private final Map<Integer, Ship> ships = new LinkedHashMap<>();
+    private final Map<Integer, OrbitRaider> orbitRaiders = new LinkedHashMap<>();
     private final List<String> log = new ArrayList<>();
+    /** Shared orbital clock (seconds) driving raider patrol positions and respawn timers. */
+    public float orbitTime;
+    public int orbitKills;
 
     public SandboxWorld() {
     }
@@ -83,6 +104,113 @@ public final class SandboxWorld {
 
     public List<String> log() {
         return log;
+    }
+
+    /** Shared orbital raiders; lazily creates the deterministic starting wing if absent. */
+    public Map<Integer, OrbitRaider> orbitRaiders() {
+        ensureOrbitRaiders();
+        return orbitRaiders;
+    }
+
+    private void ensureOrbitRaiders() {
+        if (!orbitRaiders.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < ORBIT_RAIDER_COUNT; i++) {
+            OrbitRaider r = new OrbitRaider();
+            r.id = i + 1;
+            r.hp = r.maxHp;
+            r.phase = (float) (i * 1.5707963) + 0.4f;
+            r.alive = true;
+            orbitRaiders.put(r.id, r);
+        }
+    }
+
+    /**
+     * Deterministic patrol position of a shared raider at orbital time {@code t}: a slightly
+     * inclined circle around the relay station scaled by raider id, with the nose along the tangent.
+     */
+    public static void orbitRaiderPose(OrbitRaider r, float t, float[] out) {
+        float ang = t * 0.16f + r.phase;
+        float radius = 150f + r.id * 28f;
+        float x = ORBIT_STATION_X + (float) Math.cos(ang) * radius;
+        float y = ORBIT_STATION_Y + (float) Math.sin(t * 0.37f + r.phase) * (26f + r.id * 4f);
+        float z = ORBIT_STATION_Z + (float) Math.sin(ang) * radius;
+        // Tangent heading in the same yaw convention as flight (yaw 0 = -Z, positive = +X).
+        float tx = -(float) Math.sin(ang), tz = (float) Math.cos(ang);
+        float yaw = (float) Math.toDegrees(Math.atan2(tx, -tz));
+        out[0] = x;
+        out[1] = y;
+        out[2] = z;
+        out[3] = yaw;
+    }
+
+    /**
+     * Prepares a snapshot loaded by the local host for continued play (CONTINUE SANDBOX or the host
+     * lobby load key): the host owns player 0, every ship is back at the outpost pad (no live orbit
+     * session survives a save) and any missing host player entry is recreated.
+     */
+    public SandboxWorld prepareForHost(String hostName) {
+        hostId = 0;
+        localPlayerIdCheck();
+        if (!players.containsKey(0)) {
+            join(0, hostName == null || hostName.isBlank() ? "Pathfinder" : hostName);
+        }
+        for (Ship ship : ships.values()) {
+            ship.inOrbit = false;
+            ship.throttle = 0f;
+        }
+        return this;
+    }
+
+    private void localPlayerIdCheck() {
+        // World invariants only; kept as a named hook so snapshot import stays explicit.
+        if (nextPlayerId <= 0) {
+            nextPlayerId = 1;
+        }
+        for (int id : players.keySet()) {
+            nextPlayerId = Math.max(nextPlayerId, id + 1);
+        }
+    }
+
+    /** Host tick for shared orbit: advances patrol clock and respawns dead raiders after 14 s. */
+    public void stepOrbit(float dt) {
+        dt = Math.min(Math.max(dt, 0f), 0.25f);
+        ensureOrbitRaiders();
+        orbitTime += dt;
+        for (OrbitRaider r : orbitRaiders.values()) {
+            if (r.alive) {
+                continue;
+            }
+            r.respawnTimer -= dt;
+            if (r.respawnTimer <= 0f) {
+                r.alive = true;
+                r.hp = r.maxHp;
+                r.respawnTimer = 0f;
+            }
+        }
+    }
+
+    /** Host applies damage to a shared raider (validated + clamped). Returns true when it was alive. */
+    public boolean applyOrbitHit(int playerId, int raiderId, float damage) {
+        if (damage <= 0f || Float.isNaN(damage) || !players.containsKey(playerId)) {
+            return false;
+        }
+        ensureOrbitRaiders();
+        OrbitRaider r = orbitRaiders.get(raiderId);
+        if (r == null || !r.alive) {
+            return false;
+        }
+        float dmg = Math.min(damage, ORBIT_RAIDER_MAX_HIT);
+        r.hp -= dmg;
+        if (r.hp <= 0f) {
+            r.hp = 0f;
+            r.alive = false;
+            r.respawnTimer = ORBIT_RAIDER_RESPAWN;
+            orbitKills++;
+            log.add("orbitkill:" + raiderId + ":" + playerId);
+        }
+        return true;
     }
 
     public Player join(int id, String name) {
@@ -209,6 +337,85 @@ public final class SandboxWorld {
                 return build(playerId, Integer.parseInt(p[0].trim()), Integer.parseInt(p[1].trim()),
                         Integer.parseInt(p[2].trim()), ShipModule.valueOf(p[3].trim().toUpperCase()));
             } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+        if (cmd.equals("shipstarter")) {
+            // Ensures the player has a valid ship by giving them the free starter Aurora-7 blueprint.
+            Player p = players.get(playerId);
+            if (p == null) {
+                return false;
+            }
+            Ship existing = playerShip(playerId);
+            if (existing != null) {
+                for (String cell : existing.blueprint.cells().keySet()) {
+                    String[] xyz = cell.split(",");
+                    existing.blueprint.remove(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]), null, true);
+                }
+                existing.blueprint.name = "Aurora-7";
+            } else {
+                existing = getOrCreateShip(playerId);
+            }
+            ShipBlueprint starter = ShipBlueprint.starterShip();
+            for (java.util.Map.Entry<String, ShipModule> en : starter.cells().entrySet()) {
+                String[] xyz = en.getKey().split(",");
+                existing.blueprint.place(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]), en.getValue(), null, true);
+            }
+            log.add("shipstarter:" + playerId);
+            return true;
+        }
+        if (cmd.startsWith("orbit:")) {
+            // Player ship orbital pose: orbit:x,y,z,yaw,pitch,roll,throttle
+            Player p = players.get(playerId);
+            Ship ship = playerShip(playerId);
+            if (p == null) {
+                return false;
+            }
+            if (ship == null) {
+                ship = getOrCreateShip(playerId);
+            }
+            if (ship.blueprint.moduleCount() == 0) {
+                ShipBlueprint starter = ShipBlueprint.starterShip();
+                for (java.util.Map.Entry<String, ShipModule> en : starter.cells().entrySet()) {
+                    String[] xyz = en.getKey().split(",");
+                    ship.blueprint.place(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]), en.getValue(), null, true);
+                }
+            }
+            String[] q = cmd.substring(6).split(",");
+            if (q.length < 7) {
+                return false;
+            }
+            try {
+                ship.x = f(q[0]);
+                ship.y = f(q[1]);
+                ship.z = f(q[2]);
+                ship.yawDeg = f(q[3]);
+                ship.pitchDeg = f(q[4]);
+                ship.rollDeg = f(q[5]);
+                ship.throttle = Math.max(0f, Math.min(1f, f(q[6])));
+                ship.inOrbit = true;
+                return true;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (cmd.startsWith("orbitdock")) {
+            Ship ship = playerShip(playerId);
+            if (ship == null) {
+                return false;
+            }
+            ship.inOrbit = false;
+            ship.throttle = 0f;
+            return true;
+        }
+        if (cmd.startsWith("orbithit:")) {
+            String[] q = cmd.substring(9).split(",");
+            if (q.length < 2) {
+                return false;
+            }
+            try {
+                return applyOrbitHit(playerId, Integer.parseInt(q[0].trim()), f(q[1]));
+            } catch (NumberFormatException e) {
                 return false;
             }
         }
@@ -356,6 +563,12 @@ public final class SandboxWorld {
         sb.append("locked=").append(locked ? 1 : 0).append('\n');
         sb.append("host=").append(hostId).append('\n');
         sb.append("next=").append(nextPlayerId).append(',').append(nextPropId).append(',').append(nextShipId).append('\n');
+        ensureOrbitRaiders();
+        sb.append("orbit=").append(orbitTime).append(',').append(orbitKills).append('\n');
+        for (OrbitRaider r : orbitRaiders.values()) {
+            sb.append("O|").append(r.id).append('|').append(r.hp).append('|').append(r.maxHp).append('|')
+                    .append(r.phase).append('|').append(r.alive ? 1 : 0).append('|').append(r.respawnTimer).append('\n');
+        }
         for (Player p : players.values()) {
             sb.append("P|").append(p.id).append('|').append(p.name.replace("|", "/")).append('|')
                     .append(p.x).append('|').append(p.y).append('|').append(p.z).append('|')
@@ -374,7 +587,7 @@ public final class SandboxWorld {
             sb.append("S|").append(s.id).append('|').append(s.ownerId).append('|')
                     .append(s.x).append('|').append(s.y).append('|').append(s.z).append('|')
                     .append(s.yawDeg).append('|').append(s.pitchDeg).append('|').append(s.rollDeg).append('|')
-                    .append(s.inOrbit ? 1 : 0).append('|').append(b64).append('\n');
+                    .append(s.inOrbit ? 1 : 0).append('|').append(s.throttle).append('|').append(b64).append('\n');
         }
         return sb.toString();
     }
@@ -413,6 +626,22 @@ public final class SandboxWorld {
                     w.nextPlayerId = Integer.parseInt(p[0]);
                     w.nextPropId = Integer.parseInt(p[1]);
                     w.nextShipId = Integer.parseInt(p[2]);
+                } else if (line.startsWith("orbit=")) {
+                    String[] p = line.substring(6).split(",");
+                    w.orbitTime = Float.parseFloat(p[0]);
+                    if (p.length > 1) {
+                        w.orbitKills = Integer.parseInt(p[1]);
+                    }
+                } else if (line.startsWith("O|")) {
+                    String[] p = line.split("\\|", 7);
+                    OrbitRaider r = new OrbitRaider();
+                    r.id = Integer.parseInt(p[1]);
+                    r.hp = Float.parseFloat(p[2]);
+                    r.maxHp = Float.parseFloat(p[3]);
+                    r.phase = Float.parseFloat(p[4]);
+                    r.alive = p[5].equals("1");
+                    r.respawnTimer = Float.parseFloat(p[6]);
+                    w.orbitRaiders.put(r.id, r);
                 } else if (line.startsWith("P|")) {
                     String[] p = line.split("\\|", 9);
                     Player pl = new Player();
@@ -445,7 +674,7 @@ public final class SandboxWorld {
                     pr.scale = Float.parseFloat(p[11]);
                     w.props.put(pr.id, pr);
                 } else if (line.startsWith("S|")) {
-                    String[] p = line.split("\\|", 11);
+                    String[] p = line.split("\\|", 12);
                     Ship s = new Ship();
                     s.id = Integer.parseInt(p[1]);
                     s.ownerId = Integer.parseInt(p[2]);
@@ -456,7 +685,14 @@ public final class SandboxWorld {
                     s.pitchDeg = Float.parseFloat(p[7]);
                     s.rollDeg = Float.parseFloat(p[8]);
                     s.inOrbit = p[9].equals("1");
-                    String blueprintText = new String(Base64.getDecoder().decode(p[10]), StandardCharsets.UTF_8);
+                    int b64Index;
+                    if (p.length >= 12) {
+                        s.throttle = Float.parseFloat(p[10]);
+                        b64Index = 11;
+                    } else {
+                        b64Index = 10; // v0.3.0 snapshots stored the blueprint at column 10
+                    }
+                    String blueprintText = new String(Base64.getDecoder().decode(p[b64Index]), StandardCharsets.UTF_8);
                     ShipBlueprint bp = ShipBlueprint.deserialize(blueprintText);
                     s.blueprint.name = bp.name;
                     for (Map.Entry<String, ShipModule> en : bp.cells().entrySet()) {

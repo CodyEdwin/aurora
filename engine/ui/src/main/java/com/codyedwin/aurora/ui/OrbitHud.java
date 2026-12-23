@@ -1,6 +1,9 @@
 package com.codyedwin.aurora.ui;
 
+import com.codyedwin.aurora.gameplay.input.OrbitTouchInput;
 import com.codyedwin.aurora.gameplay.orbit.OrbitSimulation;
+import com.codyedwin.aurora.gameplay.orbit.OrbitTarget;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -15,8 +18,55 @@ public final class OrbitHud {
         boolean project(float x, float y, float z, float[] out);
     }
 
-    public void render(UiBatch b, FontAtlas font, FontAtlas bold, OrbitSimulation sim, float w, float h, float s,
-                       float time, Projector projector, String lobbyCode, String dockHint) {
+    /**
+     * Draws the Android flight overlay: the floating left stick (steer) with its deflection knob and
+     * the right-side buttons (throttle, roll, fire, boost, dock). Geometry comes straight from the
+     * pure {@link OrbitTouchInput} so hit areas and visuals never drift.
+     */
+    public static void drawTouch(UiBatch b, FontAtlas font, FontAtlas bold, OrbitTouchInput touch, float w, float h, float s) {
+        OrbitTouchInput.Stick stick = touch.stick();
+        float ringA = stick.active ? 0.55f : 0.30f;
+        b.circle(stick.homeX, stick.homeY, stick.radius, stick.radius - 3f * s, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], 0.22f);
+        b.ring(stick.homeX, stick.homeY, Math.max(1f, stick.radius - 2.2f * s), stick.radius, 0f, 6.2831853f,
+                Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], ringA, 40);
+        // Crosshair tick marks give a sense of stick deflection without cluttering the view.
+        for (int i = 0; i < 4; i++) {
+            float ang = (float) (i * Math.PI * 0.5);
+            float dx = (float) Math.cos(ang), dy = (float) Math.sin(ang);
+            b.line(stick.homeX + dx * stick.radius * 0.62f, stick.homeY + dy * stick.radius * 0.62f,
+                    stick.homeX + dx * stick.radius * 0.82f, stick.homeY + dy * stick.radius * 0.82f,
+                    Math.max(1f, 1.6f * s), Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], 0.45f);
+        }
+        float knob = stick.radius * 0.42f;
+        b.circle(stick.x, stick.y, knob, 0f, Palette.ACCENT[0], Palette.ACCENT[1], Palette.ACCENT[2], stick.active ? 0.62f : 0.34f);
+        b.ring(stick.x, stick.y, Math.max(1f, knob - 2f * s), knob, 0f, 6.2831853f,
+                Palette.TEXT[0], Palette.TEXT[1], Palette.TEXT[2], stick.active ? 0.85f : 0.5f, 28);
+        if (!stick.active) {
+            font.drawCentered(b, "STEER", stick.homeX, stick.homeY - font.cellH * 0.24f * s, 0.24f * s,
+                    Palette.DIM[0], Palette.DIM[1], Palette.DIM[2], 0.75f);
+        }
+        for (OrbitTouchInput.Button btn : touch.buttons()) {
+            boolean accent = btn.control == OrbitTouchInput.Control.FIRE;
+            float a = btn.down ? 0.62f : 0.24f;
+            b.circle(btn.cx, btn.cy, btn.radius, 0f, Palette.PANEL[0], Palette.PANEL[1], Palette.PANEL[2], accent ? 0.38f : 0.46f);
+            float[] ring = btn.down ? Palette.GOLD : (accent ? Palette.ACCENT : Palette.ACCENT_DIM);
+            b.ring(btn.cx, btn.cy, Math.max(1f, btn.radius - 2.4f * s), btn.radius, 0f, 6.2831853f,
+                    ring[0], ring[1], ring[2], 0.55f + a * 0.55f, 30);
+            float[] col = btn.down ? Palette.TEXT : (accent ? Palette.ACCENT : Palette.DIM);
+            float ts = Math.max(0.20f * s, Math.min(0.32f * s, 0.30f * s * (btn.radius / (44f * s))));
+            boolean twoLine = btn.label.contains(" ");
+            if (twoLine) {
+                String[] parts = btn.label.split(" ", 2);
+                bold.drawCentered(b, parts[0], btn.cx, btn.cy - font.cellH * ts * 1.05f, ts, col[0], col[1], col[2], 0.95f);
+                bold.drawCentered(b, parts[1], btn.cx, btn.cy + font.cellH * ts * 0.12f, ts, col[0], col[1], col[2], 0.95f);
+            } else {
+                bold.drawCentered(b, btn.label, btn.cx, btn.cy - bold.cellH * ts * 0.5f, ts, col[0], col[1], col[2], 0.95f);
+            }
+        }
+    }
+
+    public void render(UiBatch b, FontAtlas font, FontAtlas bold, OrbitSimulation sim, List<OrbitTarget> targets,
+                       float w, float h, float s, float time, Projector projector, String lobbyCode, String dockHint) {
         float cx = w * 0.5f;
         float cy = h * 0.5f;
         // Damage flash + edge frame when recently hit / low hull.
@@ -68,17 +118,17 @@ public final class OrbitHud {
         if (projector != null) {
             float[] p = new float[2];
             com.badlogic.gdx.math.Vector3 fwd = sim.forward(new com.badlogic.gdx.math.Vector3());
-            for (OrbitSimulation.Raider rd : sim.raiders) {
-                if (rd.state == 2) {
+            for (OrbitTarget rd : targets) {
+                if (rd == null || !rd.alive) {
                     continue;
                 }
-                if (!projector.project(rd.position.x, rd.position.y, rd.position.z, p)) {
+                if (!projector.project(rd.x, rd.y, rd.z, p)) {
                     continue;
                 }
-                float dist = (float) Math.sqrt((rd.position.x - sim.position.x) * (rd.position.x - sim.position.x)
-                        + (rd.position.y - sim.position.y) * (rd.position.y - sim.position.y)
-                        + (rd.position.z - sim.position.z) * (rd.position.z - sim.position.z));
-                float dot = ((rd.position.x - sim.position.x) * fwd.x + (rd.position.y - sim.position.y) * fwd.y + (rd.position.z - sim.position.z) * fwd.z) / Math.max(1f, dist);
+                float dist = (float) Math.sqrt((rd.x - sim.position.x) * (rd.x - sim.position.x)
+                        + (rd.y - sim.position.y) * (rd.y - sim.position.y)
+                        + (rd.z - sim.position.z) * (rd.z - sim.position.z));
+                float dot = ((rd.x - sim.position.x) * fwd.x + (rd.y - sim.position.y) * fwd.y + (rd.z - sim.position.z) * fwd.z) / Math.max(1f, dist);
                 boolean locked = dot > OrbitSimulation.AIM_COS && dist < OrbitSimulation.FIRE_RANGE;
                 float sz = Math.max(16f * s, (420f * s) / Math.max(40f, dist));
                 float alpha = dist > 560f ? 0.45f : 0.9f;
@@ -93,7 +143,7 @@ public final class OrbitHud {
                 b.rect(p[0] - sz, p[1] + sz - 2f * s, k, 2f * s, cr, cg, cb, alpha);
                 b.rect(p[0] + sz - k, p[1] + sz - 2f * s, k, 2f * s, cr, cg, cb, alpha);
                 bar(b, p[0] - sz, p[1] + sz + 4f * s, sz * 2f, 4f * s, rd.hp / rd.maxHp, Palette.RED, alpha);
-                font.drawCentered(b, String.format(Locale.ROOT, "RAIDER %d  %dm%s", rd.id + 1, Math.round(dist), locked ? "  LOCK" : ""),
+                font.drawCentered(b, String.format(Locale.ROOT, "RAIDER %d  %dm%s", rd.id, Math.round(dist), locked ? "  LOCK" : ""),
                         p[0], p[1] - sz - 16f * s, 0.24f * s, cr, cg, cb, alpha);
             }
             // Dock beacon marker.
